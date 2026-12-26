@@ -52,4 +52,8 @@ with tempfile.TemporaryDirectory() as d:
     assert h.chrome_command("ben@example.org", GMAIL, got)[-2:] == ["--profile-directory=Profile 1", GMAIL]
     assert "AccountChooser?Email=who%40x.org" in h.chrome_command("who@x.org", GMAIL, got)[-1]
 
+# AppleScript reads "message" as a label, so it cannot also name the error text.
+installer = (Path(__file__).parent / "install-links.sh").read_text()
+assert "on error message" not in installer and "message message" not in installer
+
 print("All link helper checks passed.")

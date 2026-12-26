@@ -45,8 +45,8 @@ cat > "$SOURCE" <<APPLESCRIPT
 on open location theURL
 	try
 		do shell script quoted form of "$PYTHON_BIN" & " " & quoted form of "$HELPER" & " " & quoted form of theURL
-	on error message
-		display alert "The briefing link did not open" message message
+	on error errorText
+		display alert "The briefing link did not open" message errorText
 	end try
 end open location
 
@@ -73,7 +73,9 @@ pb "Delete :NSAppleEventsUsageDescription" 2>/dev/null || true
 pb "Add :NSAppleEventsUsageDescription string Opens Calendar on the day of an event in your briefing."
 
 # Editing the plist breaks the signature osacompile made; Apple silicon refuses
-# to start an app like that, so sign it again for this Mac.
+# to start an app like that, so sign it again for this Mac. Leftover Finder
+# details would make signing fail, so they are cleared first.
+xattr -cr "$APP"
 codesign --force --sign - "$APP"
 "$LSREGISTER" -f "$APP"
 
