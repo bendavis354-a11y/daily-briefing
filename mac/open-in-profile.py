@@ -90,18 +90,29 @@ def chrome_command(account, url, found):
     return ["open", "-a", "Google Chrome", chooser]
 
 
-def calendar_command(year, month, day):
+def calendar_commands(year, month, day):
+    # Opened by macOS first: asking a closed Calendar to "activate" fails with
+    # -600 when the request comes from a background app like Briefing Links.
+    # It takes a moment to answer after that, so -600 and -609 (not ready yet)
+    # are tried again; anything else, such as a refused permission, is reported.
     script = f"""set d to current date
 set day of d to 1
 set year of d to {year}
 set month of d to {month}
 set day of d to {day}
-tell application "Calendar"
-  activate
-  switch view to day view
-  view calendar at d
-end tell"""
-    return ["osascript", "-e", script]
+repeat with attempt from 1 to 20
+  try
+    tell application "Calendar"
+      switch view to day view
+      view calendar at d
+    end tell
+    exit repeat
+  on error message number code
+    if attempt is 20 or code is not in {{-600, -609}} then error message number code
+    delay 0.5
+  end try
+end repeat"""
+    return [["open", "-b", "com.apple.iCal"], ["osascript", "-e", script]]
 
 
 def main(argv):
@@ -119,10 +130,14 @@ def main(argv):
         print(f"Not opened: {err}", file=sys.stderr)
         return 1
     if request[0] == "open":
-        command = chrome_command(request[1], request[2], profiles())
+        commands = [chrome_command(request[1], request[2], profiles())]
     else:
-        command = calendar_command(*request[1:])
-    return subprocess.run(command).returncode
+        commands = calendar_commands(*request[1:])
+    for command in commands:
+        code = subprocess.run(command).returncode
+        if code:
+            return code
+    return 0
 
 
 if __name__ == "__main__":

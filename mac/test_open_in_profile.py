@@ -52,4 +52,17 @@ with tempfile.TemporaryDirectory() as d:
     assert h.chrome_command("ben@example.org", GMAIL, got)[-2:] == ["--profile-directory=Profile 1", GMAIL]
     assert "AccountChooser?Email=who%40x.org" in h.chrome_command("who@x.org", GMAIL, got)[-1]
 
+# Calendar may be closed: macOS opens it before the script talks to it, and the
+# script waits for it to answer instead of giving up on the first -600.
+first, then = h.calendar_commands(2027, 1, 4)
+assert first == ["open", "-b", "com.apple.iCal"] and then[0] == "osascript"
+assert "activate" not in then[-1] and "{-600, -609}" in then[-1]
+assert "set year of d to 2027\nset month of d to 1\nset day of d to 4\n" in then[-1]
+
+ran = []
+codes = iter([0, 0, 1])
+h.subprocess = type("S", (), {"run": staticmethod(lambda c: ran.append(c[0]) or type("R", (), {"returncode": next(codes)}))})
+assert h.main(["briefing-open://calendar?day=2027-01-04"]) == 0 and ran == ["open", "osascript"]
+assert h.main(["briefing-open://calendar?day=2027-01-04"]) == 1 and ran[2:] == ["open"]
+
 print("All link helper checks passed.")
