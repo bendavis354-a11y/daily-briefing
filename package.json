@@ -1,9 +1,12 @@
 {
   "type": "module",
   "scripts": {
-    "build": "node src/render-briefing.mjs && node src/encrypt-page.mjs",
+    "build": "node src/render-briefing.mjs && node src/encrypt-page.mjs && (npm run --silent build:new || echo 'WARN the new layout did not build; the current page is not affected')",
+    "build:new": "rm -f dist/new.html && node src/render-stories.mjs && PLAIN_BRIEFING_HTML=dist/stories.plain.html ENCRYPTED_BRIEFING_HTML=dist/new.html node src/encrypt-page.mjs",
     "render": "node src/render-briefing.mjs",
-    "encrypt": "node src/encrypt-page.mjs"
+    "encrypt": "node src/encrypt-page.mjs",
+    "rehearse": "node examples/rehearsal/run.mjs",
+    "test": "for t in src/*.test.mjs; do echo \"$t\" && node \"$t\" || exit 1; done"
   },
   "dependencies": {
     "ajv": "^8.17.1"

@@ -17,6 +17,7 @@
  */
 import fs from 'node:fs';
 import { contradictions } from './thread-digest.mjs';
+import { resolveStories } from './stories.mjs';
 
 const briefPath = process.argv[2] || process.env.BRIEF_JSON || '/tmp/brief.json';
 const briefingPath = process.env.BRIEFING_JSON || 'briefing.json';
@@ -117,6 +118,14 @@ for (const entry of [...brief.items, ...(brief.otherDevelopments || [])]) {
   Object.assign(entry, links, files.length ? { files } : {});
 }
 
+// ── Stories: sources, questions, steps and the trail (see stories.mjs) ───────
+const refsPath = process.env.REFS_JSON || '/tmp/refs.json';
+if (fs.existsSync(refsPath)) {
+  const { errors, warnings } = resolveStories(brief, JSON.parse(fs.readFileSync(refsPath, 'utf8')), known);
+  for (const w of warnings) console.warn(`WARN ${w}`);
+  if (errors.length) fail(`the evidence does not check out:\n  ${errors.join('\n  ')}`);
+}
+
 briefing.brief = brief;
 delete briefing.narrative; // retire the old block if a stale one is present
 fs.writeFileSync(briefingPath, JSON.stringify(briefing, null, 2));
@@ -132,6 +141,8 @@ try {
     status: it.status,
     priority: it.priority || 3,
     memory: it.memory || it.development || '',
+    // So tomorrow's run can reuse the ids, which keep his ticks in place.
+    actions: (it.steps || []).map(s => ({ id: s.id, text: s.text })),
     conversationKeys: it.conversationKeys || []
   }));
   fs.writeFileSync(stateUpdatePath, JSON.stringify(update, null, 2));
