@@ -8,10 +8,11 @@ import { getAccessToken } from './google-auth.mjs';
 import { emptyState } from './drive-state.mjs';
 import { loadDurableState } from './state-store.mjs';
 import { scanConfiguredMailboxes, loadConnectorMessages } from './gmail-api.mjs';
-import { dedupeMessages, groupConversations, reconcileThreadStatus } from './continuity.mjs';
+import { dedupeMessages, groupConversations, reconcileThreadStatus, isBulkSender } from './continuity.mjs';
 import { isConnectorAccount, loadAccounts } from './accounts.mjs';
 import { loadImessageExport, tokenExpiryWarning, REPAIR_COMMAND, LAGGING_AFTER_HOURS } from './imessage-store.mjs';
-import { carryForwardTasks, applyReplyCompletions, retainTasks, dedupeTasks, extractReplyObservations } from './tasks.mjs';
+import { carryForwardTasks, applyReplyCompletions, retainTasks, dedupeTasks, extractReplyObservations, conversationIndex } from './tasks.mjs';
+import { buildDigest, answerIndex, lookupIds, unescapeHtml } from './thread-digest.mjs';
 import { listTomorrowEventsForAccount, listCalendars, listEvents } from './calendar-api.mjs';
 
 // ── STEP 1: Dates ─────────────────────────────────────────────────────────────
@@ -122,7 +123,10 @@ console.log('STEP 3: Scanning Gmail…');
 const benEmails = accounts.map(a => a.email.toLowerCase());
 let mailboxResults;
 try {
-  mailboxResults = await scanConfiguredMailboxes();
+  mailboxResults = await scanConfiguredMailboxes({
+    bodies: true,
+    lookup: lookupIds(assistantState.openTasks, assistantState.storylines, now)
+  });
 } catch (err) {
   console.error('ERROR scanning Gmail:', err.message);
   process.exit(1);
@@ -132,8 +136,13 @@ const accessTokensByAccount = Object.fromEntries(
   mailboxResults.map(r => [r.account.email, r.accessToken])
 );
 
+for (const r of mailboxResults) {
+  const sent = r.messages.filter(m => m.labelIds.includes('SENT') && !m.backfill).length;
+  console.log(`  ${r.account.email}: ${r.messages.length} messages, ${sent} sent by Ben`);
+}
 const oauthMessages = mailboxResults.flatMap(r => r.messages);
 const connectorMessages = loadConnectorMessages();
+if (!connectorMessages.length) console.warn('WARN no personal mail was supplied — say so in the bottom line');
 const allMessages = [...oauthMessages, ...connectorMessages];
 console.log(`Raw messages: ${allMessages.length} (oauth=${oauthMessages.length}, connector=${connectorMessages.length})`);
 
@@ -145,12 +154,25 @@ console.log(`Conversations: ${conversations.length}`);
 const continued = conversations.filter(c => c.status === 'thread_continued').length;
 console.log(`Already answered by Ben (thread continued without him): ${continued}`);
 
-// Filter out ignored / snoozed
+const mixed = conversations.filter(c => c.benAnswer && c.messages.some(m => !m.fromMe) && c.accountsSeen.length > 1).length;
+console.log(`Threads joined across accounts that include an answer from Ben: ${mixed}`);
+
+// Full timelines for the analysis step, plus the evidence merge-narrative checks
+// the finished brief against. Both hold private mail, so /tmp only.
+const lastBriefAt = Math.max(0, ...(assistantState.recentRuns || []).map(r => Date.parse(r.completedAt) || 0));
+fs.writeFileSync('/tmp/threads.md', buildDigest(conversations, { storylines: assistantState.storylines, lastBriefAt, now }));
+fs.writeFileSync('/tmp/ben-answers.json', JSON.stringify(answerIndex(conversations)));
+console.log('READ /tmp/threads.md BEFORE WRITING THE BRIEF: Ben\'s answers from every account, the storyline check, and full thread timelines.');
+
+// Filter out ignored / snoozed, and older threads fetched only as evidence.
 const activeConvos = conversations.filter(c => {
-  if (ignoredKeys.has(c.conversationKey)) return false;
-  if (snoozedKeys.has(c.conversationKey)) return false;
-  return true;
+  if (c.messages.every(m => m.backfill)) return false;
+  return !c.aliases.some(k => ignoredKeys.has(k) || snoozedKeys.has(k));
 });
+
+// A thread's key can change once its header-ful copy turns up, so remembered
+// facts are looked up under every key it has had.
+const priorFor = convo => convo.aliases.map(k => priorConvos[k]).find(Boolean);
 console.log(`Active conversations: ${activeConvos.length}`);
 
 // ── STEP 4: Scan Calendar ─────────────────────────────────────────────────────
@@ -281,7 +303,8 @@ for (const convo of activeConvos) {
   const from = String(latest.from || '').toLowerCase();
   const snippet = String(latest.snippet || '');
   const sender = parseSender(latest.from || '');
-  const prior = priorConvos[convo.conversationKey];
+  const prior = priorFor(convo);
+  const answer = convo.benAnswer;
 
   const latestMsgId = latest.rfcMessageId;
   const priorLatestMsgId = prior?.latestRfcMessageId;
@@ -310,6 +333,11 @@ for (const convo of activeConvos) {
     snippet: snippet.slice(0, 200),
     summary: prior?.summary || snippet.slice(0, 200),
     date: latest.date || '',
+    askedAt: isoOf(latest.internalDate),
+    benAnsweredAt: isoOf(answer?.internalDate),
+    benAnsweredFrom: answer?.sourceAccount || '',
+    benAnswer: (answer?.body || unescapeHtml(answer?.snippet)).replace(/\s+/g, ' ').slice(0, 200),
+    aliases: convo.aliases,
     status: convo.status
   };
 
@@ -383,6 +411,7 @@ for (const convo of activeConvos) {
         sourceAccount: item.sourceAccount,
         priority: 'medium',
         text: `Review: ${latest.subject}`,
+        askedAt: item.askedAt,
         status: 'open',
         origin: 'email'
       });
@@ -463,6 +492,7 @@ for (const convo of activeConvos) {
       sourceAccount: item.sourceAccount,
       priority: 'medium',
       text: `Follow up: ${latest.subject}`,
+      askedAt: item.askedAt,
       status: 'open',
       origin: 'email'
     });
@@ -715,6 +745,8 @@ const merged = carryForwardTasks(todos, assistantState.openTasks || []);
 // its item. extractReplyObservations below deliberately sees only the email
 // list: the habit profile is built from addressed correspondence.
 applyReplyCompletions(merged, [...conversations, ...imessageConversations], now);
+const convoByKey = conversationIndex(conversations);
+for (const t of merged) t.aliases = convoByKey.get(t.conversationKey)?.aliases;
 todos.length = 0;
 // Dedupe before capping: dedupe keeps the first (carried, dated) copy of an
 // ask, and the cap ranks by recency, so capping first could cut that original
@@ -786,13 +818,15 @@ const statePayload = {
     conversationKey: c.conversationKey,
     status: c.status,
     accountsSeen: c.accountsSeen,
+    aliases: c.aliases,
+    benAnsweredAt: isoOf(c.benAnsweredAt),
     latestRfcMessageId: c.latestMessage?.rfcMessageId || '',
     latestGmailThreadId: c.latestMessage?.gmailThreadId || '',
     latestSubject: c.latestMessage?.subject || '',
     latestDate: c.latestMessage?.date || '',
     sourceAccount: c.latestMessage?.sourceAccount || '',
     gmailThreadIdByAccount: Object.fromEntries(
-      c.messages.map(m => [m.sourceAccount, m.gmailThreadId]).filter(([a, t]) => a && t)
+      c.messages.flatMap(m => [[m.sourceAccount, m.gmailThreadId], ...Object.entries(m.gmailThreadIdByAccount || {})]).filter(([a, t]) => a && t)
     )
   })),
   briefing,
@@ -812,6 +846,8 @@ fs.writeFileSync('/tmp/briefing-state-update.json', JSON.stringify({
 console.log('State update payload written to /tmp/briefing-state-update.json');
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+function isoOf(ms) { return ms ? new Date(ms).toISOString() : ''; }
+
 function parseSender(from) {
   const match = String(from || '').match(/^"?([^"<]+?)"?\s*<([^>]+)>/) ||
                 String(from || '').match(/^([^@\s]+@[^\s]+)$/);
@@ -827,27 +863,6 @@ function isUrgent(msg) {
     subject.includes('time sensitive') || subject.includes('deadline') || subject.includes('overdue') ||
     subject.includes('past due') || subject.includes('final notice') || subject.includes('immediately')
   );
-}
-
-// Marketing mail sends from a dedicated subdomain (m.sofi.org, e.lowes.com,
-// iluv.southwest.com) or a list address (news@). Its subjects are written to
-// trip keyword rules ("Reminder: …", "Please read: …", "…your payment"), and
-// before this check they filled the checklist with loan offers. Such mail
-// still appears in its section; it just never becomes an action item.
-// Deliberately excludes notification./services. subdomains, which carry real
-// bills such as QuickBooks invoices.
-// The patterns live inside the functions on purpose: this script runs top to
-// bottom and calls these from the loop above, before any module-level const
-// declared down here would be initialised.
-// The subdomain must sit on a full domain (m.sofi.org, not mail.com, which is
-// a consumer mailbox provider), and .edu/.gov/.mil are exempt because
-// universities and agencies host people's mailboxes on mail./email. hosts.
-function isBulkSender(msg) {
-  const from = String(msg?.from || '').toLowerCase();
-  const domain = (from.match(/@([a-z0-9.-]+)/) || [])[1] || '';
-  if (/\.(?:edu|gov|mil)$/.test(domain)) return false;
-  const bulkHost = /^(?:e|em|m|email|emails|mail|mailer|mailing|news|newsletter|newsletters|mkt|marketing|promo|offers|iluv|eg)\.[a-z0-9-]+\.[a-z0-9.-]+$/.test(domain);
-  return bulkHost || /(?:^|<|\s)(?:news|offers|deals|promotions|promo|marketing|campaigns|store-news)@/.test(from);
 }
 
 // Classic tapbacks ('Loved “…”', 'Liked an image'), iOS 18 emoji reactions

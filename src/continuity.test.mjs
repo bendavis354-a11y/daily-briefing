@@ -207,4 +207,122 @@ check('short subjects never pool, since they collide across threads', () => {
   assert.strictEqual(a.status, 'waiting_on_ben', 'an unrelated "Hi" must not be silenced');
 });
 
+// ── Ben reads in one account and answers from another ────────────────────────
+// 12/25: mail read in the personal inbox, answered from Heartspring. The answer
+// sat in its own conversation and the brief said it had not been sent.
+const HS = 'ben@heartspringgardens.org', ME = 'bendavis354@gmail.com', BDA = 'benjamin@biodynamics.com';
+const T0 = Date.parse('2026-12-18T18:06:00Z'), MIN = 60000, DAYS = 24 * 3600000;
+let n = 0;
+const mail = (box, from, to, at, o = {}) => ({
+  sourceAccount: box, gmailMessageId: `m${++n}`, gmailThreadId: o.tid || `t-${box}`,
+  rfcMessageId: o.id || '', references: o.refs || [], inReplyTo: o.re || '',
+  from, to, cc: o.cc || '', subject: o.subject || 'Re: Meeting on our building project',
+  snippet: o.snippet || `text ${from} ${at}`, internalDate: at, labelIds: o.labels || []
+});
+const run = msgs => groupConversations(dedupeMessages(msgs), BEN);
+const HENRIKE = 'Henrike <henrike@natureinstitute.org>';
+
+check('a Heartspring answer joins the thread read in the personal inbox', () => {
+  const text = 'Yes, both times will work for me on January 4.';
+  const [c, ...rest] = run([
+    mail(ME, 'jeandavid@example.com', ME, T0 - DAYS, { snippet: 'older, personal only' }),
+    mail(ME, HENRIKE, HS, T0, { snippet: text }),
+    mail(HS, HENRIKE, HS, T0 + 4000, { snippet: text, id: '<h1@n>' }),
+    mail(HS, `Ben <${HS}>`, HENRIKE, T0 + 137 * MIN, { id: '<b1@h>', re: '<h1@n>', refs: ['<h1@n>'], labels: ['SENT'] })
+  ]);
+  assert.strictEqual(rest.length, 0, 'one thread, not two');
+  assert.strictEqual(c.messages.length, 3, 'the two copies count once');
+  assert.strictEqual(c.status, 'waiting_on_other');
+  assert.strictEqual(c.benAnswer.sourceAccount, HS);
+  assert.ok(c.aliases.includes(`gthread:${ME}:t-${ME}`), 'still found under its personal key');
+});
+
+check('halves with no shared identity join on subject and correspondent', () => {
+  const out = run([
+    mail(ME, HENRIKE, ME, T0, { subject: 'Request' }),
+    mail(HS, HS, HENRIKE, T0 + DAYS, { subject: 'Re: Request', id: '<b2@h>', labels: ['SENT'] })
+  ]);
+  assert.strictEqual(out.length, 1, 'short subjects too, since a correspondent must match');
+  assert.strictEqual(out[0].status, 'waiting_on_other');
+});
+
+check('same subject, different people: never joined', () => {
+  const out = run([
+    mail(ME, 'Ann <ann@a.org>', ME, T0, { subject: 'Invoice' }),
+    mail(HS, HS, 'bob@b.org', T0 + DAYS, { subject: 'Re: Invoice', id: '<b3@h>', labels: ['SENT'] })
+  ]);
+  assert.strictEqual(out.length, 2);
+  assert.ok(out.some(c => c.status === 'waiting_on_ben'), "Ann's question stays open");
+});
+
+check('two candidate threads: left apart rather than guessed', () => {
+  const out = run([
+    mail(ME, HENRIKE, ME, T0, { subject: 'Invoice', tid: 'p1' }),
+    mail(ME, HENRIKE, ME, T0 + DAYS, { subject: 'Invoice', tid: 'p2' }),
+    mail(HS, HS, HENRIKE, T0 + 2 * DAYS, { subject: 'Re: Invoice', id: '<b4@h>', labels: ['SENT'] })
+  ]);
+  assert.strictEqual(out.length, 3);
+});
+
+check('a question asked after his answer is open again', () => {
+  const ask = { status: 'waiting_on_ben', latestMessage: { subject: 'Re: Garden extract order', internalDate: 20 }, messages: [msg('andrea@urielpharmacy.com', { at: 20 })] };
+  const old = { status: 'waiting_on_other', latestMessage: { subject: 'Re: Garden extract order', internalDate: 10 }, messages: [msg(HS, { to: 'andrea@urielpharmacy.com', at: 10 })] };
+  reconcileThreadStatus([ask, old]);
+  assert.strictEqual(ask.status, 'waiting_on_ben');
+});
+
+check('forwarding a question to himself or an outsider is not answering it', () => {
+  for (const to of [ME, 'jonas@example.com']) {
+    const [c] = run([
+      mail(BDA, 'Coree <coree@biodynamics.com>', BDA, T0, { subject: 'Budget question', id: '<c1@b>' }),
+      mail(BDA, BDA, to, T0 + MIN, { subject: 'Fwd: Budget question', id: '<c2@b>', refs: ['<c1@b>'], labels: ['SENT'] })
+    ]);
+    assert.strictEqual(c.status, 'waiting_on_ben', `forward to ${to}`);
+    assert.strictEqual(c.benAnswer, null);
+  }
+});
+
+check('copies match despite dropped dots, entities and invisible padding', () => {
+  const out = dedupeMessages([
+    mail(BDA, 'John <john.bloom@x.org>', BDA, T0, { id: '<j@x>', snippet: 'I can&#39;t make it\u034f \u200c \ufeff on Wednesday' }),
+    mail(ME, 'johnbloom@x.org', BDA, T0 + 3 * MIN, { snippet: "I can't make it on Wednesday" })
+  ]);
+  assert.strictEqual(out.length, 1);
+});
+
+check('identical short replies in one mailbox stay separate messages', () => {
+  const out = dedupeMessages([
+    mail(BDA, 'Carin <carin@b.org>', BDA, T0, { id: '<y1@b>', snippet: 'Yes!' }),
+    mail(BDA, 'Carin <carin@b.org>', BDA, T0 + MIN, { id: '<y2@b>', snippet: 'Yes!' }),
+    mail(ME, 'Carin <carin@b.org>', BDA, T0, { snippet: 'Yes!' }),
+    mail(ME, 'Carin <carin@b.org>', BDA, T0 + MIN, { snippet: 'Yes!' })
+  ]);
+  assert.strictEqual(out.length, 2, 'each pairs with its own copy');
+});
+
+check('ruben@ is not ben@, and a SENT alias is Ben', () => {
+  const [a] = run([mail(HS, 'ruben@heartspringgardens.org', HS, T0, { id: '<r@h>' })]);
+  assert.strictEqual(a.status, 'waiting_on_ben');
+  const [b] = run([mail(HS, 'info@heartspringgardens.org', 'x@y.org', T0, { id: '<i@h>', labels: ['SENT'] })]);
+  assert.strictEqual(b.status, 'waiting_on_other');
+});
+
+check("Ben's own addresses do not make a one-to-one thread a group", () => {
+  const [c] = run([
+    mail(HS, HS, HENRIKE, T0, { cc: ME, id: '<g1@h>', labels: ['SENT'] }),
+    mail(HS, HENRIKE, HS, T0 + MIN, { cc: ME, id: '<g2@n>', refs: ['<g1@h>'] })
+  ]);
+  assert.strictEqual(c.status, 'waiting_on_ben');
+});
+
+check('a donor writing back on a receipt thread waits on Ben; marketing does not', () => {
+  const subject = 'Your donation receipt';
+  const [c] = run([
+    mail(HS, HS, 'barbara@mac.com', T0, { subject, id: '<d1@h>', labels: ['SENT'] }),
+    mail(HS, 'barbara@mac.com', HS, T0 + MIN, { subject: `Re: ${subject}`, id: '<d2@h>', refs: ['<d1@h>'] })
+  ]);
+  assert.strictEqual(c.status, 'waiting_on_ben');
+  assert.strictEqual(run([mail(ME, 'SoFi <SoFi@m.sofi.org>', ME, T0, { subject: 'Loans' })])[0].status, 'fyi');
+});
+
 console.log(`\n${passed} checks passed.`);

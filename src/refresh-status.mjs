@@ -15,7 +15,7 @@
  * Only the Workspace mailboxes are readable here, since the personal account's
  * consumer OAuth token expires weekly and needs an agent session holding the
  * Gmail connector. That covers less than it sounds: status is pooled per thread
- * (see reconcileThreadStatus), so a reply sent from a Workspace address also
+ * (see groupConversations), so a reply sent from a Workspace address also
  * settles the personal copy of the same thread.
  *
  * Writes `status.enc` to the deploy branch, in the same BAS1 container as
@@ -49,6 +49,9 @@ export function buildStatusPayload(conversations, now = new Date()) {
     const latest = c.latestMessage || {};
     return {
       key: c.conversationKey,
+      // Other names for this thread, newest last: the brief may know it by one.
+      aliases: (c.aliases || []).filter(k => k !== c.conversationKey).slice(-40),
+      answeredAt: c.benAnsweredAt ? new Date(c.benAnsweredAt).toISOString() : '',
       account: latest.sourceAccount || '',
       status: c.status,
       latestFromMe: !!latest.fromMe,

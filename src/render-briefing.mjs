@@ -399,7 +399,7 @@ function completedRow(t, i) {
   const id = t.id || `ctask-${i}`;
   const when = t.completedAt ? fmtDay(t.completedAt) : '';
   const note = t.completedBy === 'reply'
-    ? `Completed — your reply${when ? ` on ${when}` : ''} closed this out`
+    ? `Completed — your reply${t.completedFrom ? ` from ${acct(t.completedFrom).label}` : ''}${when ? ` on ${when}` : ''} closed this out`
     : `Completed${when ? ` ${when}` : ''}`;
   return `<li class="task done auto" data-account="${escAttr((t.account || '').toLowerCase())}" data-task-id="${escAttr(id)}">
     <input type="checkbox" class="t-check" checked disabled>
@@ -434,7 +434,8 @@ function taskRow(t, i) {
   // export window, so it is rendered even when the message itself is long gone.
   const ctx = String(t.context || '').trim();
   return `<li class="task" data-account="${escAttr((t.account || '').toLowerCase())}" data-task-id="${escAttr(id)}"
-      data-convkey="${escAttr(t.conversationKey || '')}">
+      data-convkey="${escAttr(t.conversationKey || '')}" data-aliases="${escAttr((t.aliases || []).join(' '))}"
+      data-asked="${escAttr(t.askedAt || t.addedAt || '')}">
     <input type="checkbox" class="t-check" id="${domId}" data-task-id="${escAttr(id)}" onchange="toggleTask(this)">
     <label class="t-label" for="${domId}">
       <span class="t-pri ${priCls}">${esc(pri)}</span>
@@ -466,7 +467,7 @@ function outstandingLabel(ts) {
 function responseQueue() {
   const pools = [sections.urgent, sections.business, sections.personal, sections.financial];
   const seen = new Set();
-  const awaiting = [];   // he has never replied in the thread
+  const awaiting = [];   // the newest message is waiting on him
   const continued = [];  // he replied; others have since carried on without him
   for (const list of pools) {
     for (const it of list || []) {
@@ -513,9 +514,9 @@ function responseQueue() {
     <ul class="queue queue-muted">${continued.map(queueRow).join('')}</ul>` : '';
 
   const awaitingBlock = awaiting.length ? `
-    ${continued.length ? '<h3 class="queue-subhead">Awaiting your first reply</h3>' : ''}
+    ${continued.length ? '<h3 class="queue-subhead">Awaiting your reply</h3>' : ''}
     <ul class="queue">${awaiting.map(queueRow).join('')}</ul>`
-    : '<p class="none">Nothing is awaiting a first reply from you.</p>';
+    : '<p class="none">Nothing is awaiting a reply from you.</p>';
 
   return `
   <section class="doc-sec">
@@ -535,11 +536,14 @@ function queueRow(r) {
   return `<li data-account="${escAttr((r.account || '').toLowerCase())}"
       data-convkey="${escAttr(r._key || '')}"
       data-subjkey="${escAttr(subjKey.length >= 8 ? subjKey : '')}"
+      data-aliases="${escAttr((r.aliases || []).join(' '))}"
+      data-asked="${escAttr(r.askedAt || '')}"
       data-status="${escAttr(r.status || '')}">
     <div class="q-main">
       ${acctTag(r.account)}
       <span class="q-sender">${esc(r.senderName || r.sender || 'Unknown sender')}</span>
       <span class="q-subject">${esc(r.subject || '(no subject)')}</span>
+      ${r.benAnsweredAt ? `<div class="q-replied">You last wrote ${esc(fmtDay(r.benAnsweredAt))} from ${esc(acct(r.benAnsweredFrom).label)}${r.benAnswer ? `: “${esc(clip(r.benAnswer, 110))}”` : ''}</div>` : ''}
     </div>
     <div class="q-meta">
       ${num ? `<span class="q-ref">See item ${num}</span>` : ''}
@@ -547,6 +551,11 @@ function queueRow(r) {
       ${href ? extA(href, 'doc-link', 'Open thread →') : ''}
     </div>
   </li>`;
+}
+
+function clip(text, n) {
+  const t = String(text || '').trim();
+  return t.length > n ? `${t.slice(0, n).trimEnd()}…` : t;
 }
 
 function waitingLabel(ts) {
@@ -927,6 +936,7 @@ a.cal-ev:hover .cal-name { text-decoration:underline; }
 .q-subject { font-size:14px; color:var(--muted); }
 .q-meta { display:flex; align-items:baseline; gap:12px; flex:none; }
 .q-ref { font-family:Helvetica,Arial,sans-serif; font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--action); }
+.q-replied { font-family:Helvetica,Arial,sans-serif; font-size:11px; color:var(--muted); margin-top:3px; overflow-wrap:anywhere; }
 .q-age { font-family:Helvetica,Arial,sans-serif; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
 
 .devs { list-style:none; }
@@ -1069,30 +1079,42 @@ async function refreshFacts() {
   }
 }
 
+/** When Ben last answered a thread. Older fact files only say whether he spoke last. */
+function answeredTime(t) {
+  return Date.parse(t.answeredAt || (t.latestFromMe ? t.latestDate : '')) || 0;
+}
+
+function findThread(byKey, el) {
+  var names = [el.getAttribute('data-convkey')].concat((el.getAttribute('data-aliases') || '').split(' '));
+  for (var i = 0; i < names.length; i++) if (names[i] && byKey[names[i]]) return byKey[names[i]];
+  return null;
+}
+
 function applyFacts(facts) {
   var byKey = {}, answeredSubjects = {};
   var threads = facts.threads || [];
   for (var i = 0; i < threads.length; i++) {
     var t = threads[i];
-    byKey[t.key] = t;
-    // Pool by subject as the pipeline does, so a reply sent from a Workspace
-    // address also settles the personal copy of the same thread — which this
-    // job cannot see directly.
-    if (t.latestFromMe || t.status === 'waiting_on_other' || t.status === 'thread_continued') {
-      var sk = normSubject(t.subject);
-      if (sk.length >= 8) answeredSubjects[sk] = true;
-    }
+    // A thread can be known here by a name it had before its other half turned
+    // up in a second mailbox, so index it under all of them.
+    var names = [t.key].concat(t.aliases || []);
+    for (var n = 0; n < names.length; n++) if (!byKey[names[n]]) byKey[names[n]] = t;
+    var at = answeredTime(t);
+    var sk = normSubject(t.subject);
+    if (at && sk.length >= 8) answeredSubjects[sk] = Math.max(at, answeredSubjects[sk] || 0);
   }
 
+  // Only an answer newer than the message shown here settles a row. Matching
+  // on the thread alone would also clear a question asked after his last reply.
   var settled = 0;
   var rows = document.querySelectorAll('.queue li[data-convkey]');
   for (var r = 0; r < rows.length; r++) {
     var row = rows[r];
     if (row.getAttribute('data-status') !== 'waiting_on_ben') continue;
-    var t2 = byKey[row.getAttribute('data-convkey')];
-    var subjHit = answeredSubjects[row.getAttribute('data-subjkey') || '\u0000'];
-    var nowAnswered = (t2 && (t2.latestFromMe || t2.status !== 'waiting_on_ben')) || subjHit;
-    if (!nowAnswered) continue;
+    var asked = Date.parse(row.getAttribute('data-asked')) || 0;
+    var t2 = findThread(byKey, row);
+    var answered = t2 ? answeredTime(t2) : (answeredSubjects[row.getAttribute('data-subjkey') || '\\u0000'] || 0);
+    if (!answered || answered <= asked) continue;
     row.classList.add('q-answered');
     row.setAttribute('data-status', 'answered');
     if (!row.querySelector('.q-answered-tag')) {
@@ -1111,10 +1133,10 @@ function applyFacts(facts) {
   for (var k = 0; k < tasks.length; k++) {
     var task = tasks[k];
     if (task.classList.contains('done')) continue;
-    var key = task.getAttribute('data-convkey');
-    if (!key) continue;
-    var t3 = byKey[key];
-    if (!t3 || !t3.latestFromMe) continue;
+    if (!task.getAttribute('data-convkey')) continue;
+    var t3 = findThread(byKey, task);
+    var since = Date.parse(task.getAttribute('data-asked')) || 0;
+    if (!t3 || !answeredTime(t3) || answeredTime(t3) <= since) continue;
     var box = task.querySelector('.t-check');
     if (box && !box.checked) { box.checked = true; toggleTask(box); }
     ticked++;
@@ -1140,13 +1162,16 @@ function applyFacts(facts) {
 function countNewSince(threads) {
   var known = {};
   var seen = document.querySelectorAll('[data-convkey]');
-  for (var i = 0; i < seen.length; i++) known[seen[i].getAttribute('data-convkey')] = true;
+  for (var i = 0; i < seen.length; i++) {
+    var names = [seen[i].getAttribute('data-convkey')].concat((seen[i].getAttribute('data-aliases') || '').split(' '));
+    for (var n = 0; n < names.length; n++) if (names[n]) known[names[n]] = true;
+  }
 
   var cutoff = Date.parse(BRIEF_GENERATED_AT) || 0;
   var fresh = [];
   for (var j = 0; j < threads.length; j++) {
     var t = threads[j];
-    if (known[t.key]) continue;
+    if (known[t.key] || (t.aliases || []).some(function (k) { return known[k]; })) continue;
     if (t.latestFromMe) continue;
     if (t.status === 'fyi' || t.status === 'unknown') continue;
     var at = Date.parse(t.latestDate) || 0;

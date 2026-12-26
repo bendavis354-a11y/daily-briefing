@@ -16,6 +16,7 @@
  * Usage: node src/merge-narrative.mjs [/tmp/brief.json]
  */
 import fs from 'node:fs';
+import { contradictions } from './thread-digest.mjs';
 
 const briefPath = process.argv[2] || process.env.BRIEF_JSON || '/tmp/brief.json';
 const briefingPath = process.env.BRIEFING_JSON || 'briefing.json';
@@ -86,6 +87,19 @@ for (const [i, d] of (brief.otherDevelopments || []).entries()) {
   if (!d.text) fail(`otherDevelopments[${i}]: missing "text"`);
 }
 
+// ── Fact check: never report Ben as silent on a thread he answered ───────────
+// Fails rather than warns. This is the error that costs the brief its reader's
+// trust, and the fix is always the same: read what he sent and say so.
+const answersPath = process.env.BEN_ANSWERS_JSON || '/tmp/ben-answers.json';
+if (fs.existsSync(answersPath)) {
+  const wrong = contradictions(brief, JSON.parse(fs.readFileSync(answersPath, 'utf8')));
+  if (wrong.length) {
+    fail('the brief says Ben has not answered, but he spoke last on the thread:\n' + wrong.map(w =>
+      `  ${w.label}: "${w.claim}"\n    Ben wrote ${w.answer.at} from ${w.answer.account} on "${w.answer.subject}": ${w.answer.text}`).join('\n') +
+      '\nCorrect the statement (see /tmp/threads.md). If it concerns a different matter he really has left open, set "checkedReply": true on that entry.');
+  }
+}
+
 // ── Merge into briefing.json ─────────────────────────────────────────────────
 const briefing = JSON.parse(fs.readFileSync(briefingPath, 'utf8'));
 
@@ -94,7 +108,7 @@ const byKey = new Map();
 for (const list of Object.values(briefing.sections || {})) {
   if (!Array.isArray(list)) continue;
   for (const item of list) {
-    if (item?.conversationKey && !byKey.has(item.conversationKey)) byKey.set(item.conversationKey, item);
+    for (const k of [item?.conversationKey, ...(item?.aliases || [])]) if (k && !byKey.has(k)) byKey.set(k, item);
   }
 }
 for (const item of brief.items) {
