@@ -88,11 +88,13 @@ Work links go through Google's account chooser. A plain `authuser` link drops
 Ben on the default account's home page when the browser is not signed in to the
 work account; the chooser asks him to sign in and then continues.
 
-## The new layout
+## The two layouts
 
-`npm run build` also makes a second page, published beside the current one as
-`new.html` under the same password. It shows one story per matter, whether it
-came by email, text or calendar, then a single list of everything still open.
+The main page shows one story per matter, whether it came by email, text or
+calendar, then a single list of everything still open. `npm run build` makes it as
+`dist/new.html`, and `src/deploy-briefing.mjs` publishes it as `index.html` (and as
+`new.html`, for older links). The earlier layout, built as `dist/index.html`, is
+published as `classic.html`. All use the same password.
 
 - `src/refs.mjs` gives each message, text, event and open item a short name. The
   brief cites those names; `src/stories.mjs` turns them into labels and links and
@@ -101,7 +103,7 @@ came by email, text or calendar, then a single list of everything still open.
 - `src/page-facts.mjs` works out the week, the clashes and the full list. An item
   no story covers still gets its own row, so nothing can be dropped.
 - `src/render-stories.mjs` and `src/page/` draw the page. If it fails to build,
-  the current page is published as usual.
+  the classic page is published at `index.html` instead.
 
 To see it on an invented day, without any mail, password or network:
 
@@ -136,5 +138,5 @@ python3 mac/test_open_in_profile.py
 
 It is public. Plaintext briefing content, memory, message bodies and tokens all
 stay out; `.gitignore` covers the working files. The published artefacts
-(`index.html`, `new.html`, `state.enc`, `imessages.enc`, `status.enc`) are AES-256-GCM
+(`index.html`, `new.html`, `classic.html`, `state.enc`, `imessages.enc`, `status.enc`) are AES-256-GCM
 encrypted under the briefing password.

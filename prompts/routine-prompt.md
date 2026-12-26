@@ -205,7 +205,7 @@ account it was sent to, so Ben answers from the right address. `account` is that
 same account, not the inbox where you happened to read it.
 
 ### The new layout
-The same `brief.json` also fills a second page, `new.html`: one story per matter,
+The same `brief.json` also fills the main page, `index.html`: one story per matter,
 whichever app it arrived in, with where each fact came from. It needs the fields
 below. All are optional, so leave one out rather than guess.
 
@@ -275,12 +275,13 @@ npm install   # if node_modules missing
 npm run build # validates schema, renders both pages, encrypts to dist/index.html and dist/new.html
 ```
 If the build fails, fix the brief and retry. Never deploy a broken page. If only
-the new layout fails, it says so in a `WARN` line: carry on, and mention it.
+the new layout fails, it says so in a `WARN` line: carry on, and mention it. The
+classic page is then published in its place.
 
 ## STEP 5 — Persist memory and deploy (one command each)
 ```bash
 node src/run-state-update.mjs   # merges the run into memory, writes encrypted state.enc
-node src/deploy-briefing.mjs    # commits both pages + .nojekyll + state.enc to claude/briefing and pushes
+node src/deploy-briefing.mjs    # publishes the new layout as index.html, the old one as classic.html, + .nojekyll + state.enc to claude/briefing and pushes
 node src/refresh-status.mjs     # publishes status.enc so the page's refresh button has facts newer than the brief
 ```
 That single push publishes the briefing AND persists memory. Never push to
