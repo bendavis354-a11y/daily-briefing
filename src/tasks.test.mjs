@@ -296,4 +296,49 @@ check('a task completed by a reply is never cut by the cap', () => {
   assert.strictEqual(kept.filter(t => t.status !== 'completed').length, 60, 'open items still capped at 60');
 });
 
+// ── answers found under another account's thread key ─────────────────────────
+const HOUR = 3600 * 1000;
+const joined = (over = {}) => ({
+  conversationKey: '<root@x>', aliases: ['<root@x>', 'gthread:bendavis354@gmail.com:p1'],
+  accountsSeen: ['ben@heartspringgardens.org', 'bendavis354@gmail.com'], status: 'waiting_on_other',
+  latestMessage: { fromMe: true, internalDate: NOW - 2 * HOUR, sourceAccount: 'ben@heartspringgardens.org' },
+  benAnswer: { fromMe: true, internalDate: NOW - 2 * HOUR, sourceAccount: 'ben@heartspringgardens.org' }, ...over
+});
+const personalTask = over => [{ id: 't', conversationKey: 'gthread:bendavis354@gmail.com:p1', text: 'Follow up', status: 'open', addedAt: iso(1), ...over }];
+
+check('a personal-inbox item closes on a Heartspring answer, and says from where', () => {
+  const [t] = applyReplyCompletions(personalTask({ askedAt: iso(1) }), [joined()], NOW);
+  assert.strictEqual(t.status, 'completed');
+  assert.strictEqual(t.completedFrom, 'ben@heartspringgardens.org');
+  assert.strictEqual(t.conversationKey, '<root@x>', 'and follows the thread to its new key');
+});
+
+check('it closes even when others wrote after his answer', () => {
+  const convo = joined({ status: 'thread_continued', latestMessage: { fromMe: false, internalDate: NOW - HOUR } });
+  assert.strictEqual(applyReplyCompletions(personalTask({ askedAt: iso(1) }), [convo], NOW)[0].status, 'completed');
+});
+
+check('an answer older than the ask does not close it', () => {
+  const convo = joined({ status: 'waiting_on_ben', latestMessage: { fromMe: false, internalDate: NOW - HOUR } });
+  assert.strictEqual(applyReplyCompletions(personalTask({ askedAt: new Date(NOW - HOUR).toISOString() }), [convo], NOW)[0].status, 'open');
+});
+
+check('a new ask on an answered thread is not swallowed by the completed one', () => {
+  const out = dedupeTasks([
+    { id: 'a', conversationKey: '<root@x>', text: 'Follow up: X', status: 'completed' },
+    { id: 'b', conversationKey: '<root@x>', text: 'Follow up: X', status: 'open' }
+  ]);
+  assert.deepStrictEqual(out.map(t => t.id), ['a', 'b']);
+});
+
+check('an answer from work closes a personal item whose question left the scan', () => {
+  const task = () => personalTask({ askedAt: iso(5), askedBy: 'ann@a.org', subject: 'Greenhouse plan' });
+  const reply = to => {
+    const m = { fromMe: true, internalDate: NOW - HOUR, sourceAccount: 'ben@heartspringgardens.org', from: 'ben@heartspringgardens.org', to, subject: 'Re: Greenhouse plan' };
+    return { conversationKey: '<work@h>', messages: [m], latestMessage: m, benAnswer: m, status: 'waiting_on_other' };
+  };
+  assert.strictEqual(applyReplyCompletions(task(), [reply('ann@a.org')], NOW)[0].status, 'completed');
+  assert.strictEqual(applyReplyCompletions(task(), [reply('bob@b.org')], NOW)[0].status, 'open', 'someone else, same subject');
+});
+
 console.log(`\n${passed} checks passed.`);

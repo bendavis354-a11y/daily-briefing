@@ -14,6 +14,8 @@
  * silence that is unusual for a correspondent he normally answers quickly.
  */
 
+import { normalizeSubject, participantsOf, canonAddress } from './continuity.mjs';
+
 const DAY_MS = 24 * 3600 * 1000;
 
 /**
@@ -46,43 +48,93 @@ export function carryForwardTasks(todayTodos, priorTasks) {
 }
 
 /**
- * Collapse tasks that ask for the same thing.
+ * Collapse open tasks that ask for the same thing: same conversation, or same
+ * wording. First occurrence wins, so a carried-forward task (with its addedAt
+ * and age) outranks a fresh duplicate, but it takes over the newer message date
+ * so that only an answer to the LATEST ask can close it.
  *
- * One message can reach the pipeline twice — the Workspace copy over OAuth and
- * the personal-mailbox copy via the connector — and when their snippets differ
- * the content key does not match, so they stay separate conversations and each
- * raises its own todo. Cross-account identity is the deeper question; the
- * checklist just must never show one ask twice. First occurrence wins, so a
- * carried-forward task (with its addedAt and age) outranks a fresh duplicate.
+ * Open and completed tasks never collapse into each other. A task Ben has just
+ * answered would otherwise swallow the new question that arrived after it.
  */
 export function dedupeTasks(tasks) {
-  const seen = new Set();
+  const seen = new Map();
   const out = [];
   for (const t of tasks || []) {
-    const key = String(t?.text || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    if (key && seen.has(key)) continue;
-    if (key) seen.add(key);
+    const state = t?.status === 'completed' ? 'done' : 'open';
+    const text = String(t?.text || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const keys = [text && `${state}|t|${text}`, t?.conversationKey && `${state}|c|${t.conversationKey}`].filter(Boolean);
+    const first = keys.map(k => seen.get(k)).find(Boolean);
+    if (first) {
+      if (t.askedAt && (!first.askedAt || t.askedAt > first.askedAt)) first.askedAt = t.askedAt;
+      continue;
+    }
+    for (const k of keys) seen.set(k, t);
     out.push(t);
   }
   return out;
 }
 
+/** Find a task's conversation by any identity the thread has ever had. */
+export function conversationIndex(conversations) {
+  const byKey = new Map();
+  for (const c of conversations || []) {
+    for (const k of [c.conversationKey, ...(c.aliases || [])]) if (k && !byKey.has(k)) byKey.set(k, c);
+  }
+  return byKey;
+}
+
 /**
- * Auto-complete open tasks whose conversation's latest message is from Ben and
- * postdates the task. Mutates and returns the task list.
+ * The answer to a task whose question has left the scan. Mail that reached only
+ * the personal inbox is out of view after two days; if Ben then answers it from
+ * a work address, that answer arrives alone, under a key the task never had.
+ * Accepted only as a reply with the same subject to the person who asked.
+ */
+function answerElsewhere(task, conversations) {
+  const subject = normalizeSubject(task.subject);
+  const person = task.askedBy && canonAddress(task.askedBy);
+  const asked = Date.parse(task.askedAt || '');
+  if (!subject || !person || Number.isNaN(asked)) return null;
+  const hits = (conversations || []).filter(c => c.benAnswer?.internalDate > asked &&
+    normalizeSubject(c.benAnswer.subject) === subject && /^\s*re\s*:/i.test(c.benAnswer.subject) &&
+    participantsOf(c).has(person));
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/**
+ * Auto-complete open tasks Ben has answered, from whichever account. Mutates
+ * and returns the task list.
+ *
+ * With `askedAt` (the date of the message that raised the task) any answer
+ * after it counts, even if others have written since. Tasks from before that
+ * field existed fall back to the stricter old test: Ben spoke last, and after
+ * the task was raised. One exception clears the backlog the split threads left
+ * behind: when his work mailbox shows the thread no longer waits on him, the
+ * task was raised only because his answer had not been seen.
  */
 export function applyReplyCompletions(tasks, conversations, now = new Date()) {
-  const byKey = new Map();
-  for (const c of conversations || []) byKey.set(c.conversationKey, c);
+  const byKey = conversationIndex(conversations);
   for (const t of tasks) {
     if (t.status === 'completed' || !t.conversationKey) continue;
-    const latest = byKey.get(t.conversationKey)?.latestMessage;
-    if (!latest?.fromMe || !latest.internalDate) continue;
-    const added = taskAddedAt(t, now);
-    if (latest.internalDate <= added) continue; // reply predates the ask
+    const convo = byKey.get(t.conversationKey) || answerElsewhere(t, conversations);
+    if (!convo) continue;
+    if (!t.conversationKey.startsWith('imsg:')) t.conversationKey = convo.conversationKey;
+
+    const latest = convo.latestMessage;
+    const asked = Date.parse(t.askedAt || '');
+    const answer = convo.benAnswer || (latest?.fromMe ? latest : null);
+    const legacy = Number.isNaN(asked);
+    const misread = legacy && t.addedAt && convo.benAnswer && (convo.accountsSeen || []).length > 1 &&
+      ['waiting_on_other', 'thread_continued'].includes(convo.status);
+    const settled = legacy
+      ? misread || (latest?.fromMe && latest.internalDate > taskAddedAt(t, now))
+      : answer?.internalDate > asked;
+    if (!settled) continue;
+
+    const by = answer;
     t.status = 'completed';
-    t.completedAt = new Date(latest.internalDate).toISOString();
+    t.completedAt = new Date(by.internalDate).toISOString();
     t.completedBy = 'reply';
+    t.completedFrom = by.sourceAccount || '';
     t.detectedAt = now.toISOString();
   }
   return tasks;
@@ -149,7 +201,7 @@ export function retainTasks(tasks, now = new Date(), { openMaxDays = 45, textMax
 export function extractReplyObservations(conversations) {
   const out = [];
   for (const c of conversations || []) {
-    const msgs = c.messages || [];
+    const msgs = (c.messages || []).filter(m => !m.isAside);
     const latest = msgs[msgs.length - 1];
     if (!latest?.fromMe || !latest.internalDate) continue;
     let prev = null;

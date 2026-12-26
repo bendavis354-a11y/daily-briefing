@@ -21,7 +21,7 @@ const currentState = loadDurableState();
 const newConversations = { ...currentState.conversations };
 for (const c of updateData.conversations) {
   const key = c.conversationKey;
-  const prior = currentState.conversations[key] || {};
+  const prior = [key, ...(c.aliases || [])].map(k => currentState.conversations[k]).find(Boolean) || {};
   newConversations[key] = {
     conversationKey: key,
     status: c.status,
@@ -31,6 +31,7 @@ for (const c of updateData.conversations) {
     from: prior.from,
     gmailThreadIdByAccount: {
       ...(prior.gmailThreadIdByAccount || {}),
+      ...(c.gmailThreadIdByAccount || {}),
       ...(c.sourceAccount && c.latestGmailThreadId ? { [c.sourceAccount]: c.latestGmailThreadId } : {})
     },
     lastSeenAt: now.toISOString(),
@@ -98,7 +99,9 @@ for (const prior of currentState.openTasks || []) {
 }
 for (const t of updateData.todos || []) {
   const id = t.id || `task-${t.account || ''}-${t.text || ''}`;
-  const prior = tasksById.get(id);
+  let prior = tasksById.get(id);
+  // A new message on a thread Ben had answered is a new ask, not the old one.
+  if (prior?.status === 'completed' && t.status !== 'completed' && t.askedAt > (prior.completedAt || '')) prior = undefined;
   tasksById.set(id, {
     id,
     text: t.text || prior?.text || '',
@@ -109,6 +112,9 @@ for (const t of updateData.todos || []) {
     // Kept deliberately: a text item outlives the rolling export window, and
     // without this the checklist line loses all trace of what was asked.
     context: t.context || prior?.context || '',
+    askedAt: t.askedAt || prior?.askedAt || '',
+    askedBy: t.askedBy || prior?.askedBy || '',
+    subject: t.subject || prior?.subject || '',
     addedAt: t.addedAt || prior?.addedAt || now.toISOString(),
     lastSeenAt: now.toISOString(),
     ...(t.status === 'completed' || prior?.status === 'completed'
@@ -116,6 +122,7 @@ for (const t of updateData.todos || []) {
           status: 'completed',
           completedAt: t.completedAt || prior?.completedAt,
           completedBy: t.completedBy || prior?.completedBy || 'reply',
+          completedFrom: t.completedFrom || prior?.completedFrom || '',
           detectedAt: t.detectedAt || prior?.detectedAt
         }
       : {})

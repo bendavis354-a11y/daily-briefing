@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { getAccessToken } from './google-auth.mjs';
 import { oauthAccounts, loadAccounts } from './accounts.mjs';
 
@@ -17,7 +18,7 @@ const HEADERS = [
   'Reply-To'
 ];
 
-export async function scanConfiguredMailboxes() {
+export async function scanConfiguredMailboxes({ bodies = false, lookup = [], days = 2, unansweredDays = 0 } = {}) {
   const accounts = loadAccounts();
   const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
@@ -27,7 +28,7 @@ export async function scanConfiguredMailboxes() {
   // with a weekly-expiring token) are read by the agent and merged separately via
   // loadConnectorMessages(), so a dead personal token can never halt the scan.
   for (const account of oauthAccounts(accounts)) {
-    results.push(await scanMailbox({ account, clientId, clientSecret }));
+    results.push(await scanMailbox({ account, clientId, clientSecret, bodies, lookup, days, unansweredDays }));
   }
 
   return results;
@@ -40,24 +41,52 @@ export async function scanConfiguredMailboxes() {
  * no RFC822 headers, so rfcMessageId/references/inReplyTo are empty and
  * continuity falls back to Gmail thread ids + content keys.
  *
- * Expected file: { sourceAccount, messages: [ { id, threadId, sender,
- * toRecipients, ccRecipients, subject, snippet, date, labelIds } ] }
- * or a bare array of such messages.
+ * Accepts, per file: { sourceAccount, messages: [ { id, threadId, sender,
+ * toRecipients, ccRecipients, subject, snippet, date, labelIds } ] }, a bare
+ * array of such messages, or a connector result saved as it came back
+ * ({ threads: [ { messages } ] } or a single { id, messages } thread).
+ *
+ * CONNECTOR_MESSAGES_FILE may be one file, a comma-separated list, or a
+ * directory of .json files. Saving results as-is beats retyping them.
  */
-export function loadConnectorMessages(filePath = process.env.CONNECTOR_MESSAGES_FILE) {
+export function loadConnectorMessages(filePath = process.env.CONNECTOR_MESSAGES_FILE, defaultAccount = 'bendavis354@gmail.com') {
   if (!filePath) return [];
+  const files = String(filePath).split(',').map(f => f.trim()).filter(Boolean).flatMap(f =>
+    existsSync(f) && statSync(f).isDirectory()
+      ? readdirSync(f).filter(n => n.endsWith('.json')).sort().map(n => join(f, n))
+      : [f]);
 
-  let raw;
-  try {
-    raw = JSON.parse(readFileSync(filePath, 'utf8'));
-  } catch (err) {
-    console.warn(`Connector messages unavailable (${filePath}): ${err.message}`);
-    return [];
+  const byId = new Map();
+  const partial = new Map();
+  for (const file of files) {
+    let raw;
+    try {
+      raw = JSON.parse(readFileSync(file, 'utf8'));
+    } catch (err) {
+      console.warn(`Connector messages unavailable (${file}): ${err.message}`);
+      continue;
+    }
+    const account = raw.sourceAccount || defaultAccount;
+    const lists = Array.isArray(raw) ? [raw] : raw.threads ? raw.threads.map(t => t.messages || []) : [raw.messages || []];
+    for (const m of lists.flat()) {
+      const next = normalizeConnectorMessage(m, account);
+      const prior = byId.get(next.gmailMessageId);
+      // Search previews carry no body; the full thread does. Keep the fuller one.
+      byId.set(next.gmailMessageId || `anon-${byId.size}`, prior && !next.body ? prior : next);
+    }
+    for (const t of raw.threads || (raw.messageCount ? [raw] : [])) {
+      if (t.messageCount) partial.set(t.id, Math.max(partial.get(t.id) || 0, t.messageCount));
+    }
   }
 
-  const defaultAccount = raw.sourceAccount || '';
-  const list = Array.isArray(raw) ? raw : (raw.messages || []);
-  return list.map(m => normalizeConnectorMessage(m, defaultAccount));
+  const messages = [...byId.values()];
+  // Search previews stop at five messages a thread, and the one left out can be
+  // Ben's own answer. Name the short ones so they can be read in full.
+  for (const [threadId, count] of partial) {
+    const have = messages.filter(m => m.gmailThreadId === threadId).length;
+    if (have < count) console.warn(`WARN personal thread ${threadId} is incomplete (${have} of ${count} messages) — fetch it with get_thread and save the result, then re-run`);
+  }
+  return messages;
 }
 
 export function normalizeConnectorMessage(m, defaultAccount = '') {
@@ -84,29 +113,73 @@ export function normalizeConnectorMessage(m, defaultAccount = '') {
     date: m.date || '',
     deliveredTo: '',
     originalTo: '',
-    replyTo: ''
+    replyTo: '',
+    body: visibleText(m.body || m.plaintextBody || ''),
+    attachments: (m.attachments || []).map(a => a.filename || a.name || '').filter(Boolean)
   };
 }
 
-export async function scanMailbox({ account, clientId, clientSecret }) {
+/**
+ * Read a mailbox: everything new in two days plus Ben's sent mail for two weeks.
+ *
+ * Each hit pulls in its WHOLE thread. The two-week window covers only what he
+ * sent, so on its own it returned his answers without the questions, and an
+ * answer with no question could not be matched to the copy in another inbox.
+ *
+ * `unansweredDays` also reads inbox mail that old. Without it a message Ben had
+ * not answered within two days dropped out of the brief as if it were settled.
+ * Promotions are skipped, and anything he archived is taken as dealt with.
+ *
+ * `lookup` lists Message-IDs of older threads something still depends on (open
+ * action items, live storylines). Those come back marked `backfill`: evidence
+ * for "has he answered?", never fresh traffic.
+ */
+export async function scanMailbox({ account, clientId, clientSecret, bodies = false, lookup = [], days = 2, unansweredDays = 0 }) {
   const refreshToken = process.env[account.refreshTokenEnv];
   const accessToken = await getAccessToken({ clientId, clientSecret, refreshToken });
-  const ids = new Map();
-
-  for (const query of ['newer_than:2d', 'in:sent newer_than:14d']) {
-    for (const msg of await listMessageIds({ accessToken, query, max: 250 })) {
-      ids.set(msg.id, msg);
-    }
+  const threadIds = new Set();
+  const queries = [`newer_than:${days}d`, 'in:sent newer_than:14d'];
+  if (unansweredDays) queries.push(`in:inbox newer_than:${unansweredDays}d -category:promotions -category:social`);
+  for (const query of queries) {
+    for (const msg of await listMessageIds({ accessToken, query, max: 250 })) threadIds.add(msg.threadId);
   }
 
-  // Fetch metadata with bounded concurrency: sequential fetches for ~500
-  // messages across mailboxes can exceed the agent's command timeout and make
-  // the whole run appear hung.
-  const messages = await mapLimit([...ids.keys()], 8, id =>
-    getMessageMetadata({ accessToken, id, sourceAccount: account.email })
+  const older = new Set();
+  await mapLimit(lookup, 8, async rfcId => {
+    const query = `rfc822msgid:${String(rfcId).replace(/[<>\s"]/g, '')}`;
+    try {
+      for (const msg of await listMessageIds({ accessToken, query, max: 1 })) {
+        if (!threadIds.has(msg.threadId)) older.add(msg.threadId);
+      }
+    } catch (err) {
+      console.warn(`Lookup skipped for one older thread in ${account.email}: ${err.message.slice(0, 120)}`);
+    }
+  });
+
+  // Bounded concurrency: fetching one by one can exceed the agent's command
+  // timeout and make the whole run appear hung.
+  const threads = await mapLimit([...threadIds, ...older], 8, id =>
+    getThreadMessages({ accessToken, id, sourceAccount: account.email, bodies })
   );
+  const messages = threads.flat().map(m => (older.has(m.gmailThreadId) ? { ...m, backfill: true } : m));
 
   return { account, accessToken, messages };
+}
+
+/** Every sent or received message of one thread. Drafts are not replies. */
+export async function getThreadMessages({ accessToken, id, sourceAccount, bodies = false }) {
+  const url = new URL(`${GMAIL}/threads/${id}`);
+  url.searchParams.set('format', bodies ? 'full' : 'metadata');
+  if (!bodies) for (const header of HEADERS) url.searchParams.append('metadataHeaders', header);
+
+  const res = await fetchWithTimeout(url, { headers: { authorization: `Bearer ${accessToken}` } });
+  if (res.status === 404) return []; // deleted between the listing and now
+  if (!res.ok) throw new Error(`Gmail get thread failed: ${res.status} ${await res.text()}`);
+
+  const skip = ['DRAFT', 'TRASH', 'SPAM'];
+  return ((await res.json()).messages || [])
+    .filter(m => !(m.labelIds || []).some(l => skip.includes(l)))
+    .map(m => normalizeApiMessage(m, sourceAccount));
 }
 
 async function mapLimit(items, limit, fn) {
@@ -126,8 +199,21 @@ async function mapLimit(items, limit, fn) {
 // Per-request timeout so a blocked or blackholed connection fails loudly
 // instead of hanging the pipeline indefinitely.
 const FETCH_TIMEOUT_MS = 30000;
-function fetchWithTimeout(url, options = {}) {
-  return fetch(url, { ...options, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+/**
+ * Gmail allows each user a fixed budget per minute, and the daily run and the
+ * ten-minute refresh draw on the same one. When they coincide, wait for the
+ * window to roll over rather than failing the run. Google reports this as 429
+ * or as 403 with a rate-limit reason; any other 403 is a real refusal.
+ */
+export async function fetchWithTimeout(url, options = {}, { waits = [5000, 15000, 30000, 45000], fetcher = fetch } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetcher(url, { ...options, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    if (res.ok || attempt >= waits.length) return res;
+    const limited = res.status === 429 || res.status >= 500 ||
+      (res.status === 403 && /rateLimitExceeded|RATE_LIMIT_EXCEEDED/i.test(await res.clone().text()));
+    if (!limited) return res;
+    await new Promise(done => setTimeout(done, waits[attempt] * (1 + Math.random() / 4)));
+  }
 }
 
 export async function listMessageIds({ accessToken, query, max = 250 }) {
@@ -160,7 +246,10 @@ export async function getMessageMetadata({ accessToken, id, sourceAccount }) {
   const res = await fetchWithTimeout(url, { headers: { authorization: `Bearer ${accessToken}` } });
   if (!res.ok) throw new Error(`Gmail get metadata failed: ${res.status} ${await res.text()}`);
 
-  const msg = await res.json();
+  return normalizeApiMessage(await res.json(), sourceAccount);
+}
+
+function normalizeApiMessage(msg, sourceAccount) {
   const headers = Object.fromEntries((msg.payload?.headers || []).map(h => [h.name.toLowerCase(), h.value]));
 
   return {
@@ -180,8 +269,35 @@ export async function getMessageMetadata({ accessToken, id, sourceAccount }) {
     date: headers.date || '',
     deliveredTo: headers['delivered-to'] || '',
     originalTo: headers['x-original-to'] || '',
-    replyTo: headers['reply-to'] || ''
+    replyTo: headers['reply-to'] || '',
+    body: visibleText(extractPlainText(msg.payload)),
+    attachments: attachmentNames(msg.payload)
   };
+}
+
+function attachmentNames(part, out = []) {
+  if (part?.filename && part.body?.attachmentId && !/^image\d*\.(png|jpe?g|gif)$/i.test(part.filename)) out.push(part.filename);
+  for (const child of part?.parts || []) attachmentNames(child, out);
+  return out;
+}
+
+/**
+ * What the sender actually wrote: the quoted history below a reply is dropped,
+ * so a thread's timeline shows each message once. Forwards keep theirs, since
+ * there the quoted part IS the message.
+ */
+export function visibleText(text, maxChars = 4000) {
+  const full = String(text || '').replace(/\r\n/g, '\n');
+  const cut = [
+    /^[ \t>]*On [^\n]{5,120}(?:\n[^\n]{0,120}){0,2}?wrote:[ \t]*$/m,
+    /^[ \t]*-{2,}\s*Original Message\s*-{2,}/mi,
+    /^_{10,}\s*\n\s*From:/m,
+    /^From: [^\n]+\n(?:Sent|Date): /m
+  ].map(re => full.search(re)).filter(i => i > 0);
+  const forwarded = full.search(/^-+ ?Forwarded message ?-+|^Begin forwarded message:/m);
+  const end = Math.min(...cut, full.length);
+  const kept = forwarded >= 0 && forwarded < end ? full : full.slice(0, end);
+  return kept.replace(/^>.*$/gm, '').replace(/[\u034f\u200b-\u200d\u2007\ufeff\u00ad]/g, '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n\s*(\n\s*)*/g, '\n\n').trim().slice(0, maxChars);
 }
 
 export async function getMessageBody({ accessToken, id, maxChars = 4000 }) {
@@ -195,16 +311,26 @@ export async function getMessageBody({ accessToken, id, maxChars = 4000 }) {
   return extractPlainText(msg.payload).slice(0, maxChars);
 }
 
-function extractPlainText(part) {
+function extractPlainText(root) {
+  return findText(root, 'text/plain') || stripHtml(findText(root, 'text/html'));
+}
+
+function stripHtml(html) {
+  return html
+    .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<blockquote[\s\S]*$/i, '')
+    .replace(/<(br|\/p|\/div|\/li|\/tr)[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/gi, '&');
+}
+
+function findText(part, type) {
   if (!part) return '';
-  if (part.mimeType === 'text/plain' && part.body?.data) return decodeBody(part.body.data);
-  if (part.parts) {
-    const direct = part.parts.find(p => p.mimeType === 'text/plain');
-    if (direct?.body?.data) return decodeBody(direct.body.data);
-    for (const child of part.parts) {
-      const text = extractPlainText(child);
-      if (text) return text;
-    }
+  if (part.mimeType === type && !part.filename && part.body?.data) return decodeBody(part.body.data);
+  for (const child of part.parts || []) {
+    const text = findText(child, type);
+    if (text) return text;
   }
   return '';
 }

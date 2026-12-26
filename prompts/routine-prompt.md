@@ -49,19 +49,23 @@ stay true: judgement and stakes, not a snapshot of who has replied.
    Open-thread links work in Ben's browser:
    - `newer_than:2d`
    - `in:sent newer_than:14d`
-2. `get_thread` the substantive ones; normalize each message to
-   `{ id, threadId, sender, toRecipients, ccRecipients, subject, snippet, date, labelIds }`.
-   Copy `snippet` **verbatim** from the API — do not paraphrase, retype or
-   re-encode it. The dedupe matches the personal copy of a message against its
-   Workspace copy partly on the snippet, so a reworded snippet splits one
-   message into two conversations and the same item is reported twice.
-3. Write `{ "sourceAccount": "bendavis354@gmail.com", "messages": [...] }` to
-   `/tmp/connector-personal-messages.json`. If the connector is unavailable,
-   write an empty `messages` array, continue, and note the gap in the brief.
+   - `in:inbox newer_than:14d older_than:2d -category:promotions -category:social -category:updates`
+     (older mail he has still not answered)
+   Follow `nextPageToken` to the last page of each.
+2. `get_thread` the substantive ones, and every thread whose `messageCount` is
+   higher than the number of messages the search returned. Previews stop at five
+   messages, and the one left out can be Ben's own answer.
+3. Put the results in `/tmp/connector-personal/` as `.json` files. The loader
+   takes connector results exactly as returned, so copy a result that was saved
+   to disk instead of retyping it. For anything written by hand use
+   `{ "sourceAccount": "bendavis354@gmail.com", "messages": [ { id, threadId,
+   sender, toRecipients, ccRecipients, subject, snippet, date, labelIds,
+   plaintextBody } ] }`, with text copied verbatim. If the connector is
+   unavailable, leave the folder empty, continue, and say so in the brief.
 
 ## STEP 2 — Gather facts (Node)
 ```bash
-CONNECTOR_MESSAGES_FILE=/tmp/connector-personal-messages.json \
+CONNECTOR_MESSAGES_FILE=/tmp/connector-personal \
 node src/run-full-briefing.mjs
 ```
 This loads memory automatically (decrypting `state.enc` from `claude/briefing`)
@@ -78,8 +82,17 @@ if it fails, read the error output first; every network call has a 30s timeout,
 so a genuine failure reports itself rather than hanging.
 
 ## STEP 3 — Analyze, then write the brief
-Read `briefing.json` and `/tmp/current-state.json` together, plus the
-personal thread bodies from STEP 1.
+Read `/tmp/threads.md` first, in full. It holds what Ben wrote since the last
+brief from all three accounts, where the mail stands for each storyline, and
+each thread as one timeline. Then read `briefing.json` and
+`/tmp/current-state.json`.
+
+- Where `threads.md` and a storyline's `memory` disagree, `threads.md` is right.
+  Correct the memory in today's entry.
+- When Ben has answered, `development` says what he said and when. That is the
+  news; do not report only that a reply exists.
+- Never write that Ben has not replied or confirmed unless the thread was found
+  and shows it. If it was not found, read it with `get_thread` or leave it out.
 
 BEFORE WRITING (do not output this part):
 - Select the 3–6 items that actually matter. Rank by stakes + momentum + what

@@ -44,9 +44,36 @@ variables → Actions. They are the same values the daily run already uses:
 
 The personal account is deliberately absent. Its consumer OAuth token expires
 weekly, which is why that mailbox is read through the connector in an agent
-session rather than by a scheduled script. Its threads still settle, because
-thread status is pooled across mailboxes: a reply sent from a Workspace address
-also clears the personal copy of the same thread.
+session rather than by a scheduled script. Its threads still settle: a reply
+sent from a Workspace address joins the thread it answers, whichever inbox the
+question arrived in.
+
+## Answering from a different account
+
+Ben reads most mail in the personal inbox and answers from whichever account
+fits. `src/continuity.mjs` treats that as one thread:
+
+- every thread his scan touches is read whole, so his answer arrives together
+  with the message it answers;
+- messages join on any shared identity (Message-ID, References, or either
+  mailbox's Gmail thread id), and failing that on subject plus a correspondent
+  in common, unless two threads could match;
+- only an answer sent after the question settles it, and a forward or a note to
+  himself is not an answer.
+- reactions, out-of-office notices and RSVPs do not reopen a thread, but a direct
+  question to him in a group thread does;
+- his answers to invitations are read from the calendar, since no email shows
+  them;
+- unanswered work mail stays listed for 14 days rather than two.
+
+What it cannot see: an answer given by phone, by text or in person, or by someone
+else on his behalf. A new email on a different subject is shown as a possible
+answer only. Answers sent from the personal account appear at the daily run, not
+in the ten-minute refresh.
+
+`/tmp/threads.md` then gives the analysis step each thread's full timeline with
+his own words in it, and `merge-narrative.mjs` refuses a brief that says he has
+not answered a thread on which he spoke last.
 
 ## Running it by hand
 
@@ -65,6 +92,7 @@ Tests are plain scripts with no runner:
 ```bash
 node src/continuity.test.mjs
 node src/tasks.test.mjs
+node src/thread-digest.test.mjs
 node src/imessage-store.test.mjs
 node src/refresh-status.test.mjs
 node src/accounts.test.mjs
