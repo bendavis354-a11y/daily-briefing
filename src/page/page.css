@@ -115,8 +115,13 @@ input[type="checkbox"] { flex: none; width: 21px; height: 21px; margin: 1px 0 0;
 .know-list { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
 .know-list .acct { font-size: 15px; }
 .fold { display: flex; flex-direction: column; gap: 8px; font-size: 15px; padding-bottom: 6px; }
-.fold .proposal { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 0; border-bottom: 1px solid var(--hair); }
-.fold input[type="datetime-local"] { min-height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); font: inherit; max-width: 100%; }
+.proposal { padding: 14px 0; border-bottom: 1px solid var(--hair); }
+.proposal .said { margin-top: 8px; padding-left: 12px; border-left: 3px solid var(--hair); color: var(--muted); }
+.proposal .said.match { border-color: var(--gold); color: var(--ink); }
+.proposal .set { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin-top: 10px; }
+.proposal .set label { flex-basis: 100%; }
+#prop-none { margin-top: 10px; }
+input[type="datetime-local"] { min-height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); font: inherit; max-width: 100%; }
 
 .others .grid { display: flex; flex-wrap: wrap; gap: 28px 56px; margin-top: 18px; }
 .others .story { flex: 1 1 320px; min-width: 0; border: 0; padding: 0; gap: 10px; }
@@ -125,4 +130,28 @@ input[type="checkbox"] { flex: none; width: 21px; height: 21px; margin: 1px 0 0;
 .others .field > div { flex-basis: 260px; }
 .empty { font-size: 18px; padding: 18px 0 36px; }
 footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--hair); font-size: 15px; color: var(--muted); }
-@media print { .check, .filters, .link-btn, .week { display: none; } }
+
+/* Action kits: the shapes come from action-kit.mjs, the look from this page. */
+.kit, .kit-open { --action: var(--picked); --paper: #fff; --rule: var(--line); --rule-light: var(--hair); --new-c: #56663A; --hs: var(--link); --await: var(--link); --action-bg: #F6E9C6; --sans: inherit; }
+.kit-open { min-height: 44px; margin: 4px 0 6px; padding: 0 16px; border-radius: 6px; background: #fff; font-size: 15px; font-weight: 600; letter-spacing: 0; }
+.kit-in { margin: 6px 0 8px; padding: 16px; border: 0; border-radius: 6px; font-size: 16px; font-weight: 400; }
+.kit-fact { flex-wrap: wrap; gap: 0 14px; min-height: 44px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--hair); }
+.kit-k { width: 84px; font-size: 15px; color: var(--label); font-weight: 700; }
+.kit-v { flex: 1 1 130px; font-variant-numeric: normal; }
+.kit-note, .slot-also { font-size: 15px; }
+.kit-list li { padding: 0; border-bottom: 1px solid var(--hair); }
+.kit .kit-list label { gap: 12px; padding: 10px 0; min-height: 44px; font-weight: 400; }
+.kit-list input { width: 21px; height: 21px; margin: 1px 0 0; }
+.kit-btn { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 6px; background: var(--ink); color: #fff; font-size: 15px; font-weight: 600; }
+.kit-btn:hover { background: var(--picked); color: #fff; }
+.kit-copy { min-height: 44px; font-size: 15px; font-weight: 600; text-underline-offset: 4px; }
+.slot { margin: 0 0 8px; }
+.slot figcaption { font-size: 15px; }
+.kit-btns:first-child { margin-top: 0; }
+.slot-tick { font-size: 13px; }
+.slot-new { font-size: 14px; border-radius: 4px; }
+.slot-also .is-clash { color: #7D5410; font-weight: 600; }
+#toast { position: fixed; left: 50%; bottom: 20px; z-index: 9; width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 6px; background: var(--ink); color: #fff; font-size: 16px; opacity: 0; transform: translate(-50%, 12px); pointer-events: none; transition: opacity .2s, transform .2s; }
+#toast.is-on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#toast button { min-height: 44px; border: 0; background: none; color: inherit; text-decoration: underline; }
+@media print { .check, .filters, .link-btn, .week, .kit, .kit-open, #link-pref { display: none; } }

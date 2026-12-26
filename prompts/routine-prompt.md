@@ -16,7 +16,7 @@ Ben operates three accounts, and every item must carry its designator:
   arrive as `imessages.enc` on the `claude/briefing` branch, pushed by the Mac
   exporter and read by the scripts — no Drive or Google token involved.
 
-This routine runs daily at 5:00 PM America/New_York as an agent session with
+This routine runs daily at 4:00 PM America/New_York as an agent session with
 the Gmail connector plus this repo's Node scripts. Assistant memory lives as an
 encrypted file (`state.enc`) on the `claude/briefing` branch of this repo — the
 scripts read and write it directly; no Drive connector or Google token is
@@ -142,6 +142,7 @@ THEN write `/tmp/brief.json`:
       "action": "What Ben needs to do, stated plainly. Empty string if nothing.",
       "due": "deadline if one exists, e.g. 'today EOD', 'before Fri board call'",
       "conversationKeys": ["keys from briefing.json items"],
+      "actionKit": { "kind": "calendar_change | calendar_add | link | call | checklist", "...": "see prompts/action-kits.md" },
       "calendarSuggestion": { "title": "...", "start": "ISO", "end": "ISO", "details": "...", "location": "" },
       "memory": "1–2 lines for tomorrow's continuing coverage: current state, commitments made, what you are watching for."
     }
@@ -175,10 +176,9 @@ as fact — they are assessments.
 
 The document also carries a **Correspondence requiring response** section that
 the renderer builds automatically: every thread whose latest message awaits a
-reply from Ben, oldest first, newsletters and unsolicited mail excluded. It is
-exhaustive by construction, so nothing Ben owes a response to can be lost —
-you do not need to enumerate those threads yourself, and `otherDevelopments`
-should not simply restate them. Threads you raise as priority items are
+reply from Ben, oldest first, most newsletters and marketing excluded. It covers
+the last 14 days of mail, so you do not need to enumerate those threads yourself,
+and `otherDevelopments` should not simply restate them. Threads you raise as priority items are
 cross-referenced there automatically; set `conversationKeys` on every item so
 that cross-reference resolves.
 
@@ -192,6 +192,9 @@ Style: neutral, declarative, TERSE — a briefing, not prose. Hard brevity rules
 - Cut filler ("currently", "in order to", "it appears that"). Sentence
   fragments are acceptable. Every word must earn its place.
 No first-person chattiness, no exclamation points, no drafted replies anywhere.
+Give every item with an `action` an `actionKit` when something can be opened, rung,
+copied or ticked off: read `prompts/action-kits.md`. The merge step checks each one.
+
 `calendarSuggestion` only when a message clearly proposes a concrete
 time/meeting. Reuse item `id`s from `storylines` when continuing coverage;
 new items get new slugs. 3–6 items, max 12 other developments.
@@ -210,6 +213,9 @@ below. All are optional, so leave one out rather than guess.
 `t3` a text, `c2` a calendar event, `k4` an open action item. Cite those names.
 The merge step turns them into "Email from Lena Ortiz, Friday 2:10 PM" with a link
 and rejects a name that does not exist.
+
+The names, dates and amounts in these examples are invented; never carry them into
+a brief. `actionKit` is shown on both pages.
 
 On an item:
 ```json

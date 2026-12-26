@@ -15,6 +15,8 @@ import { carryForwardTasks, applyReplyCompletions, retainTasks, dedupeTasks, ext
 import { threadLinks, threadFiles } from './home-account.mjs';
 import { buildDigest, answerIndex, lookupIds, unescapeHtml } from './thread-digest.mjs';
 import { buildRefs, displayName, eventKey, groupTexts, guestNames, hasWords, isShortcode, isTapback } from './refs.mjs';
+import { EVENTS_FILE, SOURCES_FILE, isImported, sourceIndex } from './action-kit.mjs';
+import { findProposal } from './scheduling.mjs';
 import { listCalendars, listEvents, loadConnectorEvents } from './calendar-api.mjs';
 
 // ── STEP 1: Dates ─────────────────────────────────────────────────────────────
@@ -183,6 +185,7 @@ const scheduleEvents = [];
 const weekEvents = [];
 const seenCalIds = new Set();
 const invitations = []; // next 30 days, with his answer
+const upcoming = []; // everything in the next 30 days, for the actions the brief proposes
 
 for (const account of accounts) {
   // Connector accounts have no usable OAuth token; their calendar is supplied by
@@ -224,6 +227,7 @@ for (const account of accounts) {
         const until = addDays(now, 30).toISOString();
         for (const ev of await listEvents({ accessToken, calendarId: cal.id, timeMinISO: now.toISOString(), timeMaxISO: until })) {
           const e = buildEvent(ev, cal);
+          if (!upcoming.some(x => x.title === e.title && x.start === e.start)) upcoming.push({ ...e, readOnly: isImported(cal.id) });
           if (e.benResponse && !invitations.some(x => x.title === e.title && x.start === e.start)) invitations.push(e);
         }
       } catch (_) {}
@@ -259,6 +263,7 @@ for (const { event, calendar } of connectorEvents) {
   if (on(scheduleISO, scheduleISO) && missingFrom(scheduleEvents)) scheduleEvents.push(e);
   if (on(todayISO, localDate(addDays(now, 6), TZ)) && missingFrom(weekEvents)) weekEvents.push(e);
   if (e.benResponse && Date.parse(e.end || e.start) > now && missingFrom(invitations)) invitations.push(e);
+  if (Date.parse(e.end || e.start) > now && Date.parse(e.start) < addDays(now, 30) && missingFrom(upcoming)) upcoming.push({ ...e, readOnly: isImported(calendar.id) });
 }
 console.log(`Personal calendar: ${connectorEvents.length} events supplied`);
 
@@ -294,7 +299,6 @@ function buildEvent(ev, cal) {
     guests: (ev.attendees || []).filter(a => a.email && !a.resource).map(a => ({ email: a.email, name: a.displayName || '' }))
   };
 }
-
 
 // ── STEP 5: Classify emails ───────────────────────────────────────────────────
 console.log('STEP 5: Classifying emails…');
@@ -530,6 +534,8 @@ for (const convo of activeConvos) {
       conversationKey: convo.conversationKey,
       account: item.account,
       sourceAccount: item.sourceAccount,
+      viewThreadAccount,
+      viewThreadId,
       title: (latest.subject || 'Meeting').replace(/^(re:|fwd:|fw:)\s*/i, '').trim(),
       start: null,
       end: null,
@@ -640,11 +646,9 @@ if (imessageData && imessageStatus === 'fresh') {
       /\bhelp!/.test(text));
     const priority = isUrgentMsg ? 'high' : (needsReply ? 'medium' : 'low');
 
-    // Check for scheduling language across the whole conversation
-    const fullText = chatMsgs.map(m => String(m.text || m.body || '')).join(' ');
-    const hasMeetingProposal = looksLikeMeetingText(fullText);
+    const proposal = findProposal(real, now);
 
-    let isActionable = needsReply || isUrgentMsg || hasMeetingProposal;
+    let isActionable = needsReply || isUrgentMsg || Boolean(proposal);
     if (isActionable) imessagesActionable++;
 
     // Build todo if needs reply
@@ -698,15 +702,15 @@ if (imessageData && imessageStatus === 'fresh') {
     }
 
     // iMessage-derived calendar proposal
-    if (hasMeetingProposal) {
+    if (proposal) {
       calendarProposals.push({
         id: `proposal-imsg-${chatKey}`,
         title: `Meet with ${senderName}`,
-        start: null,
+        start: proposal.start,
         end: null,
+        day: proposal.day,
         location: '',
-        detail: String(latest.text || latest.body || '').slice(0, 200),
-        context: `Detected scheduling language in iMessage conversation`,
+        quote: proposal.messages,
         sourceSender: senderName,
         sourceSubject: `iMessage from ${senderName}`,
         calendarId: 'primary'
@@ -836,6 +840,10 @@ fs.writeFileSync('/tmp/threads.md', buildDigest(conversations, {
 }));
 fs.writeFileSync('/tmp/refs.json', JSON.stringify({ now: now.toISOString(), refs: cite.refs, threads: cite.threads }));
 fs.writeFileSync('/tmp/ben-answers.json', JSON.stringify(answerIndex(conversations)));
+// What merge-narrative checks a proposed action against: the event it corrects,
+// the page it opens, the number it rings.
+fs.writeFileSync(EVENTS_FILE, JSON.stringify(upcoming, null, 1));
+fs.writeFileSync(SOURCES_FILE, JSON.stringify(sourceIndex([...allMessages.map(m => m.body), ...(imessageData?.messages || []).map(m => m.text)])));
 for (const e of [...weekEvents, ...scheduleEvents, ...invitations]) e.who = cite.refs[cite.tagOf(e)]?.who || guestNames(e, benEmails, new Map());
 console.log('READ /tmp/threads.md BEFORE WRITING THE BRIEF: Ben\'s answers from every account, the storyline check, texts, the week\'s calendar, and full thread timelines.');
 
@@ -1003,11 +1011,4 @@ function needsTodo(msg, status, prior) {
 function buildReplyBody(senderName, subject) {
   const greeting = senderName ? `Hi ${senderName.split(' ')[0]},` : 'Hi,';
   return `${greeting}\n\nThank you for your message regarding "${subject}".\n\n[Add your response here.]\n\nBest,\nBen`;
-}
-
-function looksLikeMeetingText(text) {
-  const t = String(text || '').toLowerCase();
-  const meetingWord = /\b(meet|meeting|call|zoom|facetime|lunch|dinner|coffee|hang out|come over|get together|visit|schedule|appointment|catch up)\b/.test(t);
-  const timeRef = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|next week|this week|weekend|\d{1,2}(:\d{2})?\s*(am|pm)|morning|afternoon|evening)\b/i.test(t);
-  return meetingWord && timeRef;
 }

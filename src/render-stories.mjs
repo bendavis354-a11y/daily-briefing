@@ -18,9 +18,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { kitCss, kitParts } from './action-kit.mjs';
 import { gmailThreadUrl, openAs } from './home-account.mjs';
+import { linkRoutingJs } from './link-routing.mjs';
 import { buildActions, buildWeek, calendarForm, clip, dueWords, freshness, gaps, isYours, orderStories, storyOf } from './page-facts.mjs';
-import { clock, clockAt, longDay } from './when.mjs';
+import { clock, clockAt, localDate, localTime, longDay, monthDay, spokenWhen } from './when.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const asset = p => fs.readFileSync(path.join(here, p));
@@ -61,6 +63,11 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     return `<button type="button" class="${cls}" aria-expanded="false" data-opens="${id}"${less ? ` data-more="${esc(label)}" data-less="${esc(less)}"` : ''}>${esc(label)}</button><div id="${id}" class="${wrap}" hidden>${body}</div>`;
   };
 
+  // What an action needs, opened in place (action-kit.mjs). The ids match the
+  // current page, so a line ticked on one is ticked on the other.
+  const kitOf = (kit, id) => kitParts(kit, `kit-${id}`, { esc, tz: meta.timezone, templateLink: e => calendarForm({ ...e, account: e.account || personal }) });
+  const slug = v => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
   // ── to-dos ─────────────────────────────────────────────────────────────────
   const actions = buildActions(page, personal);
   const tick = (r, id = '') => `<input type="checkbox" class="tick"${id ? ` id="${id}"` : ''} data-task-id="${esc(encodeURIComponent(r.id))}" data-asked="${r.asked || 0}"` +
@@ -96,7 +103,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     return [
       href ? ext(href, `Open in ${esc(acct(item.viewThreadAccount || item.account).name)}`, 'link') : '',
       href && item.missingFrom ? `<span class="small">Sent to ${esc(acct(item.missingFrom).name)}, but only this copy was found.</span>` : '',
-      cal ? ext(calendarForm({ ...cal, account: personal }), 'Add to calendar', 'link') : ''
+      cal && !item.actionKit ? ext(calendarForm({ ...cal, account: personal }), 'Add to calendar', 'link') : ''
     ].join('');
   };
 
@@ -137,10 +144,11 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     const dev = field(h, 'Development', item.development, { cls: ' dev', sources: s.sources.development });
     const back = field(h, 'Background', item.background, { sources: s.sources.background });
     const read = field(h, 'Assessment', item.assessment, { sure: item.sure, sources: s.sources.assessment });
+    const kit = kitOf(item.actionKit, slug(item.id));
     const same = s.steps.length && s.steps.every(x => x.due && x.due.date === s.steps[0].due?.date && x.due.time === s.steps[0].due?.time);
     const steps = s.steps.length ? `
       <div class="todo"><h3>Action items${same ? ` <span>by ${esc(dueWords(s.steps[0].due, today))}</span>` : ''}</h3>
-        ${s.steps.map(x => `<label>${tick({ ...x, tasks: [] })}<span><span class="what">${esc(x.text)}</span>${!same && x.due ? ` <span class="small">by ${esc(dueWords(x.due, today))}</span>` : ''}</span></label>`).join('')}</div>` : '';
+        ${s.steps.map(x => `<label>${tick({ ...x, tasks: [] })}<span><span class="what">${esc(x.text)}</span>${!same && x.due ? ` <span class="small">by ${esc(dueWords(x.due, today))}</span>` : ''}</span></label>`).join('')}${kit.button}${kit.panel}</div>` : '';
     const t = trail(item);
     const trailId = `trail-${++folds}`;
     const head = `<div><div class="tags"><span class="turn">${yours ? 'Your turn' : TURN[item.status] || 'Watching'}</span>${tag(item.account)}<span>${esc(due)}</span></div>
@@ -155,6 +163,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     const ids = [back && `${trailId}-a`, read && `${trailId}-b`].filter(Boolean).join(' ');
     return `<article class="story"${owner(item.account)}>${head}
       ${back ? `<div id="${trailId}-a" hidden>${back}</div>` : ''}${dev}${read ? `<div id="${trailId}-b" hidden>${read}</div>` : ''}
+      ${kit.button ? `<div class="todo">${item.action ? `<p>${esc(item.action)}</p>` : ''}${kit.button}${kit.panel}</div>` : ''}
       <div class="links">${more ? `<button type="button" class="link-btn" aria-expanded="false" data-opens="${ids}" data-more="Show ${more}" data-less="Show less">Show ${more}</button>` : ''}${openLinks(item)}</div></article>`;
   };
   const ordered = orderStories(brief.items);
@@ -165,23 +174,31 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
   const routineCount = routine?.count ?? ((sections.newsletter?.length || 0) + (sections.spam?.length || 0));
   const proposals = sections.calendarProposals || [];
   const proposal = p => {
-    const start = p.start ? null : { date: today, time: '09:00' };
-    const href = calendarForm({ title: p.title, start: p.start, end: p.end, ...(start || {}), details: p.context || p.detail, location: p.location, account: personal });
-    return `<div class="proposal"${owner(p.account)}><b>${esc(p.title)}</b><input type="datetime-local" aria-label="When: ${esc(p.title)}">${ext(href, 'Add to calendar')}</div>`;
+    const quote = p.quote?.length ? p.quote : p.detail ? [{ from: p.context || '', at: '', text: p.detail, match: true }] : [];
+    const said = quote.find(q => q.match);
+    // Only a time someone wrote is filled in. Without one the form has none.
+    const at = Date.parse(p.start), value = at ? `${localDate(at)}T${localTime(at)}` : '';
+    const href = calendarForm({ title: p.title, start: p.start, end: p.end, date: p.start ? '' : p.day, details: said?.text || '', location: p.location, account: personal });
+    const thread = gmailThreadUrl(p.viewThreadAccount || p.account, p.viewThreadId);
+    const id = `plan-${++folds}`, key = esc(`${p.id}|${said?.at || p.detail || ''}`);
+    return `<div class="proposal" data-prop="${key}"${owner(p.account)}><b>${esc(p.title)}</b>
+      ${quote.map(q => `<div class="said${q.match ? ' match' : ''}"><p class="small">${esc([q.from, q.at && spokenWhen(Date.parse(q.at), Date.parse(meta.generatedAt))].filter(Boolean).join(', '))}</p><p>“${esc(q.text)}”</p></div>`).join('')}
+      <div class="set"><label for="${id}" class="small">${at ? 'Time read from the message. Check it.' : p.day ? `${esc(monthDay(p.day))}, no time given` : 'No time given'}</label>
+        <input type="datetime-local" id="${id}" value="${value}">${ext(href, 'Add to calendar', 'link')}<button type="button" class="link-btn prop-drop" data-prop="${key}">Not a plan</button>${thread ? ext(thread, 'Open the email', 'link') : ''}</div></div>`;
   };
   const known = [
-    ...(brief.otherDevelopments || []).map(d => {
+    ...(brief.otherDevelopments || []).map((d, i) => {
       const href = gmailThreadUrl(d.viewThreadAccount || d.account, d.viewThreadId);
       const a = acct(d.account);
       const label = href ? ext(href, `<span class="acct ${a.id}">Open in ${esc(acct(d.viewThreadAccount || d.account).name)}</span>`) : tag(d.account);
-      return `<p${owner(d.account)}>${esc(d.text)} ${label}</p>`;
+      const kit = kitOf(d.actionKit, `dev-${i}`);
+      return `<div${owner(d.account)}><p>${esc(d.text)} ${label}</p>${kit.button}${kit.panel}</div>`;
     }),
     actions.carriedOn.length ? `<div>${fold(`${plural(actions.carriedOn.length, 'thread')} carried on after you replied`, actions.carriedOn.map(i => {
       const href = gmailThreadUrl(i.viewThreadAccount || i.account, i.viewThreadId);
       const label = esc(clip(i.subject, 90));
       return `<p${owner(i.account)}><b>${esc(i.senderName || i.sender)}:</b> ${href ? ext(href, label) : label}</p>`;
     }).join(''))}</div>` : '',
-    proposals.length ? `<div>${fold(`${plural(proposals.length, 'message')} may mean a meeting`, `<p class="small">Set the time, then press the link. Nothing is added until you save it in Calendar.</p>${proposals.map(proposal).join('')}`)}</div>` : '',
     routineCount || routine?.note ? `<p class="small">${routineCount ? `${plural(routineCount, 'other message')} did not need you.` : ''} ${esc(routine?.note || '')}</p>` : ''
   ].filter(Boolean);
 
@@ -209,6 +226,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
 <meta name="referrer" content="no-referrer">
 <title>Daily briefing, ${esc(longDay(today))}</title>
 <style>@font-face{font-family:'Schibsted Grotesk';font-weight:400 900;src:url(data:font/woff2;base64,${asset('../assets/schibsted-grotesk.woff2').toString('base64')}) format('woff2')}
+${kitCss()}
 ${asset('page/page.css')}</style>
 </head>
 <body data-written="${esc(meta.generatedAt)}" data-date="${esc(today)}">
@@ -226,13 +244,15 @@ ${asset('page/page.css')}</style>
     <aside>
       <section class="rule" id="new-mail" hidden><h2>New since this was written</h2><div class="know-list" id="new-list"></div><p class="small">Not weighed in the briefing.</p></section>
       ${actionList}
+      ${proposals.length ? `<section class="rule"><h2>Maybe a plan</h2><p class="small">These messages seem to suggest a time. Nothing is added until you save it in Calendar.</p>${proposals.map(proposal).join('')}<p id="prop-none" hidden>None left to look at.</p></section>` : ''}
       ${known.length ? `<section class="rule"><h2>Good to know</h2><div class="know-list">${known.join('')}</div></section>` : ''}
     </aside>
   ${theirs.length ? `<section class="rule others" data-holds=".story"><h2>Waiting on others</h2><div class="grid">${theirs.map(i => story(i, false)).join('')}</div></section>` : ''}
   </div>
-  <footer>${esc(freshness(page))} Nothing is sent or scheduled for you.</footer>
+  <footer>${esc(freshness(page))} Nothing is sent or scheduled for you.<p id="link-pref" hidden></p></footer>
 </main>
 <script>${asset('page/page.js')}</script>
+<script>${linkRoutingJs(personal).replaceAll('</', '<\\/')}</script>
 </body>
 </html>`;
 }
