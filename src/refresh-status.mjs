@@ -22,7 +22,7 @@
  * state.enc, under the same key — so the password Ben has already typed opens
  * it with no second prompt.
  *
- * Commits only when the facts actually changed. Run every ten minutes and most
+ * Commits only when the facts actually changed. Run this often and most
  * runs are a no-op; committing each one would add tens of thousands of commits
  * a year to a repo whose whole job is to hold three small files.
  */

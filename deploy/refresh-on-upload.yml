@@ -1,0 +1,23 @@
+name: Refresh facts when texts arrive
+
+# Lives on claude/briefing, installed there by src/install-refresh-trigger.mjs.
+# Edit deploy/refresh-on-upload.yml on main, never the copy on that branch.
+#
+# GitHub starts a push workflow only from the branch that was pushed, so this
+# one file has to sit beside imessages.enc. The work itself stays on main.
+#
+# It cannot loop: the refresh writes status.enc, not imessages.enc, and pushes
+# made with a workflow's own token never start another workflow.
+
+on:
+  push:
+    branches: [claude/briefing]
+    paths: [imessages.enc]
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    uses: bendavis354-a11y/daily-briefing/.github/workflows/refresh-facts.yml@main
+    secrets: inherit

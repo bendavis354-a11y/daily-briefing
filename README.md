@@ -15,7 +15,10 @@ page, encrypts it, and pushes `index.html` and `state.enc` to the
 its instructions — the live prompt lives in the scheduler, so changes here have
 to be pasted there.
 
-**The fact refresh**, every ten minutes, in `.github/workflows/refresh-facts.yml`.
+**The fact refresh**, about once an hour, in `.github/workflows/refresh-facts.yml`.
+Each upload of texts from the Mac starts it, through a small workflow that
+`src/install-refresh-trigger.mjs` keeps on `claude/briefing`. A schedule is the
+backstop while the Mac is off; GitHub honours it only every few hours.
 Plain deterministic code, no model. It re-scans the Workspace mailboxes and
 publishes `status.enc`, a small encrypted snapshot of which threads now await a
 reply. The page's "Check for updates" button pulls it, so a briefing opened at
@@ -69,7 +72,7 @@ fits. `src/continuity.mjs` treats that as one thread:
 What it cannot see: an answer given by phone, by text or in person, or by someone
 else on his behalf. A new email on a different subject is shown as a possible
 answer only. Answers sent from the personal account appear at the daily run, not
-in the ten-minute refresh.
+in the hourly refresh.
 
 `/tmp/threads.md` then gives the analysis step each thread's full timeline with
 his own words in it, and `merge-narrative.mjs` refuses a brief that says he has

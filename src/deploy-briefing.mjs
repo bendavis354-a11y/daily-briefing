@@ -12,7 +12,8 @@
  */
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { STATE_BRANCH, STATE_FILE } from './state-store.mjs';
+import { STATE_BRANCH, STATE_FILE, decryptState } from './state-store.mjs';
+import { tryInstallRefreshTrigger } from './install-refresh-trigger.mjs';
 
 const WT = '/tmp/briefing-deploy-wt';
 const git = (args, opts = {}) => execFileSync('git', args, { stdio: 'pipe', ...opts }).toString();
@@ -25,6 +26,21 @@ for (const f of [PAGE, STATE_FILE]) {
     console.error(`Missing ${f} — run the build and state-update steps first.`);
     process.exit(1);
   }
+}
+
+// Refuse to publish anything that is not a real page and a readable memory. On
+// Dec 26 placeholder files from a rehearsal replaced both. The page can be
+// rebuilt, but the memory is the only copy the next brief can start from.
+try {
+  const state = decryptState(fs.readFileSync(STATE_FILE), undefined, STATE_FILE);
+  if (!Object.keys(state.conversations || {}).length) throw new Error('it holds no conversations');
+} catch (err) {
+  console.error(`Refusing to publish: ${STATE_FILE} is not usable memory (${err.message}).`);
+  process.exit(1);
+}
+if (fs.statSync(PAGE).size < 20000 || !/<html/i.test(fs.readFileSync(PAGE, 'utf8'))) {
+  console.error(`Refusing to publish: ${PAGE} does not look like the built briefing.`);
+  process.exit(1);
 }
 
 const ATTEMPTS = 3;
@@ -81,3 +97,4 @@ for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
 
 try { git(['worktree', 'remove', '--force', WT]); } catch {}
 if (!deployed) process.exit(1);
+tryInstallRefreshTrigger(); // last, so nothing it does can affect the publish
