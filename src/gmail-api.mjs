@@ -271,8 +271,29 @@ function normalizeApiMessage(msg, sourceAccount) {
     originalTo: headers['x-original-to'] || '',
     replyTo: headers['reply-to'] || '',
     body: visibleText(extractPlainText(msg.payload)),
-    attachments: attachmentNames(msg.payload)
+    attachments: attachmentNames(msg.payload),
+    files: driveFiles(msg.payload)
   };
+}
+
+/** Drive files a message links to, with the name shown on the link if it has one. */
+export function driveFiles(payload) {
+  const out = new Map();
+  const add = (url, label) => {
+    let u;
+    try { u = new URL(url.replace(/&amp;/g, '&')); } catch { return; }
+    if (!/^(docs|drive)\.google\.com$/.test(u.hostname) || /\/abuse\b/.test(u.pathname)) return;
+    const id = (u.pathname.match(/\/(?:d|folders)\/([\w-]{15,})/) || [])[1] || u.searchParams.get('id');
+    if (!id) return;
+    const name = label.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+    const title = /^https?:|^(open|view|click here|here|link|reply)$/i.test(name) ? '' : name.slice(0, 90);
+    const had = out.get(id);
+    if (!had) out.set(id, { id, url: `${u.origin}${u.pathname}${u.pathname.includes(id) ? '' : `?id=${id}`}`, title });
+    else if (!had.title) had.title = title;
+  };
+  for (const a of findText(payload, 'text/html').matchAll(/<a\b[^>]*?href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) add(a[1], a[2]);
+  for (const m of findText(payload, 'text/plain').matchAll(/https:\/\/(?:docs|drive)\.google\.com\/[^\s<>")\]]+/g)) add(m[0], '');
+  return [...out.values()];
 }
 
 function attachmentNames(part, out = []) {

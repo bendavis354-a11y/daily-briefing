@@ -115,6 +115,8 @@ for (const t of updateData.todos || []) {
     askedAt: t.askedAt || prior?.askedAt || '',
     askedBy: t.askedBy || prior?.askedBy || '',
     subject: t.subject || prior?.subject || '',
+    ...Object.fromEntries(['viewThreadAccount', 'viewThreadId', 'missingFrom', 'copyAccount', 'copyThreadId']
+      .map(k => [k, (t.viewThreadId ? t[k] : prior?.[k]) || ''])),
     addedAt: t.addedAt || prior?.addedAt || now.toISOString(),
     lastSeenAt: now.toISOString(),
     ...(t.status === 'completed' || prior?.status === 'completed'

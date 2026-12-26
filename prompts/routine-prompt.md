@@ -45,8 +45,7 @@ stay true: judgement and stakes, not a snapshot of who has replied.
 ## STEP 1 — Read the personal mailbox (Gmail connector)
 1. `search_threads` across the WHOLE mailbox — it is Ben's unified mailbox and
    also carries Biodynamics/Heartspring traffic; the pipeline dedupes overlap
-   with the Workspace scans, and personal-mailbox thread ids are what make
-   Open-thread links work in Ben's browser:
+   with the Workspace scans, and offers the personal copy as a second link:
    - `newer_than:2d`
    - `in:sent newer_than:14d`
    - `in:inbox newer_than:14d older_than:2d -category:promotions -category:social -category:updates`
@@ -125,14 +124,12 @@ THEN write `/tmp/brief.json`:
       "action": "What Ben needs to do, stated plainly. Empty string if nothing.",
       "due": "deadline if one exists, e.g. 'today EOD', 'before Fri board call'",
       "conversationKeys": ["keys from briefing.json items"],
-      "viewThreadAccount": "account for the Open-thread link",
-      "viewThreadId": "gmail thread id",
       "calendarSuggestion": { "title": "...", "start": "ISO", "end": "ISO", "details": "...", "location": "" },
       "memory": "1–2 lines for tomorrow's continuing coverage: current state, commitments made, what you are watching for."
     }
   ],
   "otherDevelopments": [
-    { "text": "One-line item for real-but-minor matters (including texts awaiting reply).", "account": "...", "viewThreadAccount": "...", "viewThreadId": "..." }
+    { "text": "One-line item for real-but-minor matters (including texts awaiting reply).", "account": "...", "conversationKeys": ["..."] }
   ],
   "routineTraffic": { "count": 42, "note": "disposition of the compressed mass — newsletters, receipts, promotions — plus the single fact worth retaining, if any." }
 }
@@ -179,6 +176,11 @@ No first-person chattiness, no exclamation points, no drafted replies anywhere.
 `calendarSuggestion` only when a message clearly proposes a concrete
 time/meeting. Reuse item `id`s from `storylines` when continuing coverage;
 new items get new slugs. 3–6 items, max 12 other developments.
+
+Links are not yours to write. Give `conversationKeys` on every item and every
+entry in `otherDevelopments`; the merge step points each at its thread in the
+account it was sent to, so Ben answers from the right address. `account` is that
+same account, not the inbox where you happened to read it.
 
 Then merge (it validates and reports exactly what to fix if invalid):
 ```bash

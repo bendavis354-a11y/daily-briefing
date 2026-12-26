@@ -33,6 +33,7 @@
  */
 import fs from 'node:fs';
 import Ajv from 'ajv/dist/2020.js';
+import { gmailThreadUrl, openAs } from './home-account.mjs';
 
 const briefingPath = process.env.BRIEFING_JSON || 'briefing.json';
 const outPath = process.env.PLAIN_BRIEFING_HTML || 'dist/briefing.plain.html';
@@ -99,9 +100,24 @@ function statusTag(s) {
 }
 
 // ── links (open-thread + calendar only; no compose, nothing auto-sends) ──────
-function threadLink(account, threadId) {
-  if (!threadId) return '';
-  return `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(account || '')}#all/${encodeURIComponent(threadId)}`;
+/**
+ * The thread in the account it belongs to, named on the link so he knows where
+ * he will land, then the personal copy, then any files under the same account.
+ */
+function threadActions(e, { files = true } = {}) {
+  const account = e.viewThreadAccount || e.account;
+  const href = gmailThreadUrl(account, e.viewThreadId || e.gmailThreadId);
+  const copy = gmailThreadUrl(e.copyAccount, e.copyThreadId);
+  return [
+    href ? extA(href, 'doc-link', `Open in ${esc(accountName(account))} →`) : '',
+    copy ? extA(copy, 'doc-link doc-link-alt', 'personal copy') : '',
+    href && e.missingFrom ? `<span class="q-age">sent to ${esc(accountName(e.missingFrom))}, but only this copy was found</span>` : '',
+    ...(files ? (e.files || []).map(f => extA(openAs(f.account, f.url), 'doc-link doc-file', `${esc(clip(f.title || 'Linked file', 60))} (${esc(accountName(f.account))})`)) : [])
+  ].filter(Boolean).join(' ');
+}
+function accountName(email) {
+  const label = acct(email).label;
+  return label.charAt(0) + label.slice(1).toLowerCase();
 }
 function calendarTemplateLink({ title, start, end, details, location }) {
   const p = new URLSearchParams({ action: 'TEMPLATE', text: title || 'New event' });
@@ -266,7 +282,7 @@ function calendarCard() {
     const endCol = s.last > weekEnd ? 6 : days.indexOf(s.last);
     const inner = `<span class="cal-span-bar" style="--from:${startCol};--to:${endCol + 1};border-color:${escAttr(eventColor(s.ev))}"></span>
       <span class="cal-span-text"><strong>${esc(s.ev.title)}</strong> <span class="cal-when">${esc(when)}</span></span>`;
-    return `<div class="cal-span">${s.ev.htmlLink ? `<a class="cal-span-link" href="${escAttr(s.ev.htmlLink)}" target="_blank" rel="noopener">${inner}</a>` : inner}</div>`;
+    return `<div class="cal-span">${s.ev.htmlLink ? `<a class="cal-span-link" href="${escAttr(openAs(s.ev.openAccount, s.ev.htmlLink))}" target="_blank" rel="noopener">${inner}</a>` : inner}</div>`;
   }).join('');
 
   const dayRows = days.map((d, i) => {
@@ -318,7 +334,7 @@ function calEvent(ev) {
       <span class="cal-body"><span class="cal-name">${esc(ev.title)}</span>${loc ? `<span class="cal-loc">${esc(loc)}</span>` : ''}</span>`;
   const style = `style="border-color:${escAttr(eventColor(ev))}"`;
   return ev.htmlLink
-    ? `<a class="cal-ev" ${style} href="${escAttr(ev.htmlLink)}" target="_blank" rel="noopener" title="Open in Google Calendar">${inner}</a>`
+    ? `<a class="cal-ev" ${style} href="${escAttr(openAs(ev.openAccount, ev.htmlLink))}" target="_blank" rel="noopener" title="Open in Google Calendar">${inner}</a>`
     : `<div class="cal-ev" ${style}>${inner}</div>`;
 }
 
@@ -338,17 +354,12 @@ orderedItems.forEach((item, i) => {
 
 // Conversation key → Gmail thread, so action items carried forward from earlier
 // runs can still link back to their source thread.
-const threadIdByKey = new Map();
-const threadAccountByKey = new Map();
+const threadByKey = new Map();
 for (const list of Object.values(sections)) {
   if (!Array.isArray(list)) continue;
   for (const it of list) {
     const key = it?.conversationKey;
-    const tid = it?.viewThreadId || it?.gmailThreadId;
-    if (key && tid && !threadIdByKey.has(key)) {
-      threadIdByKey.set(key, tid);
-      threadAccountByKey.set(key, it.viewThreadAccount || it.account || '');
-    }
+    if (key && (it.viewThreadId || it.gmailThreadId) && !threadByKey.has(key)) threadByKey.set(key, it);
   }
 }
 
@@ -421,9 +432,7 @@ function taskRow(t, i) {
   const domId = `task-${i}`;
   const pri = String(t.priority || 'medium').toLowerCase();
   const priCls = pri === 'high' ? 't-hi' : pri === 'low' ? 't-lo' : 't-md';
-  const href = t.conversationKey && threadIdByKey.get(t.conversationKey)
-    ? threadLink(threadAccountByKey.get(t.conversationKey) || t.account, threadIdByKey.get(t.conversationKey))
-    : '';
+  const target = t.viewThreadId ? t : threadByKey.get(t.conversationKey);
   const age = t.addedAt ? outstandingLabel(Date.parse(t.addedAt)) : '';
   const meta = [
     t.account ? acct(t.account).label : '',
@@ -443,7 +452,7 @@ function taskRow(t, i) {
       ${ctx ? `<span class="t-ctx">${esc(ctx)}</span>` : ''}
       <span class="t-sub">${esc(meta)}</span>
     </label>
-    ${href ? extA(href, 'doc-link', 'Open thread →') : ''}
+    ${target ? `<span class="t-links">${threadActions(target, { files: false })}</span>` : ''}
   </li>`;
 }
 
@@ -528,7 +537,6 @@ function responseQueue() {
 }
 
 function queueRow(r) {
-  const href = threadLink(r.viewThreadAccount || r.account, r.viewThreadId || r.gmailThreadId);
   const num = itemNumberByKey.get(r._key);
   const age = waitingLabel(r._ts);
   const subjKey = String(r.subject || '').toLowerCase()
@@ -549,7 +557,7 @@ function queueRow(r) {
     <div class="q-meta">
       ${num ? `<span class="q-ref">See item ${num}</span>` : ''}
       ${age ? `<span class="q-age">${esc(age)}</span>` : ''}
-      ${href ? extA(href, 'doc-link', 'Open thread →') : ''}
+      ${threadActions(r)}
     </div>
   </li>`;
 }
@@ -569,7 +577,6 @@ function waitingLabel(ts) {
 
 function itemBlock(item) {
   const email = (item.account || '').toLowerCase();
-  const openHref = threadLink(item.viewThreadAccount || item.account, item.viewThreadId);
   const fields = [
     item.background ? field('Background', item.background) : '',
     field('Development', item.development),
@@ -581,7 +588,7 @@ function itemBlock(item) {
       <span class="action-text">${esc(item.action)}</span>
     </div>` : '';
   const links = [
-    openHref ? extA(openHref, 'doc-link', 'Open thread →') : '',
+    threadActions(item),
     item.calendarSuggestion ? extA(calendarTemplateLink(item.calendarSuggestion), 'doc-link', 'Add to calendar →') : ''
   ].filter(Boolean).join('');
   return `
@@ -637,8 +644,7 @@ function otherDevelopments() {
     <h2 class="sec-label">${nextSection()}. Other developments</h2>
     <ul class="devs">
       ${list.map(d => {
-        const href = d.viewThreadId ? threadLink(d.viewThreadAccount || d.account, d.viewThreadId) : '';
-        return `<li data-account="${escAttr((d.account || '').toLowerCase())}">${acctTag(d.account)} ${esc(d.text)}${href ? ` ${extA(href, 'doc-link', 'Open →')}` : ''}</li>`;
+        return `<li data-account="${escAttr((d.account || '').toLowerCase())}">${acctTag(d.account)} ${esc(d.text)} ${threadActions(d)}</li>`;
       }).join('')}
     </ul>
   </section>`;
@@ -673,8 +679,7 @@ function appendix() {
       <h3 class="subsec-label">${name} (${list.length})</h3>
       <ul class="raw-list">
         ${list.map(it => {
-          const href = it.viewThreadId || it.gmailThreadId ? threadLink(it.viewThreadAccount || it.account, it.viewThreadId || it.gmailThreadId) : '';
-          return `<li data-account="${escAttr((it.account || '').toLowerCase())}">${acctTag(it.account)} <strong>${esc(it.senderName || it.sender || '')}</strong> — ${esc(it.subject || '')}${href ? ` ${extA(href, 'doc-link', 'Open →')}` : ''}</li>`;
+          return `<li data-account="${escAttr((it.account || '').toLowerCase())}">${acctTag(it.account)} <strong>${esc(it.senderName || it.sender || '')}</strong> — ${esc(it.subject || '')} ${threadActions(it, { files: false })}</li>`;
         }).join('')}
       </ul>`).join('')}
     </details>
@@ -884,6 +889,9 @@ a.cal-ev:hover .cal-name { text-decoration:underline; }
 .item-links { margin-top:10px; display:flex; gap:18px; flex-wrap:wrap; }
 .doc-link { font-family:Helvetica,Arial,sans-serif; font-size:12px; font-weight:700; letter-spacing:.03em; color:var(--await); text-decoration:none; border-bottom:1px solid var(--await); }
 .doc-link:hover { opacity:.75; }
+.doc-link-alt { font-weight:400; font-size:11px; color:var(--muted); border-bottom-color:var(--rule-light); }
+.doc-file { font-weight:400; overflow-wrap:anywhere; }
+.t-links { flex:none; max-width:45%; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 10px; }
 
 .none { color:var(--muted); font-style:italic; }
 
@@ -935,7 +943,7 @@ a.cal-ev:hover .cal-name { text-decoration:underline; }
 .q-main { display:flex; align-items:baseline; gap:8px; flex:1; min-width:260px; flex-wrap:wrap; }
 .q-sender { font-weight:700; font-size:14px; }
 .q-subject { font-size:14px; color:var(--muted); }
-.q-meta { display:flex; align-items:baseline; gap:12px; flex:none; }
+.q-meta { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 12px; }
 .q-ref { font-family:Helvetica,Arial,sans-serif; font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--action); }
 .q-replied { font-family:Helvetica,Arial,sans-serif; font-size:11px; color:var(--muted); margin-top:3px; overflow-wrap:anywhere; }
 .q-age { font-family:Helvetica,Arial,sans-serif; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }

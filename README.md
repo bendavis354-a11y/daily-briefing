@@ -75,6 +75,16 @@ in the ten-minute refresh.
 his own words in it, and `merge-narrative.mjs` refuses a brief that says he has
 not answered a thread on which he spoke last.
 
+## Opening things in the right account
+
+`src/home-account.mjs` gives each thread a home: the account it was sent to. The
+page's main link opens it there, with the personal copy as a second link when
+one is known. Files linked in a thread open under the same account.
+
+Work links go through Google's account chooser. A plain `authuser` link drops
+Ben on the default account's home page when the browser is not signed in to the
+work account; the chooser asks him to sign in and then continues.
+
 ## Running it by hand
 
 ```bash
@@ -93,6 +103,7 @@ Tests are plain scripts with no runner:
 node src/continuity.test.mjs
 node src/tasks.test.mjs
 node src/thread-digest.test.mjs
+node src/home-account.test.mjs
 node src/imessage-store.test.mjs
 node src/refresh-status.test.mjs
 node src/accounts.test.mjs

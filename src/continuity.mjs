@@ -415,6 +415,7 @@ function mergeCluster(cluster) {
     inReplyTo: rep.inReplyTo || cluster.find(m => m.inReplyTo)?.inReplyTo || '',
     body: rep.body || cluster.find(m => m.body)?.body || '',
     attachments: rep.attachments?.length ? rep.attachments : (cluster.find(m => m.attachments?.length)?.attachments || []),
+    files: rep.files?.length ? rep.files : (cluster.find(m => m.files?.length)?.files || []),
     backfill: cluster.every(m => m.backfill),
     gmailThreadIdByAccount: threadIds,
     accountsSeen: [...new Set(cluster.map(m => m.sourceAccount).filter(Boolean))]

@@ -103,22 +103,18 @@ if (fs.existsSync(answersPath)) {
 // ── Merge into briefing.json ─────────────────────────────────────────────────
 const briefing = JSON.parse(fs.readFileSync(briefingPath, 'utf8'));
 
-// Backfill thread links from gathered items so every brief item can deep-link.
-const byKey = new Map();
-for (const list of Object.values(briefing.sections || {})) {
-  if (!Array.isArray(list)) continue;
-  for (const item of list) {
-    for (const k of [item?.conversationKey, ...(item?.aliases || [])]) if (k && !byKey.has(k)) byKey.set(k, item);
-  }
-}
-for (const item of brief.items) {
-  if (!item.viewThreadId) {
-    const hit = (item.conversationKeys || []).map(k => byKey.get(k)).find(Boolean);
-    if (hit) {
-      item.viewThreadAccount = item.viewThreadAccount || hit.viewThreadAccount || hit.sourceAccount;
-      item.viewThreadId = hit.viewThreadId || hit.gmailThreadId;
-    }
-  }
+// Point every entry at its thread in the account it belongs to. Resolved from
+// the scan, not from what the brief supplies: the analysis step often holds only
+// the personal copy's id, and that copy is the wrong place to answer work mail.
+const linksPath = process.env.THREAD_LINKS_JSON || '/tmp/thread-links.json';
+const known = fs.existsSync(linksPath) ? JSON.parse(fs.readFileSync(linksPath, 'utf8')).sort((x, y) => y.at - x.at) : [];
+for (const entry of [...brief.items, ...(brief.otherDevelopments || [])]) {
+  const keys = entry.conversationKeys || [];
+  const hit = (entry.viewThreadId && known.find(k => k.threadIds.includes(entry.viewThreadId))) ||
+    known.find(k => k.names.some(n => keys.includes(n)));
+  if (!hit?.links.viewThreadId) continue;
+  const { home, files, ...links } = hit.links;
+  Object.assign(entry, links, files.length ? { files } : {});
 }
 
 briefing.brief = brief;
