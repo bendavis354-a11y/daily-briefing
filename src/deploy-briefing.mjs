@@ -1,10 +1,13 @@
 /**
  * Deploy the briefing and persist memory in one deterministic step.
  *
- * Commits index.html + .nojekyll + state.enc (and new.html, the new layout, when
- * it was built) to the claude/briefing branch via
- * a temporary worktree, without disturbing the main checkout. Replaces the
+ * Commits the pages + .nojekyll + state.enc to the claude/briefing branch via a
+ * temporary worktree, without disturbing the main checkout. Replaces the
  * hand-driven git choreography in the routine prompt.
+ *
+ * index.html is the story layout, the page Ben's installed app opens. new.html
+ * is the same page, for links made while it was on trial. classic.html is the
+ * earlier layout, which also stands in at index.html if the stories fail to build.
  *
  * The branch has a second writer: the Mac exporter pushes imessages.enc to it
  * every couple of hours. Each attempt therefore re-fetches and rebuilds the
@@ -19,7 +22,7 @@ import { tryInstallRefreshTrigger } from './install-refresh-trigger.mjs';
 const WT = '/tmp/briefing-deploy-wt';
 const git = (args, opts = {}) => execFileSync('git', args, { stdio: 'pipe', ...opts }).toString();
 
-// The built page lives in dist/ (gitignored); it is published as index.html.
+// The classic page, built first and always, so there is something to fall back on.
 const PAGE = process.env.ENCRYPTED_BRIEFING_HTML || 'dist/index.html';
 
 for (const f of [PAGE, STATE_FILE]) {
@@ -44,11 +47,12 @@ if (fs.statSync(PAGE).size < 20000 || !/<html/i.test(fs.readFileSync(PAGE, 'utf8
   process.exit(1);
 }
 
-// The new layout runs beside the current page at new.html. It is a second copy,
-// so a problem with it is reported and never holds back the page above.
+// The story layout. A problem with it is reported and never costs Ben his
+// briefing: the classic page takes its place until it builds again.
 const NEW_PAGE = 'dist/new.html';
 const hasNew = fs.existsSync(NEW_PAGE) && fs.statSync(NEW_PAGE).size > 20000;
-if (!hasNew) console.warn('WARN no new-layout page was built, so new.html stays as it was.');
+if (!hasNew) console.warn('WARN no story page was built, so index.html shows the classic layout today.');
+const MAIN_PAGE = hasNew ? NEW_PAGE : PAGE;
 
 const ATTEMPTS = 3;
 
@@ -68,12 +72,13 @@ function attemptDeploy() {
 
   // Only these paths are touched; everything else on the branch —
   // imessages.enc included — rides along from the tip we just checked out.
-  fs.copyFileSync(PAGE, `${WT}/index.html`);
+  fs.copyFileSync(MAIN_PAGE, `${WT}/index.html`);
+  fs.copyFileSync(MAIN_PAGE, `${WT}/new.html`);
+  fs.copyFileSync(PAGE, `${WT}/classic.html`);
   fs.copyFileSync(STATE_FILE, `${WT}/${STATE_FILE}`);
-  if (hasNew) fs.copyFileSync(NEW_PAGE, `${WT}/new.html`);
   fs.writeFileSync(`${WT}/.nojekyll`, '');
 
-  git(['-C', WT, 'add', 'index.html', '.nojekyll', STATE_FILE, ...(hasNew ? ['new.html'] : [])]);
+  git(['-C', WT, 'add', 'index.html', 'new.html', 'classic.html', '.nojekyll', STATE_FILE]);
   try {
     git(['-C', WT, 'diff', '--cached', '--quiet']);
     console.log('Nothing changed — no deploy needed.');
