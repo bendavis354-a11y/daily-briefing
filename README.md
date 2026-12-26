@@ -110,6 +110,9 @@ node src/home-account.test.mjs
 node src/imessage-store.test.mjs
 node src/refresh-status.test.mjs
 node src/accounts.test.mjs
+node src/action-kit.test.mjs
+node src/scheduling.test.mjs
+python3 mac/test_open_in_profile.py
 ```
 
 ## What never goes in the repo

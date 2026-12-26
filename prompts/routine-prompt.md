@@ -124,6 +124,7 @@ THEN write `/tmp/brief.json`:
       "action": "What Ben needs to do, stated plainly. Empty string if nothing.",
       "due": "deadline if one exists, e.g. 'today EOD', 'before Fri board call'",
       "conversationKeys": ["keys from briefing.json items"],
+      "actionKit": { "kind": "calendar_change | calendar_add | link | call | checklist", "...": "see prompts/action-kits.md" },
       "calendarSuggestion": { "title": "...", "start": "ISO", "end": "ISO", "details": "...", "location": "" },
       "memory": "1–2 lines for tomorrow's continuing coverage: current state, commitments made, what you are watching for."
     }
@@ -173,6 +174,9 @@ Style: neutral, declarative, TERSE — a briefing, not prose. Hard brevity rules
 - Cut filler ("currently", "in order to", "it appears that"). Sentence
   fragments are acceptable. Every word must earn its place.
 No first-person chattiness, no exclamation points, no drafted replies anywhere.
+Give every item with an `action` an `actionKit` when something can be opened, rung,
+copied or ticked off: read `prompts/action-kits.md`. The merge step checks each one.
+
 `calendarSuggestion` only when a message clearly proposes a concrete
 time/meeting. Reuse item `id`s from `storylines` when continuing coverage;
 new items get new slugs. 3–6 items, max 12 other developments.

@@ -108,6 +108,7 @@
               "conversationKeys": { "type": "array", "items": { "type": "string" } },
               "viewThreadAccount": { "type": "string" },
               "viewThreadId": { "type": "string" },
+              "actionKit": {"type": "object", "additionalProperties": true, "required": ["kind"], "properties": {"kind": {"type": "string", "enum": ["calendar_change", "calendar_add", "link", "call", "checklist"]}, "label": {"type": "string"}, "facts": {"type": "array", "maxItems": 6}, "checklist": {"type": "array", "maxItems": 7, "items": {"type": "string"}}, "source": {"type": "string"}}},
               "calendarSuggestion": {
                 "type": "object",
                 "additionalProperties": true,

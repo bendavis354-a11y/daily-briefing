@@ -17,6 +17,7 @@
  */
 import fs from 'node:fs';
 import { contradictions } from './thread-digest.mjs';
+import { EVENTS_FILE, KINDS, SOURCES_FILE, resolveKit } from './action-kit.mjs';
 
 const briefPath = process.argv[2] || process.env.BRIEF_JSON || '/tmp/brief.json';
 const briefingPath = process.env.BRIEFING_JSON || 'briefing.json';
@@ -98,6 +99,25 @@ if (fs.existsSync(answersPath)) {
       `  ${w.label}: "${w.claim}"\n    Ben wrote ${w.answer.at} from ${w.answer.account} on "${w.answer.subject}": ${w.answer.text}`).join('\n') +
       '\nCorrect the statement (see /tmp/threads.md). If it concerns a different matter he really has left open, set "checkedReply": true on that entry.');
   }
+}
+
+// ── Action kits: look up what each one names, refuse what was not gathered ───
+const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
+const gathered = { events: readJson(EVENTS_FILE, []), ...readJson(SOURCES_FILE, {}) };
+const kitProblems = [];
+for (const [where, list] of [['items', brief.items], ['otherDevelopments', brief.otherDevelopments || []]]) {
+  list.forEach((entry, i) => {
+    if (!entry.actionKit) return;
+    const { kit, problems } = resolveKit(entry.actionKit, gathered);
+    kitProblems.push(...problems.map(p => `  ${where}[${i}].actionKit: ${p}`));
+    entry.actionKit = kit;
+  });
+}
+if (kitProblems.length) fail(`an action kit cannot be used:\n${kitProblems.join('\n')}\nFix it or remove it; see prompts/action-kits.md.`);
+const bare = brief.items.filter(it => it.action && !it.actionKit && !it.calendarSuggestion && it.status !== 'resolved');
+if (bare.length) {
+  console.warn(`WARN ${bare.map(it => `"${it.id}"`).join(', ')}: action without an "actionKit", so Ben has to find the event, page or number himself. ` +
+    `Read prompts/action-kits.md, add one (${KINDS.join('/')}) where it helps, and merge again.`);
 }
 
 // ── Merge into briefing.json ─────────────────────────────────────────────────
