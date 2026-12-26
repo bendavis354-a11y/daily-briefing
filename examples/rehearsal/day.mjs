@@ -31,7 +31,7 @@ export const mail = [
     ['2027-03-10T10:30', LENA, 'Quote coming Friday.'],
     ['2027-03-10T18:10', 'me', 'Friday is fine.'],
     ['2027-03-11T09:00', LENA, 'Still on track.'],
-    ['2027-03-12T14:10', LENA, 'Here is the quote: $2,340 for the 4-year plastic, or $1,450 for the 1-year. Do you want the 4-year plastic or the 1-year? Can you confirm by noon Tuesday so I can hold the price?']
+    ['2027-03-12T14:10', LENA, 'Here is the quote: $2,340 for the 4-year plastic, or $1,450 for the 1-year. Do you want the 4-year plastic or the 1-year? Can you confirm by noon Tuesday so I can hold the price? My number is (207) 555-0142.']
   ]),
   ...thread('fund', BD, 'Seed fund for next year', [
     ['2027-03-09T09:00', MARTIN, 'I would like us to move $12,000 left from last year into the seed fund. The board votes Thursday.', { to: BOARD }],
@@ -44,12 +44,12 @@ export const mail = [
     ['2027-03-12T09:30', PRIYA, 'I am for it if we get a yearly report. Thursday works.', { to: BOARD }],
     ['2027-03-12T10:15', 'me', 'Thursday at 7 works.', { to: BOARD }],
     ['2027-03-12T11:00', MARTIN, 'Call is set.', { to: BOARD }],
-    ['2027-03-15T10:42', MARTIN, 'Here is the budget. Ben, which grant rule did you mean? Any concerns to me by 6 on Wednesday, please.', { to: BOARD, html: `<p>Here is the budget: <a href="${SHEET}">Seed fund budget</a>. Ben, which grant rule did you mean? Any concerns to me by 6 on Wednesday, please.</p>` }]
+    ['2027-03-15T10:42', MARTIN, 'Here is the budget. Ben, which grant rule did you mean? Any concerns to me by 6 on Wednesday, please. The call will now run until 8:30.', { to: BOARD, html: `<p>Here is the budget: <a href="${SHEET}">Seed fund budget</a>. Ben, which grant rule did you mean? Any concerns to me by 6 on Wednesday, please. The call will now run until 8:30.</p>` }]
   ]),
   ...thread('grant', HS, 'County soil grant application', [['2027-03-02T16:00', 'me', 'Our application is attached. I understand we will hear by March 31.', { to: 'office@county.example' }]]),
   ...thread('notes', BD, 'Field notes for the spring issue', [['2027-03-11T14:20', 'Coral Dean <office@biodynamics.example>', 'Could you look over the field notes when you have a moment?']]),
   ...thread('soil', HS, 'Soil test results', [['2027-03-13T11:00', 'Nadia Frost <nadia@soillab.example>', 'Your results are ready. Do you want the lime rate worked out as well?']]),
-  ...thread('potato', HS, 'Your seed potatoes have shipped', [['2027-03-15T08:00', 'Hillside Seed <orders@hillside.example>', 'Your order is on its way and should arrive Thursday.']], ['CATEGORY_UPDATES']),
+  ...thread('potato', HS, 'Your seed potatoes have shipped', [['2027-03-15T08:00', 'Hillside Seed <orders@hillside.example>', 'Your order is on its way and should arrive Thursday. Follow it at https://hillside.example/track/1042']], ['CATEGORY_UPDATES']),
   ...thread('promo', HS, 'Spring sale on pots', [['2027-03-15T07:00', 'Pot Barn <news@potbarn.example>', '20% off everything.']], ['CATEGORY_PROMOTIONS']),
   ...thread('tables', HS, 'Tables for the plant sale', [['2027-03-13T10:00', 'Wes Cole <wes@tables.example>', 'How many tables do you need?'], ['2027-03-15T09:30', 'me', 'Six tables, please.']]),
   ...thread('photos', ME, 'Photos from the barn raising', [['2027-03-14T19:00', 'June Alder <june@family.example>', 'Here are the photos. Which one should I frame for you?']])
@@ -112,7 +112,9 @@ export function brief(ref) {
         id: 'greenhouse-plastic', title: 'Greenhouse plastic order', account: HS, priority: 5, status: 'action_required', dueAt: '2027-03-16T12:00', due: 'noon Tuesday',
         background: 'The plastic on both hoop houses tore in February.', development: 'Lena quoted $2,340 for the 4-year plastic, held until noon tomorrow. Rosa wants to go with it.',
         assessment: 'The 4-year costs less per year than the 1-year. Your 9 AM call with Rosa is the time to settle it.', sure: 'Fairly sure. Lena put both prices in writing.',
-        action: 'Tell Lena yes or no on the quote', conversationKeys: ['<plastic-1@mail.example>'], sources: { development: [quote, rosa], assessment: [plan] },
+        action: 'Tell Lena yes or no on the quote',
+        actionKit: { kind: 'call', phone: { name: 'Lena', number: '(207) 555-0142' }, facts: [{ label: '4-year', value: '$2,340' }, { label: '1-year', value: '$1,450' }], checklist: ['Which plastic, 4-year or 1-year', 'When it can be delivered'] },
+        conversationKeys: ['<plastic-1@mail.example>'], sources: { development: [quote, rosa], assessment: [plan] },
         steps: [
           { id: 'choose-plastic', text: 'Choose 4-year or 1-year plastic with Rosa', dueAt: '2027-03-16T09:00', from: rosa },
           { id: 'answer-lena', text: 'Tell Lena yes or no on the quote', from: quote, byReply: true }
@@ -130,7 +132,8 @@ export function brief(ref) {
       {
         id: 'seed-fund', title: 'Board vote on the seed fund', account: BD, priority: 4, status: 'action_required', dueAt: '2027-03-17T18:00', due: '6 PM Wednesday',
         background: 'Martin wants to move $12,000 left from last year into the seed fund. The board votes Thursday at 7 PM.', development: 'Martin shared the budget this morning and asked which grant rule you meant.',
-        assessment: 'Likely to pass. Your grant rule question is the only open objection.', sure: 'Fairly sure. Tomas has not said yes or no.', action: 'Tell Martin which grant rule you meant', conversationKeys: ['<fund-1@mail.example>'],
+        assessment: 'Likely to pass. Your grant rule question is the only open objection.', sure: 'Fairly sure. Tomas has not said yes or no.', action: 'Tell Martin which grant rule you meant',
+        actionKit: { kind: 'calendar_change', label: 'Fix the call time', event: { title: 'Board call and seed fund vote', start: '2027-03-18T19:00:00-04:00' }, change: { end: '2027-03-18T20:30:00-04:00' } }, conversationKeys: ['<fund-1@mail.example>'],
         sources: { background: [board], development: [budget] }, steps: [{ id: 'grant-rule', text: 'Tell Martin which grant rule you meant', from: budget, byReply: true }],
         questions: [{ text: 'Ben, which grant rule did you mean?', from: budget }, { text: 'Any concerns to me by 6 on Wednesday, please.', from: budget }, { text: 'Does Thursday at 7 work for the call?', from: ref('Does Thursday at 7'), answered: ref('Thursday at 7 works') }],
         people: [
@@ -145,7 +148,8 @@ export function brief(ref) {
       },
       {
         id: 'community-supper', title: 'Community supper', account: ME, priority: 2, status: 'monitoring', due: 'Saturday, March 27', background: 'Dana is organizing the spring supper. You offered 20 chairs.',
-        development: 'The grange hall is booked for 5 PM. Dana will send a headcount Friday.', assessment: 'On track. Nothing for you to do until the headcount comes.', sure: 'Very sure.', sources: { development: [hall] }, memory: 'Headcount due Mar 19.'
+        development: 'The grange hall is booked for 5 PM. Dana will send a headcount Friday.', assessment: 'On track. Nothing for you to do until the headcount comes.', sure: 'Very sure.', sources: { development: [hall] },
+        actionKit: { kind: 'calendar_add', event: { title: 'Community supper', start: '2027-03-27T17:00:00-04:00', end: '2027-03-27T19:00:00-04:00', location: 'Grange hall' } }, memory: 'Headcount due Mar 19.'
       },
       {
         id: 'county-grant', title: 'County soil grant', account: HS, priority: 2, status: 'awaiting_reply', due: 'Answer due by March 31', development: 'No word in 13 days.', assessment: 'Normal so far. Worth a call only if March 31 passes.',
@@ -159,7 +163,7 @@ export function brief(ref) {
     ],
     setAside: [{ ref: hall, why: 'Dana was sharing news, not asking.' }],
     eventNotes: [{ event: plan, note: 'Settle the plastic here. Lena’s price runs out two hours after you hang up.' }, { event: seed, note: 'Elise asked how much clover seed you want. Answer before you go.' }],
-    otherDevelopments: [{ text: 'Seed potatoes shipped and should arrive Thursday.', account: HS, conversationKeys: ['<potato-1@mail.example>'] }],
+    otherDevelopments: [{ text: 'Seed potatoes shipped and should arrive Thursday.', account: HS, conversationKeys: ['<potato-1@mail.example>'], actionKit: { kind: 'link', label: 'Follow the parcel', link: { label: 'Open the tracking page', url: 'https://hillside.example/track/1042' } } }],
     routineTraffic: { count: 12, note: 'Newsletters, receipts and ads.' }
   };
 }

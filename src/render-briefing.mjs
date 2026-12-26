@@ -34,6 +34,8 @@
 import fs from 'node:fs';
 import Ajv from 'ajv/dist/2020.js';
 import { gmailThreadUrl, openAs } from './home-account.mjs';
+import { kitCss, kitParts } from './action-kit.mjs';
+import { linkRoutingJs } from './link-routing.mjs';
 
 const briefingPath = process.env.BRIEFING_JSON || 'briefing.json';
 const outPath = process.env.PLAIN_BRIEFING_HTML || 'dist/briefing.plain.html';
@@ -119,9 +121,9 @@ function accountName(email) {
   const label = acct(email).label;
   return label.charAt(0) + label.slice(1).toLowerCase();
 }
-function calendarTemplateLink({ title, start, end, details, location }) {
+function calendarTemplateLink({ title, start, end, details, location, account }) {
   const p = new URLSearchParams({ action: 'TEMPLATE', text: title || 'New event' });
-  if (PERSONAL_ACCOUNT) p.set('authuser', PERSONAL_ACCOUNT);
+  if (account || PERSONAL_ACCOUNT) p.set('authuser', account || PERSONAL_ACCOUNT);
   const s = calStamp(start);
   const e = calStamp(end) || s;
   if (s) p.set('dates', `${s}/${e}`);
@@ -582,14 +584,16 @@ function itemBlock(item) {
     field('Development', item.development),
     item.assessment ? field('Assessment', item.assessment) : ''
   ].join('');
+  const kit = kitParts(item.actionKit, `kit-${slug(item.id)}`, { esc, tz: TZ, templateLink: calendarTemplateLink });
   const action = item.action ? `
     <div class="action-line">
       <span class="action-label">Action${item.due ? ` — ${esc(item.due)}` : ''}</span>
-      <span class="action-text">${esc(item.action)}</span>
+      <div class="action-row"><span class="action-text">${esc(item.action)}</span>${kit.button}</div>
+      ${kit.panel}
     </div>` : '';
   const links = [
     threadActions(item),
-    item.calendarSuggestion ? extA(calendarTemplateLink(item.calendarSuggestion), 'doc-link', 'Add to calendar →') : ''
+    item.calendarSuggestion && !item.actionKit ? extA(calendarTemplateLink(item.calendarSuggestion), 'doc-link', 'Add to calendar →') : ''
   ].filter(Boolean).join('');
   return `
   <li class="item" data-account="${escAttr(email)}">
@@ -616,22 +620,34 @@ function proposedEntries() {
   return `
   <section class="doc-sec">
     <h2 class="sec-label">${nextSection()}. Proposed calendar entries</h2>
-    <p class="sec-note">Suggested by the scan from messages proposing to meet. Nothing is added until you confirm it in Calendar.</p>
+    <p class="sec-note">Messages that seem to propose a time. Nothing is added until you save it in Calendar.</p>
     ${proposals.map(proposalRow).join('')}
+    <p id="prop-none" class="none" hidden>None left to confirm.</p>
   </section>`;
 }
 
 function proposalRow(p, i) {
   const id = `prop-${i}`;
-  const start = p.start || defaultStart();
-  const href = calendarTemplateLink({ title: p.title, start, end: p.end || '', details: p.context || p.detail, location: p.location });
-  return `<div class="proposal" data-account="${escAttr((p.account || '').toLowerCase())}">
-    <div class="proposal-line">${acctTag(p.account)}<strong>${esc(p.title)}</strong>${p.context ? ` — ${esc(p.context)}` : ''}</div>
+  // No stated time means an empty picker, never a made-up hour.
+  const end = p.end || (p.start ? new Date(Date.parse(p.start) + 30 * 60000).toISOString() : '');
+  const quote = p.quote || [];
+  const details = quote.find(q => q.match)?.text || p.detail || '';
+  const href = calendarTemplateLink({ title: p.title, start: p.start, end, details, location: p.location });
+  const key = `${p.id}|${quote.find(q => q.match)?.at || p.detail || ''}`;
+  const said = quote.length
+    ? `<div class="prop-quote">${quote.map(q => `<p class="${q.match ? 'is-match' : ''}"><span class="q-age">${esc(q.from)}, ${esc(fmtDayTime(q.at))}</span>${esc(q.text)}</p>`).join('')}</div>`
+    : (p.detail ? `<div class="prop-quote"><p class="is-match"><span class="q-age">${esc(p.context || '')}</span>${esc(p.detail)}</p></div>` : '');
+  return `<div class="proposal" data-prop="${escAttr(key)}" data-account="${escAttr((p.account || '').toLowerCase())}">
+    <div class="proposal-line">${acctTag(p.account)}<strong>${esc(p.title)}</strong></div>
+    ${said}
     <div class="proposal-controls">
-      <input type="datetime-local" id="${id}-start" value="${escAttr(toLocalInput(start))}" onchange="updateCalLink('${id}')">
+      <input type="datetime-local" id="${id}-start" aria-label="Start time" value="${escAttr(p.start ? toLocalInput(p.start) : '')}" onchange="updateCalLink('${id}')">
+      ${p.start ? '<span class="q-age">time read from the message; check it</span>' : `<span class="q-age">${p.day ? `${esc(fmtShortDate(p.day))}, no time given` : 'no time given'}</span>`}
       <a id="${id}-link" class="doc-link" href="${escAttr(href)}" target="_blank" rel="noopener"
-         data-title="${escAttr(p.title || '')}" data-details="${escAttr(p.context || p.detail || '')}" data-location="${escAttr(p.location || '')}"
+         data-title="${escAttr(p.title || '')}" data-details="${escAttr(details)}" data-location="${escAttr(p.location || '')}"
          onclick="addToSchedule('${id}')">Add to calendar →</a>
+      <button type="button" class="link-btn prop-drop" data-prop="${escAttr(key)}">Not a plan</button>
+      ${threadActions(p, { files: false })}
     </div>
   </div>`;
 }
@@ -643,8 +659,9 @@ function otherDevelopments() {
   <section class="doc-sec">
     <h2 class="sec-label">${nextSection()}. Other developments</h2>
     <ul class="devs">
-      ${list.map(d => {
-        return `<li data-account="${escAttr((d.account || '').toLowerCase())}">${acctTag(d.account)} ${esc(d.text)} ${threadActions(d)}</li>`;
+      ${list.map((d, i) => {
+        const kit = kitParts(d.actionKit, `kit-dev-${i}`, { esc, tz: TZ, templateLink: calendarTemplateLink });
+        return `<li data-account="${escAttr((d.account || '').toLowerCase())}">${acctTag(d.account)} ${esc(d.text)} ${threadActions(d)} ${kit.button}${kit.panel}</li>`;
       }).join('')}
     </ul>
   </section>`;
@@ -693,6 +710,7 @@ function docFooter() {
   <footer>
     <div>${s.emailsScanned ?? 0} messages · ${(briefing.accounts || []).length} accounts · ${tracked} items in coverage · ${esc(fmtTime(meta.generatedAt))} ET</div>
     <div>Nothing is sent or scheduled automatically; links open Gmail or Calendar for review.</div>
+    <div id="link-pref" hidden></div>
   </footer>`;
 }
 
@@ -764,6 +782,7 @@ console.log(`Rendered ${outPath}${brief ? '' : ' (fallback mode — no brief pre
 function esc(v) {
   return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
+function slug(v) { return String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'); }
 function escAttr(v) { return esc(v).replace(/'/g, '&#39;'); }
 function localISODate(date, tz) {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
@@ -783,11 +802,10 @@ function toLocalInput(iso) {
   const o = Object.fromEntries(p.map(x => [x.type, x.value]));
   return `${o.year}-${o.month}-${o.day}T${o.hour}:${o.minute}`;
 }
-function defaultStart() {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  d.setHours(9, 0, 0, 0);
-  return d.toISOString();
+function fmtDayTime(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  return new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
 }
 
 // ── styles: restrained document typography ───────────────────────────────────
@@ -900,6 +918,14 @@ a.cal-ev:hover .cal-name { text-decoration:underline; }
 .proposal-controls { display:flex; gap:14px; margin-top:7px; align-items:center; flex-wrap:wrap; }
 .proposal-controls input { font-family:Helvetica,Arial,sans-serif; font-size:12.5px; padding:4px 7px; border:1px solid var(--rule); background:var(--paper); color:var(--ink); }
 
+.prop-quote { margin:7px 0 2px; padding-left:12px; border-left:2px solid var(--rule); font-size:14px; }
+.prop-quote p { padding:3px 0; color:var(--muted); overflow-wrap:anywhere; }
+.prop-quote p.is-match { color:var(--ink); }
+.prop-quote .q-age { display:block; }
+#toast { position:fixed; left:50%; bottom:20px; z-index:9; max-width:calc(100vw - 32px); padding:11px 16px; background:var(--ink); color:var(--paper); font-family:var(--sans); font-size:13px; opacity:0; transform:translate(-50%,12px); pointer-events:none; transition:opacity .2s, transform .2s; }
+#toast.is-on { opacity:1; transform:translate(-50%,0); pointer-events:auto; }
+#toast button { font:inherit; color:inherit; background:none; border:none; text-decoration:underline; cursor:pointer; }
+.prop-drop { font-family:var(--sans); font-size:12px; }
 .sec-note { font-size:12.5px; color:var(--muted); font-style:italic; margin:-6px 0 10px; }
 .link-btn { background:none; border:none; padding:0; font:inherit; font-style:normal; color:var(--await); text-decoration:underline; cursor:pointer; }
 
@@ -959,10 +985,11 @@ a.cal-ev:hover .cal-name { text-decoration:underline; }
 .doc footer { padding:22px 0 0; margin-top:30px; border-top:3px double var(--ink); font-family:var(--sans); font-size:11px; color:var(--muted); display:grid; gap:4px; }
 [data-account].hidden-by-filter { display:none; }
 
+${kitCss()}
 @media print {
   body { background:#fff; }
   .doc { max-width:none; border:none; padding:0; }
-  .utility, .doc-link, .t-check { display:none; }
+  .utility, .doc-link, .t-check, .kit-open, .kit, #link-pref { display:none; }
   .overview { grid-template-columns:1fr 240px; }
   .item, .cal-day, .tasks li, .queue li { break-inside:avoid; }
   .appendix { display:none; }
@@ -1267,5 +1294,6 @@ if (document.readyState === 'loading') {
 } else {
   restoreTasks();
 }
+${linkRoutingJs(PERSONAL_ACCOUNT)}
 `;
 }

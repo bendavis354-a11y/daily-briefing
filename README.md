@@ -125,10 +125,11 @@ node src/deploy-briefing.mjs
 node src/refresh-status.mjs
 ```
 
-Tests are plain scripts, `src/*.test.mjs`. To run them all:
+Tests are plain scripts, `src/*.test.mjs` and one for the Mac helper. To run them all:
 
 ```bash
 npm test
+python3 mac/test_open_in_profile.py
 ```
 
 ## What never goes in the repo

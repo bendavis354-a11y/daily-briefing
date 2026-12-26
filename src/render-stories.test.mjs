@@ -66,6 +66,38 @@ check('old texts are left out, and the page says so', () => {
   has(words(late.page), /Your Mac last sent your texts Friday 10 AM, so none are here\./);
   has(words(late.page), /Answer Martin/, 'a brief without the new fields still renders');
 });
+check('each action opens in place, on both pages', () => {
+  for (const html of [day.page, day.current]) {
+    const page = words(html);
+    has(page, /Fix the call time[\s\S]*7:00 PM – 8:00 PM → becomes 7:00 PM – 8:30 PM/);
+    has(page, /Overlaps: Supper planning/);
+    has(page, /Call Lena \(207\) 555-0142/);
+    has(html, /href="tel:\+12075550142"/);
+    has(html, /href="https:\/\/hillside\.example\/track\/1042"/);
+    has(page, /Community supper Copy|Grange hall/);
+  }
+  const ids = html => [...html.matchAll(/data-step="([^"]+)"/g)].map(m => m[1]);
+  assert.deepStrictEqual(ids(day.page), ids(day.current), 'a line ticked on one page must be ticked on the other');
+  const drop = html => [...html.matchAll(/class="proposal" data-prop="([^"]+)"/g)].map(m => m[1]);
+  assert.deepStrictEqual(drop(day.page), drop(day.current));
+});
+check('an action may only use events, links and numbers that were gathered', () => {
+  const kit = k => () => rehearse({ write: ref => { const b = brief(ref); b.items[0].actionKit = k; return b; } });
+  assert.throws(kit({ kind: 'call', phone: { number: '(207) 555-0199' } }), /not in the gathered mail or texts/);
+  assert.throws(kit({ kind: 'link', link: { url: 'https://elsewhere.example/pay' } }), /not in the gathered mail/);
+  assert.throws(kit({ kind: 'calendar_change', event: { title: 'No such call', start: '2027-03-18T19:00:00-04:00' }, change: {} }), /no event "No such call"/);
+  // His personal calendar comes in another way, and can be corrected too.
+  has(words(rehearse({ write: ref => { const b = brief(ref); b.items[0].actionKit = { kind: 'calendar_change', event: { title: 'Winter market', start: '2027-03-20T08:00:00-04:00' }, change: { start: '2027-03-20T07:00:00-04:00' } }; return b; } }).page), /8:00 AM – 12:00 PM → becomes 7:00 AM – 12:00 PM/);
+});
+check('a possible plan quotes the message and never makes up a time', () => {
+  has(seen, /Maybe a plan[\s\S]*Meet with Ari Stone Ari Stone, today 3:10 PM “Dinner Wednesday or Thursday\?” Mar 17, no time given/);
+  has(day.page, /dates=20270317%2F20270318/);
+  const timed = copy(day.briefing);
+  Object.assign(timed.sections.calendarProposals[0], { start: '2027-03-17T22:00:00.000Z' });
+  const html = renderStories(timed);
+  has(html, /value="2027-03-17T18:00"/);
+  has(html, /dates=20270317T180000%2F20270317T183000/);
+});
 check('late and far-off dates are spelled out', () => {
   const b = copy(day.briefing);
   Object.assign(b.brief.extraSteps[0], { due: { date: '2027-03-12', time: '' } });
@@ -86,6 +118,8 @@ check('mail cannot put code on the page', () => {
   bad.brief.items[0].files = [{ title: evil, url: 'https://docs.google.com/document/d/abcdefghijklmnop/edit', account: HS }];
   bad.sections.weekSchedule[0].title = evil;
   for (const i of bad.sections.business) { i.subject = evil; i.senderName = evil; i.conversationKey = `${i.conversationKey}"><u>`; }
+  Object.assign(bad.brief.items[0].actionKit, { label: evil, checklist: [evil], source: evil });
+  Object.assign(bad.sections.calendarProposals[0], { title: evil, quote: [{ from: evil, at: '', text: evil, match: true }] });
   hasNot(renderStories(bad), /<img|<u>/);
 });
 

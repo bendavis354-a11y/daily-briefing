@@ -291,3 +291,21 @@ report **iMessage export: fresh**.
 launchctl unload ~/Library/LaunchAgents/com.ben.imessage-export.plist
 rm ~/Library/LaunchAgents/com.ben.imessage-export.plist
 ```
+
+## Opening briefing links in the right Chrome profile
+
+A web page cannot choose a Chrome profile, so links from the briefing landed in
+whichever profile was reading it. `install-links.sh` adds a small app that can
+choose:
+
+```bash
+bash mac/install-links.sh               # install or update
+bash mac/install-links.sh --uninstall
+```
+
+The page then hands Google links to the app, which opens each as a tab in the
+profile signed in to that account, and opens Apple Calendar on the day of an
+event to correct. It finds the profiles from Chrome itself; to override one, put
+`{"someone@example.org": "Profile 2"}` in `~/.config/ben-briefing/chrome-profiles.json`.
+The setting is remembered per browser profile and can be switched off at the
+bottom of the page. It accepts only Google Mail, Calendar, Drive and Docs links.
