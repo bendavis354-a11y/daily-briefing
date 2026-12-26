@@ -24,7 +24,7 @@ involved in memory, and you never copy file contents by hand.
 
 The document is written for an evening read, so its schedule section covers
 **tomorrow**, not today. Between runs a background job republishes the volatile
-facts every ten minutes, and the page's "Check for updates" button pulls them —
+facts a few times a day, and the page's "Check for updates" button pulls them —
 so the analysis you write is the part that must hold all evening. Write it to
 stay true: judgement and stakes, not a snapshot of who has replied.
 
@@ -35,7 +35,8 @@ stay true: judgement and stakes, not a snapshot of who has replied.
   containing drafts.)
 - Do not send emails, create Gmail drafts, or create calendar events. Calendar
   suggestions are links Ben clicks to review.
-- Do not push to `main`. Deploy only `index.html` + `.nojekyll` to `claude/briefing`.
+- Do not push to `main`. Publish only with the STEP 5 scripts, which write to
+  `claude/briefing`.
 - Never commit plaintext briefing content, memory, tokens, or private email data.
 - **Never fabricate.** Every statement must trace to a gathered message,
   calendar event, text, or memory entry. Mark inference as assessment
@@ -61,6 +62,13 @@ stay true: judgement and stakes, not a snapshot of who has replied.
    sender, toRecipients, ccRecipients, subject, snippet, date, labelIds,
    plaintextBody } ] }`, with text copied verbatim. If the connector is
    unavailable, leave the folder empty, continue, and say so in the brief.
+4. Save his personal calendar the same way. Call `list_events` on the Calendar
+   connector for `bendavis354@gmail.com`, from the start of today to 30 days
+   ahead, `pageSize` 250, and put the result as returned in
+   `/tmp/connector-calendar/personal.json`. If it must be written by hand, keep
+   `{ "summary": "bendavis354@gmail.com", "events": [ { summary, status, start,
+   end, location, htmlLink, transparency, attendees } ] }`. Reading only: never
+   create, change or answer an event.
 
 ## STEP 2 — Gather facts (Node)
 ```bash
@@ -80,6 +88,12 @@ This step makes many Gmail API calls and can take a few minutes. Run it with a
 if it fails, read the error output first; every network call has a 30s timeout,
 so a genuine failure reports itself rather than hanging.
 
+Read the output for `WARN` lines when it finishes. If it names personal threads
+as incomplete, fetch each with `get_thread`, save the result in
+`/tmp/connector-personal/`, and run the step once more. If it says a day was
+missed, search the personal mailbox over the longer window it gives and do the
+same.
+
 ## STEP 3 — Analyze, then write the brief
 Read `/tmp/threads.md` first, in full. It holds what Ben wrote since the last
 brief from all three accounts, where the mail stands for each storyline, and
@@ -92,6 +106,10 @@ each thread as one timeline. Then read `briefing.json` and
   news; do not report only that a reply exists.
 - Never write that Ben has not replied or confirmed unless the thread was found
   and shows it. If it was not found, read it with `get_thread` or leave it out.
+- Ben answers invitations in his calendar, not by email. Use the invitation list
+  in `threads.md`; only `needsAction` means unanswered. Never present a meeting
+  marked declined as one he is attending.
+- "POSSIBLY ANSWERED" is a hint, not proof. Say so if you use it.
 
 BEFORE WRITING (do not output this part):
 - Select the 3–6 items that actually matter. Rank by stakes + momentum + what
@@ -170,6 +188,7 @@ Style: neutral, declarative, TERSE — a briefing, not prose. Hard brevity rules
   `development` 1 sentence; `assessment` ≤ 1 sentence and only if it adds
   something `development` doesn't; `action` imperative, ≤ 10 words.
 - `otherDevelopments` text ≤ 12 words each.
+- Write dates as "Jan 4" or "Mon Jan 4", never 4/1 or 1/4, in `memory` too.
 - Cut filler ("currently", "in order to", "it appears that"). Sentence
   fragments are acceptable. Every word must earn its place.
 No first-person chattiness, no exclamation points, no drafted replies anywhere.
@@ -182,22 +201,80 @@ entry in `otherDevelopments`; the merge step points each at its thread in the
 account it was sent to, so Ben answers from the right address. `account` is that
 same account, not the inbox where you happened to read it.
 
+### The new layout
+The same `brief.json` also fills a second page, `new.html`: one story per matter,
+whichever app it arrived in, with where each fact came from. It needs the fields
+below. All are optional, so leave one out rather than guess.
+
+`threads.md` gives every message a short name in square brackets: `e12` an email,
+`t3` a text, `c2` a calendar event, `k4` an open action item. Cite those names.
+The merge step turns them into "Email from Lena Ortiz, Friday 2:10 PM" with a link
+and rejects a name that does not exist.
+
+On an item:
+```json
+{
+  "dueAt": "2027-03-16T12:00 New York time, or 2027-03-16. Only a deadline someone set or an event forces.",
+  "sure": "How sure you are, and why. ≤ 14 words: 'Fairly sure. Lena put the price in writing.'",
+  "sources": { "background": ["c2"], "development": ["e12", "t3"], "assessment": [] },
+  "steps": [{ "id": "answer-lena", "text": "Tell Lena yes or no on the quote", "dueAt": "optional", "from": "e12", "byReply": true }],
+  "questions": [{ "text": "Do you want the 4-year plastic or the 1-year?", "from": "e12", "answered": "e14, only if he answered" }],
+  "people": [{ "name": "Joan", "view": "for it, at $12,000.", "from": "e7" }],
+  "trail": [{ "from": "e1", "text": "asked Lena for a price." }]
+}
+```
+Beside `items`:
+```json
+{
+  "otherActions": [{ "id": "clover", "text": "Tell Elise how much clover seed", "from": "t5", "task": "k3", "dueAt": "optional" }],
+  "setAside": [{ "ref": "k2", "why": "Dana was sharing news, not asking." }],
+  "eventNotes": [{ "event": "c1", "note": "Settle the plastic here. Lena's price runs out at noon." }]
+}
+```
+- One matter is one item, even when it runs across mail, texts and the calendar.
+  Cite the texts and events in `sources`, `questions` or `trail`; its mail comes
+  in through `conversationKeys`.
+- `steps`: what Ben must do, one thing each, ≤ 10 words, most items 1–2. `from` is
+  the message that asked. `byReply` true if answering that thread finishes it.
+  Reuse the ids listed under the storyline ("action ids used last time"), or a box
+  he ticked comes back.
+- `questions`: what others asked him in this matter, in their exact words. The
+  merge step checks the words are in the message. Leave out courtesies.
+- `people`: only when three or more people hold views on a decision. The view must
+  be in the message cited, and that person must have written it.
+- `trail`: the 3–6 moments that moved the matter, oldest first. The text follows
+  the name, so start with a verb. Other emails are folded beneath automatically.
+- `otherActions`: open action items and texts that belong to no item, reworded as
+  what he has to do. Whatever you do not cover is still listed as "Answer …", so
+  nothing is lost.
+- `setAside`: open items or threads that need nothing (thanks, news, a delivery
+  notice), each with the reason. They move to a fold. When unsure, leave it out.
+- `eventNotes`: one line on what to know before an event, only when a message
+  bears on it. The page finds clashes and unanswered invitations by itself.
+- Only Google calendars are read here, and he may keep others. Never write that
+  he is free.
+
 Then merge (it validates and reports exactly what to fix if invalid):
 ```bash
 node src/merge-narrative.mjs /tmp/brief.json
 ```
+It rejects any statement that Ben has not answered a thread on which he wrote
+last, and quotes what he wrote. Correct the statement. Only if it concerns a
+different matter that he really has left open, set `"checkedReply": true` on that
+entry (the item, the step or the question).
 
 ## STEP 4 — Build
 ```bash
 npm install   # if node_modules missing
-npm run build # validates schema, renders the document, encrypts to dist/index.html
+npm run build # validates schema, renders both pages, encrypts to dist/index.html and dist/new.html
 ```
-If the build fails, fix the brief and retry. Never deploy a broken page.
+If the build fails, fix the brief and retry. Never deploy a broken page. If only
+the new layout fails, it says so in a `WARN` line: carry on, and mention it.
 
 ## STEP 5 — Persist memory and deploy (one command each)
 ```bash
 node src/run-state-update.mjs   # merges the run into memory, writes encrypted state.enc
-node src/deploy-briefing.mjs    # commits index.html + .nojekyll + state.enc to claude/briefing and pushes
+node src/deploy-briefing.mjs    # commits both pages + .nojekyll + state.enc to claude/briefing and pushes
 node src/refresh-status.mjs     # publishes status.enc so the page's refresh button has facts newer than the brief
 ```
 That single push publishes the briefing AND persists memory. Never push to

@@ -14,7 +14,8 @@ import { loadImessageExport, tokenExpiryWarning, REPAIR_COMMAND, LAGGING_AFTER_H
 import { carryForwardTasks, applyReplyCompletions, retainTasks, dedupeTasks, extractReplyObservations, conversationIndex } from './tasks.mjs';
 import { threadLinks, threadFiles } from './home-account.mjs';
 import { buildDigest, answerIndex, lookupIds, unescapeHtml } from './thread-digest.mjs';
-import { listTomorrowEventsForAccount, listCalendars, listEvents } from './calendar-api.mjs';
+import { buildRefs, displayName, eventKey, groupTexts, guestNames, hasWords, isShortcode, isTapback } from './refs.mjs';
+import { listCalendars, listEvents, loadConnectorEvents } from './calendar-api.mjs';
 
 // ── STEP 1: Dates ─────────────────────────────────────────────────────────────
 const TZ = 'America/New_York';
@@ -184,12 +185,9 @@ const seenCalIds = new Set();
 const invitations = []; // next 30 days, with his answer
 
 for (const account of accounts) {
-  // Connector accounts have no usable OAuth token; their calendar (if needed) is
-  // supplied by the agent through the Calendar connector, not scanned here.
-  if (isConnectorAccount(account)) {
-    console.log(`Skipping OAuth calendar scan for connector account ${account.email}`);
-    continue;
-  }
+  // Connector accounts have no usable OAuth token; their calendar is supplied by
+  // the agent through the Calendar connector and added after this loop.
+  if (isConnectorAccount(account)) continue;
   const refreshToken = process.env[account.refreshTokenEnv];
   let accessToken;
   try {
@@ -248,6 +246,22 @@ for (const account of accounts) {
   }
 }
 
+// His personal calendar, saved by the agent from the Calendar connector. The same
+// meeting is often on a work calendar too, so only what is missing is added.
+const connectorEvents = loadConnectorEvents();
+for (const { event, calendar } of connectorEvents) {
+  const e = buildEvent(event, calendar);
+  const missingFrom = list => !list.some(x => eventKey(x) === eventKey(e));
+  const from = String(e.start || '').slice(0, 10), until = String(e.end || e.start || '').slice(0, 10);
+  const lastDay = e.allDay && until > from ? localDate(new Date(Date.parse(`${until}T12:00:00Z`) - 86400000), TZ) : from;
+  const day = e.allDay ? null : localDate(new Date(e.start), TZ);
+  const on = (first, last) => e.allDay ? from <= last && lastDay >= first : day >= first && day <= last;
+  if (on(scheduleISO, scheduleISO) && missingFrom(scheduleEvents)) scheduleEvents.push(e);
+  if (on(todayISO, localDate(addDays(now, 6), TZ)) && missingFrom(weekEvents)) weekEvents.push(e);
+  if (e.benResponse && Date.parse(e.end || e.start) > now && missingFrom(invitations)) invitations.push(e);
+}
+console.log(`Personal calendar: ${connectorEvents.length} events supplied`);
+
 scheduleEvents.sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
 weekEvents.sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
 console.log(`Calendar: ${scheduleEvents.length} events on ${scheduleISO}, ${weekEvents.length} this week`);
@@ -274,17 +288,13 @@ function buildEvent(ev, cal) {
     calendarId: cal.id,
     color: cal.backgroundColor || '',
     htmlLink: ev.htmlLink || '',
+    busy: ev.transparency !== 'transparent',
     openAccount: benEmails.includes(String(cal.id).toLowerCase()) ? cal.id : '',
-    attendees: (ev.attendees || []).map(a => a.email).filter(Boolean)
+    attendees: (ev.attendees || []).map(a => a.email).filter(Boolean),
+    guests: (ev.attendees || []).filter(a => a.email && !a.resource).map(a => ({ email: a.email, name: a.displayName || '' }))
   };
 }
 
-// Full timelines for the analysis step, plus the evidence merge-narrative checks
-// the finished brief against. Both hold private mail, so /tmp only.
-const lastBriefAt = Math.max(0, ...(assistantState.recentRuns || []).map(r => Date.parse(r.completedAt) || 0));
-fs.writeFileSync('/tmp/threads.md', buildDigest(conversations, { storylines: assistantState.storylines, lastBriefAt, now, invitations }));
-fs.writeFileSync('/tmp/ben-answers.json', JSON.stringify(answerIndex(conversations)));
-console.log('READ /tmp/threads.md BEFORE WRITING THE BRIEF: Ben\'s answers from every account, the storyline check, and full thread timelines.');
 
 // ── STEP 5: Classify emails ───────────────────────────────────────────────────
 console.log('STEP 5: Classifying emails…');
@@ -373,6 +383,8 @@ for (const convo of activeConvos) {
     sender: latest.from || '',
     senderName: sender.name,
     senderEmail: sender.email,
+    // The other side, also when the newest message is Ben's own.
+    askedByName: displayName([...convo.messages].reverse().find(m => !m.fromMe && !m.isAside)?.from),
     subject: latest.subject || '(no subject)',
     snippet: snippet.slice(0, 200),
     summary: prior?.summary || snippet.slice(0, 200),
@@ -679,6 +691,7 @@ if (imessageData && imessageStatus === 'fresh') {
         priority,
         text: todoText,
         context: excerpt.slice(0, 140),  // non-empty: needsReply requires words
+        askedAt: isoOf(Date.parse(msgDate)),
         status: 'open',
         origin: 'imessage'
       });
@@ -811,6 +824,21 @@ todos.push(...retainTasks(dedupeTasks(merged), now));
 const completedNow = todos.filter(t => t.status === 'completed').length;
 console.log(`Action items: ${todos.length} total, ${completedNow} auto-completed by replies`);
 
+// ── STEP 5D: What the analysis step reads ────────────────────────────────────
+// Full timelines, plus the evidence merge-narrative checks the finished brief
+// against. All of it holds private mail and texts, so /tmp only.
+const freshTexts = imessageStatus === 'fresh' ? imessageData.messages || [] : [];
+const cite = buildRefs({ conversations, texts: freshTexts, events: weekEvents, tasks: todos, benEmails });
+const lastBriefAt = Math.max(0, ...(assistantState.recentRuns || []).map(r => Date.parse(r.completedAt) || 0));
+fs.writeFileSync('/tmp/threads.md', buildDigest(conversations, {
+  storylines: assistantState.storylines, lastBriefAt, now, invitations,
+  cite: { ...cite, chats: groupTexts(freshTexts), events: weekEvents, tasks: todos }
+}));
+fs.writeFileSync('/tmp/refs.json', JSON.stringify({ now: now.toISOString(), refs: cite.refs, threads: cite.threads }));
+fs.writeFileSync('/tmp/ben-answers.json', JSON.stringify(answerIndex(conversations)));
+for (const e of [...weekEvents, ...scheduleEvents, ...invitations]) e.who = cite.refs[cite.tagOf(e)]?.who || guestNames(e, benEmails, new Map());
+console.log('READ /tmp/threads.md BEFORE WRITING THE BRIEF: Ben\'s answers from every account, the storyline check, texts, the week\'s calendar, and full thread timelines.');
+
 // Observed Ben-replies (correspondent + latency) for the habit profile.
 const replyObservations = extractReplyObservations(conversations);
 console.log(`Reply observations: ${replyObservations.length}`);
@@ -830,6 +858,13 @@ const briefing = {
     lastSuccessfulBuildAt,
     dataFreshThrough: generatedAt,
     liveUrl,
+    // How far each source was read, for the line at the foot of the page.
+    sources: {
+      mailboxes: mailboxResults.map(m => m.account.email),
+      personalMail: connectorMessages.length > 0,
+      personalCalendar: connectorEvents.length > 0,
+      texts: { status: imessageStatus, exportedAt: imessageData?.exportedAt || '' }
+    },
     todayLabel: formatDateLabel(now, TZ),
     tomorrowLabel: formatDateLabel(scheduleISO === todayISO ? now : addDays(now, 1), TZ)
   },
@@ -850,6 +885,7 @@ const briefing = {
     urgent,
     tomorrowSchedule: scheduleEvents,
     weekSchedule: weekEvents,
+    invitations: invitations.filter(e => e.benResponse === 'needsAction'),
     calendarProposals,
     suggestedReplies: trimmedReplies,
     todos,
@@ -920,17 +956,6 @@ function isUrgent(msg) {
     subject.includes('past due') || subject.includes('final notice') || subject.includes('immediately')
   );
 }
-
-// Classic tapbacks ('Loved “…”', 'Liked an image'), iOS 18 emoji reactions
-// ('Reacted 🙏 to “…”', seen in Ben's own export) and their removals.
-function isTapback(text) {
-  const t = String(text || '');
-  return /^(?:Loved|Liked|Disliked|Laughed at|Emphasized|Questioned) (?:[“"]|an? (?:image|attachment|photo|video|movie|sticker|audio message|link|location)\b)/.test(t) ||
-    /^Reacted \S{1,12} to (?:[“"]|an? )/u.test(t) ||
-    /^Removed (?:a|an) .{1,30} from (?:[“"]|an? )/u.test(t);
-}
-function hasWords(text) { return /[\p{L}\p{N}]/u.test(String(text || '')); }
-function isShortcode(handle) { return /^\d{3,6}$/.test(String(handle || '')); }
 
 function isAutoReply(msg) {
   const subject = String(msg.subject || '').toLowerCase();

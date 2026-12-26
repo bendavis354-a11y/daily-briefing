@@ -1,5 +1,21 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ref": { "type": "string", "description": "Short name from /tmp/threads.md: e12 (email), t3 (text), c2 (calendar), k4 (open action item)" },
+    "step": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "text"],
+      "properties": {
+        "id": { "type": "string" },
+        "text": { "type": "string" },
+        "dueAt": { "type": "string" },
+        "from": { "$ref": "#/$defs/ref" },
+        "task": { "$ref": "#/$defs/ref" },
+        "byReply": { "type": "boolean" }
+      }
+    }
+  },
   "type": "object",
   "additionalProperties": true,
   "required": ["metadata", "stats", "accounts", "sections"],
@@ -105,6 +121,37 @@
               "assessment": { "type": "string" },
               "action": { "type": "string" },
               "due": { "type": "string" },
+              "dueAt": { "type": "string" },
+              "sure": { "type": "string" },
+              "sources": { "type": "object", "additionalProperties": true },
+              "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } },
+              "questions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "required": ["text", "from"],
+                  "properties": { "text": { "type": "string" }, "from": { "$ref": "#/$defs/ref" }, "answered": { "$ref": "#/$defs/ref" } }
+                }
+              },
+              "people": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "required": ["name", "view", "from"],
+                  "properties": { "name": { "type": "string" }, "view": { "type": "string" }, "from": { "$ref": "#/$defs/ref" } }
+                }
+              },
+              "trail": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "required": ["from", "text"],
+                  "properties": { "from": { "$ref": "#/$defs/ref" }, "text": { "type": "string" } }
+                }
+              },
               "conversationKeys": { "type": "array", "items": { "type": "string" } },
               "viewThreadAccount": { "type": "string" },
               "viewThreadId": { "type": "string" },
@@ -122,6 +169,25 @@
               },
               "memory": { "type": "string" }
             }
+          }
+        },
+        "otherActions": { "type": "array", "items": { "$ref": "#/$defs/step" } },
+        "setAside": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["ref", "why"],
+            "properties": { "ref": { "$ref": "#/$defs/ref" }, "why": { "type": "string" } }
+          }
+        },
+        "eventNotes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["event", "note"],
+            "properties": { "event": { "$ref": "#/$defs/ref" }, "note": { "type": "string" } }
           }
         },
         "otherDevelopments": {

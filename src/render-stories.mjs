@@ -1,0 +1,246 @@
+/**
+ * The new briefing page: one story per matter, whatever app it arrived in.
+ *
+ *   Bottom line, then the week (press a day for its details)
+ *   Your turn        Background, Development, Assessment, Action items, and a
+ *                    fold with the whole trail: what was asked, where people
+ *                    stand, how it got here
+ *   All action items everything still open, grouped by when it is due
+ *   Good to know     minor matters, routine mail in one line
+ *   Waiting on others
+ *
+ * Built beside the current page (render-briefing.mjs) from the same
+ * briefing.json, and does not touch it. Links only: nothing here writes,
+ * sends or schedules.
+ *
+ * Usage: node src/render-stories.mjs   (BRIEFING_JSON, PLAIN_STORIES_HTML)
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gmailThreadUrl, openAs } from './home-account.mjs';
+import { buildActions, buildWeek, calendarForm, clip, dueWords, freshness, gaps, isYours, orderStories, storyOf } from './page-facts.mjs';
+import { clock, clockAt, longDay } from './when.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const asset = p => fs.readFileSync(path.join(here, p));
+
+const ICON = {
+  email: 'M3 6h18v12H3z M3.5 7l8.5 6 8.5-6', text: 'M4 5h16v11H11l-5 4v-4H4z',
+  event: 'M4 6h16v14H4z M4 10.5h16 M8 3.5v4 M16 3.5v4', file: 'M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6'
+};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const icon = kind => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[kind]}"/></svg>`;
+const ext = (href, label, cls = '') => `<a${cls ? ` class="${cls}"` : ''} href="${esc(href)}" target="_blank" rel="noopener">${label}</a>`;
+const src = s => s && s.label ? `<span class="src">${icon(s.kind)}<span>${s.href ? ext(s.href, esc(s.label)) : esc(s.label)}</span></span>` : '';
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const names = list => esc(list.map(encodeURIComponent).join(' '));
+
+export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDULE_DAY } = {}) {
+  const { metadata: meta, accounts = [], sections = {} } = briefing;
+  const brief = briefing.brief || { bottomLine: 'The write-up did not run today. Everything still open is listed below.', items: [], otherDevelopments: [] };
+  const page = { ...briefing, brief };
+  const today = meta.date;
+
+  const acct = email => {
+    const e = String(email || '').toLowerCase();
+    if (!e) return { id: '', name: '' };
+    if (e.includes('biodynamics')) return { id: 'bd', name: 'Biodynamics' };
+    if (e.includes('heartspring')) return { id: 'hs', name: 'Heartspring' };
+    if (/@(gmail|googlemail)\.com$/.test(e)) return { id: 'me', name: 'Personal' };
+    return { id: 'other', name: accounts.find(a => a.email.toLowerCase() === e)?.label || email };
+  };
+  const personal = accounts.find(a => acct(a.email).id === 'me')?.email || '';
+  const owner = email => { const a = acct(email); return a.id ? ` data-acct="${a.id}"` : ''; };
+  const tag = email => { const a = acct(email); return a.id ? `<span class="acct ${a.id}">${esc(a.name)}</span>` : ''; };
+
+  let folds = 0;
+  /** A button and the part it opens. */
+  const fold = (label, body, { less = '', cls = 'link-btn', wrap = 'fold' } = {}) => {
+    const id = `fold-${++folds}`;
+    return `<button type="button" class="${cls}" aria-expanded="false" data-opens="${id}"${less ? ` data-more="${esc(label)}" data-less="${esc(less)}"` : ''}>${esc(label)}</button><div id="${id}" class="${wrap}" hidden>${body}</div>`;
+  };
+
+  // ── to-dos ─────────────────────────────────────────────────────────────────
+  const actions = buildActions(page, personal);
+  const tick = (r, id = '') => `<input type="checkbox" class="tick"${id ? ` id="${id}"` : ''} data-task-id="${esc(encodeURIComponent(r.id))}" data-asked="${r.asked || 0}"` +
+    `${r.tasks?.length ? ` data-tasks="${names(r.tasks)}"` : ''}${r.byReply && r.thread ? ` data-thread="${names([r.thread, ...r.aliases])}"` : ''}>`;
+  let boxes = 0;
+  const row = (r, group = '') => {
+    const id = `do-${++boxes}`;
+    // The heading names the day, except where a group holds several.
+    const when = !r.due ? '' : group === 'Overdue' ? `was due ${dueWords(r.due, today)}` : group === 'Later' ? `by ${dueWords(r.due, today)}` : r.due.time ? `by ${clock(r.due.time).replace('Noon', 'noon')}` : '';
+    const by = when ? ` <span class="small">${esc(when)}</span>` : '';
+    return `<li class="row"${owner(r.account)}>${tick(r, id)}<div><label for="${id}"><span class="what">${esc(r.text)}</span>${by}</label>${src(r.source)}</div></li>`;
+  };
+  const actionList = `
+    <section class="rule">
+      <h2>All action items, <span id="open-count">${actions.total}</span> open</h2>
+      <p class="small">Tick one when it is done. Answering the email or text usually ticks it for you.</p>
+      ${actions.groups.map(g => `<div class="group" data-holds=".row"><h3>${esc(g.name)}</h3><ul>${g.rows.map(r => row(r, g.name)).join('')}</ul>
+        ${g.more.length ? fold(`Show ${g.more.length} more`, `<ul>${g.more.map(r => row(r)).join('')}</ul>`, { less: `Hide ${g.more.length === 1 ? 'it' : 'them'}`, wrap: '' }) : ''}</div>`).join('')}
+      ${actions.aside.length ? fold(`${plural(actions.aside.length, 'message')} that need${actions.aside.length === 1 ? 's' : ''} nothing`,
+        actions.aside.map(r => `<p${owner(r.account)}><b>${esc(r.text)}:</b> ${esc(r.why)}</p>`).join('')) : ''}
+      ${!actions.total ? '<p class="know-list">Nothing is waiting on you.</p>' : ''}
+      ${actions.doneForYou.length ? `<div class="know-list small">${actions.doneForYou.map(d => `<p${owner(d.account)}><b>Done for you:</b> ${esc(d.text)}</p>`).join('')}</div>` : ''}
+    </section>`;
+
+  // ── stories ────────────────────────────────────────────────────────────────
+  const TURN = { awaiting_reply: 'Their turn', monitoring: 'Watching', new: 'New', resolved: 'Settled' };
+  const field = (level, label, text, { cls = '', sources = [], sure = '' } = {}) => text ? `
+      <div class="field${cls}"><h${level}>${label}</h${level}><div><p>${esc(text)}</p>${sure ? `<p class="sure">${esc(sure)}</p>` : ''}
+        ${sources.length ? `<div class="sources">${sources.map(src).join('')}</div>` : ''}</div></div>` : '';
+  const openLinks = item => {
+    const href = gmailThreadUrl(item.viewThreadAccount || item.account, item.viewThreadId);
+    const cal = item.calendarSuggestion;
+    return [
+      href ? ext(href, `Open in ${esc(acct(item.viewThreadAccount || item.account).name)}`, 'link') : '',
+      href && item.missingFrom ? `<span class="small">Sent to ${esc(acct(item.missingFrom).name)}, but only this copy was found.</span>` : '',
+      cal ? ext(calendarForm({ ...cal, account: personal }), 'Add to calendar', 'link') : ''
+    ].join('');
+  };
+
+  const trail = item => {
+    const s = storyOf(item);
+    const files = item.files || [];
+    const counts = [s.counts.email && plural(s.counts.email, 'email'), s.counts.text && plural(s.counts.text, 'text'),
+      s.counts.event && plural(s.counts.event, 'calendar event'), files.length && plural(files.length, 'file')].filter(Boolean);
+    if (!counts.length || !(s.questions.length || s.trail.length || s.quiet.length || files.length)) return null;
+    const joined = counts.length > 1 ? `${counts.slice(0, -1).join(', ')} and ${counts.at(-1)}` : counts[0];
+    const quiet = s.quiet.length ? `<div class="quiet">${fold(`${s.trail.length ? `${s.quiet.length} more` : 'The'} email${s.quiet.length === 1 ? '' : 's'}`,
+      s.quiet.map(q => `<p><b>${esc(q.day)}, ${esc(q.who)}:</b> ${esc(q.text)}</p>`).join(''), { cls: '', wrap: '' })}</div>` : '';
+    // The folded emails sit where they belong in time: before the first step
+    // that came after all of them.
+    const lastQuiet = s.quiet.at(-1)?.at || 0;
+    const at = s.trail.findIndex(t => t.at > lastQuiet);
+    const steps = s.trail.map(t => `<p><span class="src">${icon(t.kind)}<span>${esc(t.when.charAt(0).toUpperCase() + t.when.slice(1))}</span></span><br><b>${esc(t.who)}</b> ${esc(t.text)}</p>`);
+    if (quiet) steps.splice(at < 0 ? steps.length : at, 0, quiet);
+    const part = (title, body) => body ? `<div><h3>${title}</h3><div class="stack">${body}</div></div>` : '';
+    return {
+      label: `Show the whole trail: ${counts.join(', ')}`,
+      body: `
+        <p>${esc(joined)}${s.size > 2 ? `, between ${s.size} people` : ''}.${isYours(item) && s.turnSince ? ` It has been your turn since ${esc(s.turnSince)}.` : ''}</p>
+        <div class="parts">
+          ${part('Asked of you', s.questions.sort((a, b) => b.open - a.open).map(q => `<div class="ask${q.open ? ' open' : ''}"><span class="state">${q.open ? 'Still open' : 'Answered'}</span>
+            <p class="quote">“${esc(q.text)}”</p>${q.open ? src(q.source) : `<span class="src">${icon(q.source.kind)}<span>You answered ${esc(q.answeredWhen)}</span></span>`}</div>`).join(''))}
+          ${part('Where people stand', s.people.map(p => `<p><b>${esc(p.name)}:</b> ${esc(p.view)}</p>`).join(''))}
+          ${part('How it got here', steps.join(''))}
+          ${part('Shared files', files.map(f => `<p class="src">${icon('file')}<span>${ext(openAs(f.account, f.url), esc(clip(f.title || 'Linked file', 70)))}</span></p>`).join(''))}
+        </div>`
+    };
+  };
+
+  const story = (item, yours) => {
+    const s = storyOf(item);
+    const h = yours ? 3 : 4;
+    const due = s.due ? `${s.due.date < today ? 'Was due' : 'Due'} ${dueWords(s.due, today)}` : item.due ? item.due.charAt(0).toUpperCase() + item.due.slice(1) : '';
+    const dev = field(h, 'Development', item.development, { cls: ' dev', sources: s.sources.development });
+    const back = field(h, 'Background', item.background, { sources: s.sources.background });
+    const read = field(h, 'Assessment', item.assessment, { sure: item.sure, sources: s.sources.assessment });
+    const same = s.steps.length && s.steps.every(x => x.due && x.due.date === s.steps[0].due?.date && x.due.time === s.steps[0].due?.time);
+    const steps = s.steps.length ? `
+      <div class="todo"><h3>Action items${same ? ` <span>by ${esc(dueWords(s.steps[0].due, today))}</span>` : ''}</h3>
+        ${s.steps.map(x => `<label>${tick({ ...x, tasks: [] })}<span><span class="what">${esc(x.text)}</span>${!same && x.due ? ` <span class="small">by ${esc(dueWords(x.due, today))}</span>` : ''}</span></label>`).join('')}</div>` : '';
+    const t = trail(item);
+    const trailId = `trail-${++folds}`;
+    const head = `<div><div class="tags"><span class="turn">${yours ? 'Your turn' : TURN[item.status] || 'Watching'}</span>${tag(item.account)}<span>${esc(due)}</span></div>
+      ${yours ? `<h2>${esc(item.title)}</h2>` : `<h3 class="title">${esc(item.title)}</h3>`}</div>`;
+    if (yours) {
+      return `<article class="story" data-yours${owner(item.account)} data-tasks="${names(actions.tasksByStory.get(item.id) || [])}">${head}
+      <div class="fields">${back}${dev}${read}</div>${steps}
+      <div class="links">${t ? `<button type="button" class="link-btn" aria-expanded="false" data-opens="${trailId}" data-more="${esc(t.label)}" data-less="Hide the trail">${esc(t.label)}</button>` : ''}${openLinks(item)}</div>
+      ${t ? `<section class="trail" id="${trailId}" aria-label="The whole trail" hidden>${t.body}</section>` : ''}</article>`;
+    }
+    const more = [back && 'background', read && 'assessment'].filter(Boolean).join(' and ');
+    const ids = [back && `${trailId}-a`, read && `${trailId}-b`].filter(Boolean).join(' ');
+    return `<article class="story"${owner(item.account)}>${head}
+      ${back ? `<div id="${trailId}-a" hidden>${back}</div>` : ''}${dev}${read ? `<div id="${trailId}-b" hidden>${read}</div>` : ''}
+      <div class="links">${more ? `<button type="button" class="link-btn" aria-expanded="false" data-opens="${ids}" data-more="Show ${more}" data-less="Show less">Show ${more}</button>` : ''}${openLinks(item)}</div></article>`;
+  };
+  const ordered = orderStories(brief.items);
+  const mine = ordered.filter(isYours), theirs = ordered.filter(i => !isYours(i));
+
+  // ── good to know ───────────────────────────────────────────────────────────
+  const routine = brief.routineTraffic;
+  const routineCount = routine?.count ?? ((sections.newsletter?.length || 0) + (sections.spam?.length || 0));
+  const proposals = sections.calendarProposals || [];
+  const proposal = p => {
+    const start = p.start ? null : { date: today, time: '09:00' };
+    const href = calendarForm({ title: p.title, start: p.start, end: p.end, ...(start || {}), details: p.context || p.detail, location: p.location, account: personal });
+    return `<div class="proposal"${owner(p.account)}><b>${esc(p.title)}</b><input type="datetime-local" aria-label="When: ${esc(p.title)}">${ext(href, 'Add to calendar')}</div>`;
+  };
+  const known = [
+    ...(brief.otherDevelopments || []).map(d => {
+      const href = gmailThreadUrl(d.viewThreadAccount || d.account, d.viewThreadId);
+      const a = acct(d.account);
+      const label = href ? ext(href, `<span class="acct ${a.id}">Open in ${esc(acct(d.viewThreadAccount || d.account).name)}</span>`) : tag(d.account);
+      return `<p${owner(d.account)}>${esc(d.text)} ${label}</p>`;
+    }),
+    actions.carriedOn.length ? `<div>${fold(`${plural(actions.carriedOn.length, 'thread')} carried on after you replied`, actions.carriedOn.map(i => {
+      const href = gmailThreadUrl(i.viewThreadAccount || i.account, i.viewThreadId);
+      const label = esc(clip(i.subject, 90));
+      return `<p${owner(i.account)}><b>${esc(i.senderName || i.sender)}:</b> ${href ? ext(href, label) : label}</p>`;
+    }).join(''))}</div>` : '',
+    proposals.length ? `<div>${fold(`${plural(proposals.length, 'message')} may mean a meeting`, `<p class="small">Set the time, then press the link. Nothing is added until you save it in Calendar.</p>${proposals.map(proposal).join('')}`)}</div>` : '',
+    routineCount || routine?.note ? `<p class="small">${routineCount ? `${plural(routineCount, 'other message')} did not need you.` : ''} ${esc(routine?.note || '')}</p>` : ''
+  ].filter(Boolean);
+
+  // ── the week ───────────────────────────────────────────────────────────────
+  const week = buildWeek(page, personal);
+  const picked = week[schedule === 'today' ? 0 : 1].date;
+  const strip = week.map(d => `<button type="button" class="day" data-day="${d.date}" aria-pressed="${d.date === picked}"><b>${esc(d.name)}</b>
+    ${d.entries.slice(0, 4).map(e => `<span>${e.time ? `<b>${esc(e.time)}</b> ` : ''}${esc(clip(e.text, 60))}</span>`).join('') || '<span>Nothing set</span>'}
+    ${d.entries.length > 4 ? `<span>and ${d.entries.length - 4} more</span>` : ''}</button>`).join('');
+  const panels = week.map(d => `<section class="day-panel" data-day="${d.date}" aria-label="${esc(d.title)}"${d.date === picked ? '' : ' hidden'}><h2>${esc(d.title)}</h2>
+    ${d.entries.length ? `<div class="events">${d.entries.map(e => `<div class="event"><p class="hours">${esc(e.hours)}</p><h3>${esc(e.title)}</h3>
+      ${e.about ? `<p class="small">${esc(e.about)}</p>` : ''}${e.waiting ? '<p class="small">You have not answered this invite.</p>' : ''}
+      ${e.clash.length ? `<p class="know"><b>Clash:</b> same time as ${esc(e.clash.join(' and '))}.</p>` : ''}${e.before?.length ? `<p class="know"><b>Before this:</b> ${esc(e.before.join('. '))}.</p>` : ''}${e.note ? `<p class="know">${esc(e.note)}</p>` : ''}
+      ${e.href ? ext(e.href, e.link, 'link') : ''}</div>`).join('')}</div>` : '<p>Nothing on your Google calendars.</p>'}
+    ${d.declined.length ? `<p class="small">You said no to: ${esc(d.declined.join(', '))}.</p>` : ''}</section>`).join('');
+
+  const missing = gaps(page, email => acct(email).name);
+  const filters = [...new Map(accounts.map(a => [acct(a.email).id, acct(a.email).name]))];
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Daily briefing, ${esc(longDay(today))}</title>
+<style>@font-face{font-family:'Schibsted Grotesk';font-weight:400 900;src:url(data:font/woff2;base64,${asset('../assets/schibsted-grotesk.woff2').toString('base64')}) format('woff2')}
+${asset('page/page.css')}</style>
+</head>
+<body data-written="${esc(meta.generatedAt)}" data-date="${esc(today)}">
+<header><div class="wrap">
+  <div class="bar"><div><span class="name">Daily briefing</span><span class="date">${esc(longDay(today))}</span></div>
+    <div><span class="small" id="state" role="status">Written at ${esc(clockAt(Date.parse(meta.generatedAt)))}</span><button type="button" class="check" id="check">Check for updates</button></div></div>
+  <div class="note"${missing.length ? '' : ' hidden'}><p id="late" hidden></p>${missing.map(m => `<p>${esc(m)}</p>`).join('')}</div>
+  <div class="bottom-line"><p>Bottom line</p><h1>${esc(brief.bottomLine)}</h1></div>
+  <div><div class="week" tabindex="0" role="group" aria-label="The week ahead. Pick a day."><div class="days">${strip}</div></div>${panels}</div>
+</div></header>
+<main>
+  ${filters.length > 1 ? `<div class="filters" role="group" aria-label="Show one account"><button type="button" data-show="all" aria-pressed="true">All accounts</button>${filters.map(([id, name]) => `<button type="button" data-show="${id}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>` : ''}
+  <div class="columns">
+    <div class="stories">${mine.map(i => story(i, true)).join('') || '<p class="rule empty">No story is waiting on you today.</p>'}${mine.length ? '<p class="rule empty" id="none-here" hidden>No story is waiting on you in this account.</p>' : ''}</div>
+    <aside>
+      <section class="rule" id="new-mail" hidden><h2>New since this was written</h2><div class="know-list" id="new-list"></div><p class="small">Not weighed in the briefing.</p></section>
+      ${actionList}
+      ${known.length ? `<section class="rule"><h2>Good to know</h2><div class="know-list">${known.join('')}</div></section>` : ''}
+    </aside>
+  ${theirs.length ? `<section class="rule others" data-holds=".story"><h2>Waiting on others</h2><div class="grid">${theirs.map(i => story(i, false)).join('')}</div></section>` : ''}
+  </div>
+  <footer>${esc(freshness(page))} Nothing is sent or scheduled for you.</footer>
+</main>
+<script>${asset('page/page.js')}</script>
+</body>
+</html>`;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const out = process.env.PLAIN_STORIES_HTML || 'dist/stories.plain.html';
+  const html = renderStories(JSON.parse(fs.readFileSync(process.env.BRIEFING_JSON || 'briefing.json', 'utf8')));
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, html);
+  console.log(`Rendered ${out}`);
+}

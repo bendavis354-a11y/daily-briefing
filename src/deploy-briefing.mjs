@@ -1,7 +1,8 @@
 /**
  * Deploy the briefing and persist memory in one deterministic step.
  *
- * Commits index.html + .nojekyll + state.enc to the claude/briefing branch via
+ * Commits index.html + .nojekyll + state.enc (and new.html, the new layout, when
+ * it was built) to the claude/briefing branch via
  * a temporary worktree, without disturbing the main checkout. Replaces the
  * hand-driven git choreography in the routine prompt.
  *
@@ -43,6 +44,12 @@ if (fs.statSync(PAGE).size < 20000 || !/<html/i.test(fs.readFileSync(PAGE, 'utf8
   process.exit(1);
 }
 
+// The new layout runs beside the current page at new.html. It is a second copy,
+// so a problem with it is reported and never holds back the page above.
+const NEW_PAGE = 'dist/new.html';
+const hasNew = fs.existsSync(NEW_PAGE) && fs.statSync(NEW_PAGE).size > 20000;
+if (!hasNew) console.warn('WARN no new-layout page was built, so new.html stays as it was.');
+
 const ATTEMPTS = 3;
 
 function attemptDeploy() {
@@ -59,13 +66,14 @@ function attemptDeploy() {
     git(['-C', WT, 'rm', '-rf', '--quiet', '.']);
   }
 
-  // Only these three paths are touched; everything else on the branch —
+  // Only these paths are touched; everything else on the branch —
   // imessages.enc included — rides along from the tip we just checked out.
   fs.copyFileSync(PAGE, `${WT}/index.html`);
   fs.copyFileSync(STATE_FILE, `${WT}/${STATE_FILE}`);
+  if (hasNew) fs.copyFileSync(NEW_PAGE, `${WT}/new.html`);
   fs.writeFileSync(`${WT}/.nojekyll`, '');
 
-  git(['-C', WT, 'add', 'index.html', '.nojekyll', STATE_FILE]);
+  git(['-C', WT, 'add', 'index.html', '.nojekyll', STATE_FILE, ...(hasNew ? ['new.html'] : [])]);
   try {
     git(['-C', WT, 'diff', '--cached', '--quiet']);
     console.log('Nothing changed — no deploy needed.');

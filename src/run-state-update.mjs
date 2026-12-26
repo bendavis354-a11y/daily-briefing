@@ -60,6 +60,7 @@ for (const arc of updateData.arcs || []) {
     status: arc.status,
     priority: arc.priority,
     memory: arc.memory,
+    actions: arc.actions || [],
     // Rolling history of the last few briefed beats, oldest → newest.
     history: [...(prior.history || []), `${now.toISOString().slice(0, 10)}: ${arc.memory}`].slice(-7),
     conversationKeys: [...new Set([...(prior.conversationKeys || []), ...(arc.conversationKeys || [])])].slice(-20),

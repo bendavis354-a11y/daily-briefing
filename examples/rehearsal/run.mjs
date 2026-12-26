@@ -1,0 +1,70 @@
+/**
+ * Rehearse the whole evening run on a made-up day and look at the pages.
+ *
+ *   node examples/rehearsal/run.mjs      writes dist/rehearsal.html (new layout)
+ *                                        and dist/rehearsal-current.html (today's)
+ *
+ * It cannot reach the live briefing. The scripts run as copies in a temporary
+ * folder with no git remote, their /tmp files are moved into that folder, and
+ * the network is replaced by stand-ins. The publishing scripts are never run.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { BD, HS, ME, brief, calendars, mail, state, texts } from './day.mjs';
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+export function rehearse({ write = brief, texts: sent = texts } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rehearsal-'));
+  const at = (...p) => path.join(dir, ...p);
+  for (const d of ['src', 'schemas', 'examples', 'assets']) fs.cpSync(path.join(repo, d), at(d), { recursive: true });
+  fs.symlinkSync(path.join(repo, 'node_modules'), at('node_modules'));
+  fs.writeFileSync(at('package.json'), '{"type":"module"}');
+  fs.mkdirSync(at('tmp', 'mail'), { recursive: true });
+  for (const f of fs.readdirSync(at('src')).filter(n => n.endsWith('.mjs'))) {
+    fs.writeFileSync(at('src', f), fs.readFileSync(at('src', f), 'utf8').replaceAll("'/tmp/", `'${dir}/tmp/`));
+  }
+  const save = (name, data) => { fs.writeFileSync(at('tmp', name), JSON.stringify(data)); return at('tmp', name); };
+  const read = name => JSON.parse(fs.readFileSync(at('tmp', name), 'utf8'));
+  save('mail/personal.json', { sourceAccount: ME, messages: mail.filter(m => m.box === ME).map(m => ({ id: m.id, threadId: m.threadId, sender: m.from, toRecipients: [ME], subject: m.subject, snippet: m.body, plaintextBody: m.body, date: new Date(m.at).toISOString(), labelIds: m.labels })) });
+
+  const env = {
+    PATH: process.env.PATH, HOME: dir, GOOGLE_OAUTH_CLIENT_ID: 'made-up', GOOGLE_OAUTH_CLIENT_SECRET: 'made-up', HS_TOKEN: HS, BD_TOKEN: BD,
+    GMAIL_ACCOUNTS_JSON: JSON.stringify([{ email: HS, label: 'Heartspring', type: 'Business', refreshTokenEnv: 'HS_TOKEN' }, { email: BD, label: 'Biodynamics', type: 'Board', refreshTokenEnv: 'BD_TOKEN' }, { email: ME, label: 'Personal', type: 'Personal', auth: 'connector' }]),
+    CONNECTOR_MESSAGES_FILE: at('tmp', 'mail'), CONNECTOR_EVENTS_FILE: save('calendar.json', { summary: ME, events: calendars[ME] }),
+    CONNECTOR_STATE_FILE: save('state.json', state), IMESSAGE_EXPORT_FILE: save('texts.json', sent)
+  };
+  const step = (script, ...args) => execFileSync(process.execPath, ['--import', at('examples/rehearsal/stand-ins.mjs'), at('src', script), ...args], { cwd: dir, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+  const log = step('run-full-briefing.mjs');
+  const { refs } = read('refs.json');
+  const ref = words => {
+    const hit = Object.values(refs).find(r => `${r.title || ''} ${r.text || ''}`.includes(words));
+    if (!hit) throw new Error(`Nothing in the made-up day says "${words}"`);
+    return hit.ref;
+  };
+  save('brief.json', write(ref));
+  try {
+    step('merge-narrative.mjs', at('tmp', 'brief.json'));
+    step('render-briefing.mjs');
+    step('render-stories.mjs');
+    const page = name => fs.readFileSync(at('dist', name), 'utf8');
+    return { log, digest: fs.readFileSync(at('tmp', 'threads.md'), 'utf8'), briefing: JSON.parse(fs.readFileSync(at('briefing.json'), 'utf8')), update: read('briefing-state-update.json'), page: page('stories.plain.html'), current: page('briefing.plain.html') };
+  } catch (err) {
+    err.message = String(err.stderr || err.message);
+    throw err;
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const out = rehearse();
+  fs.mkdirSync(path.join(repo, 'dist'), { recursive: true });
+  const label = '<p><b>Sample.</b> Every name, message and date here is made up, so the links lead nowhere.</p>';
+  fs.writeFileSync(path.join(repo, 'dist/rehearsal.html'), out.page.replace(/<div class="note"(?: hidden)?>/, `<div class="note">${label}`));
+  fs.writeFileSync(path.join(repo, 'dist/rehearsal-current.html'), out.current);
+  if (process.argv.includes('--digest')) console.log(out.digest);
+  console.log('Wrote dist/rehearsal.html (new layout) and dist/rehearsal-current.html (today\'s layout).');
+}

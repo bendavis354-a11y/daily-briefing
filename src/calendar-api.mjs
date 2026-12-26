@@ -1,3 +1,5 @@
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { getAccessToken } from './google-auth.mjs';
 
 const CALENDAR = 'https://www.googleapis.com/calendar/v3';
@@ -57,4 +59,25 @@ export async function listEvents({ accessToken, calendarId, timeMinISO, timeMaxI
   const res = await fetch(url, { headers: { authorization: `Bearer ${accessToken}` } });
   if (!res.ok) throw new Error(`Calendar events failed: ${res.status} ${await res.text()}`);
   return (await res.json()).items || [];
+}
+
+/**
+ * Calendars the agent read through the Calendar connector, saved exactly as it
+ * returned them: { summary, events: [...] }, one or more .json files in a folder.
+ * The connector gives events in the same shape as the API above.
+ */
+export function loadConnectorEvents(path = process.env.CONNECTOR_EVENTS_FILE || '/tmp/connector-calendar') {
+  if (!existsSync(path)) return [];
+  const files = statSync(path).isDirectory() ? readdirSync(path).filter(n => n.endsWith('.json')).sort().map(n => join(path, n)) : [path];
+  return files.flatMap(file => {
+    try {
+      const raw = JSON.parse(readFileSync(file, 'utf8'));
+      const id = raw.calendarId || raw.summary || 'personal';
+      const calendar = { id, summary: raw.summary || id };
+      return (raw.events || []).filter(e => e.status !== 'cancelled' && (e.start?.dateTime || e.start?.date)).map(event => ({ event, calendar }));
+    } catch (err) {
+      console.warn(`WARN calendar file ${file} could not be read: ${err.message}`);
+      return [];
+    }
+  });
 }

@@ -88,11 +88,36 @@ Work links go through Google's account chooser. A plain `authuser` link drops
 Ben on the default account's home page when the browser is not signed in to the
 work account; the chooser asks him to sign in and then continues.
 
+## The new layout
+
+`npm run build` also makes a second page, published beside the current one as
+`new.html` under the same password. It shows one story per matter, whether it
+came by email, text or calendar, then a single list of everything still open.
+
+- `src/refs.mjs` gives each message, text, event and open item a short name. The
+  brief cites those names; `src/stories.mjs` turns them into labels and links and
+  rejects a name that does not exist, a quote nobody wrote, a view pinned on the
+  wrong person, or a question he has already answered.
+- `src/page-facts.mjs` works out the week, the clashes and the full list. An item
+  no story covers still gets its own row, so nothing can be dropped.
+- `src/render-stories.mjs` and `src/page/` draw the page. If it fails to build,
+  the current page is published as usual.
+
+To see it on an invented day, without any mail, password or network:
+
+```bash
+npm run rehearse
+```
+
+It writes `dist/rehearsal.html`. It runs copies of the real scripts in a temporary
+folder that has no connection to the live briefing.
+
 ## Running it by hand
 
 ```bash
 npm install
-CONNECTOR_MESSAGES_FILE=/tmp/connector-personal-messages.json node src/run-full-briefing.mjs
+CONNECTOR_MESSAGES_FILE=/tmp/connector-personal-messages.json \
+CONNECTOR_EVENTS_FILE=/tmp/connector-calendar node src/run-full-briefing.mjs
 node src/merge-narrative.mjs /tmp/brief.json
 npm run build
 node src/run-state-update.mjs
@@ -100,21 +125,15 @@ node src/deploy-briefing.mjs
 node src/refresh-status.mjs
 ```
 
-Tests are plain scripts with no runner:
+Tests are plain scripts, `src/*.test.mjs`. To run them all:
 
 ```bash
-node src/continuity.test.mjs
-node src/tasks.test.mjs
-node src/thread-digest.test.mjs
-node src/home-account.test.mjs
-node src/imessage-store.test.mjs
-node src/refresh-status.test.mjs
-node src/accounts.test.mjs
+npm test
 ```
 
 ## What never goes in the repo
 
 It is public. Plaintext briefing content, memory, message bodies and tokens all
-stay out; `.gitignore` covers the working files. The three published artefacts
-(`index.html`, `state.enc`, `imessages.enc`, `status.enc`) are AES-256-GCM
+stay out; `.gitignore` covers the working files. The published artefacts
+(`index.html`, `new.html`, `state.enc`, `imessages.enc`, `status.enc`) are AES-256-GCM
 encrypted under the briefing password.
