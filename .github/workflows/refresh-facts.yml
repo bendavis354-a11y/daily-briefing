@@ -2,7 +2,7 @@ name: Refresh briefing facts
 
 # The briefing's analysis is written once a day at 5pm and stays true. Its facts
 # rot the moment Ben answers something, so this republishes just the volatile
-# part every ten minutes. The page's "Check for updates" button reads it.
+# part between runs. The page's "Check for updates" button reads it.
 #
 # Deterministic code only: it can see that a thread now carries his reply, and
 # that mail has arrived since the brief was written. It cannot judge whether any
@@ -13,11 +13,13 @@ name: Refresh briefing facts
 
 on:
   schedule:
-    # Every ten minutes. GitHub's scheduler has a five-minute floor and runs
-    # late under load, so treat this as "within roughly a quarter of an hour",
-    # which is what the page's timestamp tells the reader.
+    # The backstop, not the main trigger. This asks for every ten minutes, but
+    # GitHub drops most scheduled runs: over 60 runs in December 2026 the gap
+    # was 6 hours at the median and up to 21. The Mac's hourly upload of texts
+    # is what keeps the facts current (deploy/refresh-on-upload.yml).
     - cron: '*/10 * * * *'
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
   # Two overlapping runs would race on the same branch; the later one wins and
@@ -35,6 +37,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Named, because a run started by an upload would otherwise check out
+          # the deploy branch and its outdated copy of the scripts.
+          ref: main
           # Needs to fetch and push the deploy branch, not just this one.
           fetch-depth: 0
           persist-credentials: true
@@ -62,4 +67,6 @@ jobs:
           GMAIL_REFRESH_TOKEN_HEARTSPRING: ${{ secrets.GMAIL_REFRESH_TOKEN_HEARTSPRING }}
           GMAIL_REFRESH_TOKEN_BIODYNAMICS: ${{ secrets.GMAIL_REFRESH_TOKEN_BIODYNAMICS }}
           STATE_ENCRYPTION_KEY: ${{ secrets.BRIEFING_PASSWORD }}
-        run: node src/refresh-status.mjs
+        # One retry: the failures seen so far were a dropped connection and a
+        # passing Gmail error, and a push that loses a race also clears itself.
+        run: node src/refresh-status.mjs || (sleep 45 && node src/refresh-status.mjs)

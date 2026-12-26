@@ -21,4 +21,3 @@ jobs:
   refresh:
     uses: bendavis354-a11y/daily-briefing/.github/workflows/refresh-facts.yml@main
     secrets: inherit
-# x
