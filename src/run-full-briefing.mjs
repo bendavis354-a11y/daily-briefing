@@ -12,6 +12,7 @@ import { dedupeMessages, groupConversations, reconcileThreadStatus, isBulkSender
 import { isConnectorAccount, loadAccounts } from './accounts.mjs';
 import { loadImessageExport, tokenExpiryWarning, REPAIR_COMMAND, LAGGING_AFTER_HOURS } from './imessage-store.mjs';
 import { carryForwardTasks, applyReplyCompletions, retainTasks, dedupeTasks, extractReplyObservations, conversationIndex } from './tasks.mjs';
+import { threadLinks, threadFiles } from './home-account.mjs';
 import { buildDigest, answerIndex, lookupIds, unescapeHtml } from './thread-digest.mjs';
 import { listTomorrowEventsForAccount, listCalendars, listEvents } from './calendar-api.mjs';
 
@@ -273,6 +274,7 @@ function buildEvent(ev, cal) {
     calendarId: cal.id,
     color: cal.backgroundColor || '',
     htmlLink: ev.htmlLink || '',
+    openAccount: benEmails.includes(String(cal.id).toLowerCase()) ? cal.id : '',
     attendees: (ev.attendees || []).map(a => a.email).filter(Boolean)
   };
 }
@@ -313,14 +315,17 @@ function buildGmailLinks(convo) {
     .map(([sourceAccount, gmailThreadId]) => ({ sourceAccount, gmailThreadId }));
 }
 
-function mainGmailLink(convo) {
-  // Prefer bendavis354@gmail.com copy for View Thread links
-  const mainAccount = 'bendavis354@gmail.com';
-  const byAccount = threadIdsByAccount(convo);
-  if (byAccount[mainAccount]) return { viewThreadAccount: mainAccount, viewThreadId: byAccount[mainAccount] };
-  const latest = convo.latestMessage;
-  return { viewThreadAccount: latest.sourceAccount, viewThreadId: latest.gmailThreadId };
-}
+// Every thread's links, including older ones fetched only as evidence, so the
+// merge step can point brief items at the right account whatever they cite.
+const linksFor = new Map(conversations.map(c => [c, {
+  ...threadLinks(c, threadIdsByAccount(c), benEmails),
+  files: threadFiles(c, benEmails)
+}]));
+fs.writeFileSync('/tmp/thread-links.json', JSON.stringify([...linksFor].map(([c, links]) => ({
+  names: c.aliases, threadIds: Object.values(threadIdsByAccount(c)), at: c.latestMessage?.internalDate || 0, links
+}))));
+const strayed = activeConvos.filter(c => linksFor.get(c).missingFrom).length;
+console.log(`Threads opening in the account they were sent to: ${activeConvos.length - strayed} of ${activeConvos.length}`);
 
 // An invitation he has answered in the calendar no longer waits on him.
 const answeredEvents = new Set(invitations.filter(e => e.benResponse !== 'needsAction').map(e => e.title.replace(/ \(declined\)$/, '').toLowerCase()));
@@ -348,18 +353,23 @@ for (const convo of activeConvos) {
   if (prior?.status === 'ignored' && !hasNewActivity) continue;
 
   const gmailLinks = buildGmailLinks(convo);
-  const { viewThreadAccount, viewThreadId } = mainGmailLink(convo);
+  const links = linksFor.get(convo);
+  const { viewThreadAccount, viewThreadId } = links;
 
   const item = {
     id: convo.conversationKey,
     conversationKey: convo.conversationKey,
     sourceAccount: latest.sourceAccount,
-    account: latest.sourceAccount,
+    account: links.home || latest.sourceAccount,
     gmailThreadId: latest.gmailThreadId,
     gmailMessageId: latest.gmailMessageId,
     gmailLinks,
     viewThreadAccount,
     viewThreadId,
+    missingFrom: links.missingFrom,
+    copyAccount: links.copyAccount || '',
+    copyThreadId: links.copyThreadId || '',
+    files: links.files,
     sender: latest.from || '',
     senderName: sender.name,
     senderEmail: sender.email,
@@ -785,7 +795,14 @@ const merged = carryForwardTasks(todos, assistantState.openTasks || []);
 // list: the habit profile is built from addressed correspondence.
 applyReplyCompletions(merged, [...conversations, ...imessageConversations], now);
 const convoByKey = conversationIndex(conversations);
-for (const t of merged) t.aliases = convoByKey.get(t.conversationKey)?.aliases;
+for (const t of merged) {
+  const convo = convoByKey.get(t.conversationKey);
+  t.aliases = convo?.aliases;
+  if (!linksFor.has(convo)) continue;
+  // Remembered with the task, which outlives the scan that found its thread.
+  const { home, viewThreadAccount, viewThreadId, missingFrom, copyAccount, copyThreadId } = linksFor.get(convo);
+  Object.assign(t, { account: home || t.account, viewThreadAccount, viewThreadId, missingFrom, copyAccount, copyThreadId });
+}
 todos.length = 0;
 // Dedupe before capping: dedupe keeps the first (carried, dated) copy of an
 // ask, and the cap ranks by recency, so capping first could cut that original
