@@ -14,6 +14,8 @@
  * silence that is unusual for a correspondent he normally answers quickly.
  */
 
+import { normalizeSubject, participantsOf, canonAddress } from './continuity.mjs';
+
 const DAY_MS = 24 * 3600 * 1000;
 
 /**
@@ -82,6 +84,23 @@ export function conversationIndex(conversations) {
 }
 
 /**
+ * The answer to a task whose question has left the scan. Mail that reached only
+ * the personal inbox is out of view after two days; if Ben then answers it from
+ * a work address, that answer arrives alone, under a key the task never had.
+ * Accepted only as a reply with the same subject to the person who asked.
+ */
+function answerElsewhere(task, conversations) {
+  const subject = normalizeSubject(task.subject);
+  const person = task.askedBy && canonAddress(task.askedBy);
+  const asked = Date.parse(task.askedAt || '');
+  if (!subject || !person || Number.isNaN(asked)) return null;
+  const hits = (conversations || []).filter(c => c.benAnswer?.internalDate > asked &&
+    normalizeSubject(c.benAnswer.subject) === subject && /^\s*re\s*:/i.test(c.benAnswer.subject) &&
+    participantsOf(c).has(person));
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/**
  * Auto-complete open tasks Ben has answered, from whichever account. Mutates
  * and returns the task list.
  *
@@ -96,7 +115,7 @@ export function applyReplyCompletions(tasks, conversations, now = new Date()) {
   const byKey = conversationIndex(conversations);
   for (const t of tasks) {
     if (t.status === 'completed' || !t.conversationKey) continue;
-    const convo = byKey.get(t.conversationKey);
+    const convo = byKey.get(t.conversationKey) || answerElsewhere(t, conversations);
     if (!convo) continue;
     if (!t.conversationKey.startsWith('imsg:')) t.conversationKey = convo.conversationKey;
 

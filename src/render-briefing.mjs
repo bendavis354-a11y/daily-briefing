@@ -544,6 +544,7 @@ function queueRow(r) {
       <span class="q-sender">${esc(r.senderName || r.sender || 'Unknown sender')}</span>
       <span class="q-subject">${esc(r.subject || '(no subject)')}</span>
       ${r.benAnsweredAt ? `<div class="q-replied">You last wrote ${esc(fmtDay(r.benAnsweredAt))} from ${esc(acct(r.benAnsweredFrom).label)}${r.benAnswer ? `: “${esc(clip(r.benAnswer, 110))}”` : ''}</div>` : ''}
+      ${r.possibleAnswer ? `<div class="q-replied">Possibly answered: you wrote to them ${esc(fmtDay(r.possibleAnswer.at))} from ${esc(acct(r.possibleAnswer.from).label)}, “${esc(clip(r.possibleAnswer.subject, 70))}”</div>` : ''}
     </div>
     <div class="q-meta">
       ${num ? `<span class="q-ref">See item ${num}</span>` : ''}

@@ -331,4 +331,14 @@ check('a new ask on an answered thread is not swallowed by the completed one', (
   assert.deepStrictEqual(out.map(t => t.id), ['a', 'b']);
 });
 
+check('an answer from work closes a personal item whose question left the scan', () => {
+  const task = () => personalTask({ askedAt: iso(5), askedBy: 'ann@a.org', subject: 'Greenhouse plan' });
+  const reply = to => {
+    const m = { fromMe: true, internalDate: NOW - HOUR, sourceAccount: 'ben@heartspringgardens.org', from: 'ben@heartspringgardens.org', to, subject: 'Re: Greenhouse plan' };
+    return { conversationKey: '<work@h>', messages: [m], latestMessage: m, benAnswer: m, status: 'waiting_on_other' };
+  };
+  assert.strictEqual(applyReplyCompletions(task(), [reply('ann@a.org')], NOW)[0].status, 'completed');
+  assert.strictEqual(applyReplyCompletions(task(), [reply('bob@b.org')], NOW)[0].status, 'open', 'someone else, same subject');
+});
+
 console.log(`\n${passed} checks passed.`);

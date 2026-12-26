@@ -8,7 +8,7 @@ import { getAccessToken } from './google-auth.mjs';
 import { emptyState } from './drive-state.mjs';
 import { loadDurableState } from './state-store.mjs';
 import { scanConfiguredMailboxes, loadConnectorMessages } from './gmail-api.mjs';
-import { dedupeMessages, groupConversations, reconcileThreadStatus, isBulkSender } from './continuity.mjs';
+import { dedupeMessages, groupConversations, reconcileThreadStatus, isBulkSender, possibleAnswer } from './continuity.mjs';
 import { isConnectorAccount, loadAccounts } from './accounts.mjs';
 import { loadImessageExport, tokenExpiryWarning, REPAIR_COMMAND, LAGGING_AFTER_HOURS } from './imessage-store.mjs';
 import { carryForwardTasks, applyReplyCompletions, retainTasks, dedupeTasks, extractReplyObservations, conversationIndex } from './tasks.mjs';
@@ -123,8 +123,14 @@ console.log('STEP 3: Scanning Gmail…');
 const benEmails = accounts.map(a => a.email.toLowerCase());
 let mailboxResults;
 try {
+  // After a missed day the window stretches to cover it, or that mail is never read.
+  const lastRun = Math.max(0, ...(assistantState.recentRuns || []).map(r => Date.parse(r.completedAt) || 0));
+  const days = lastRun ? Math.min(14, Math.max(2, Math.ceil((now - lastRun) / 86400000) + 1)) : 2;
+  if (days > 2) console.warn(`WARN last run was ${days - 1} days ago — search the personal mailbox with newer_than:${days}d too`);
   mailboxResults = await scanConfiguredMailboxes({
     bodies: true,
+    days,
+    unansweredDays: 14,
     lookup: lookupIds(assistantState.openTasks, assistantState.storylines, now)
   });
 } catch (err) {
@@ -157,13 +163,6 @@ console.log(`Already answered by Ben (thread continued without him): ${continued
 const mixed = conversations.filter(c => c.benAnswer && c.messages.some(m => !m.fromMe) && c.accountsSeen.length > 1).length;
 console.log(`Threads joined across accounts that include an answer from Ben: ${mixed}`);
 
-// Full timelines for the analysis step, plus the evidence merge-narrative checks
-// the finished brief against. Both hold private mail, so /tmp only.
-const lastBriefAt = Math.max(0, ...(assistantState.recentRuns || []).map(r => Date.parse(r.completedAt) || 0));
-fs.writeFileSync('/tmp/threads.md', buildDigest(conversations, { storylines: assistantState.storylines, lastBriefAt, now }));
-fs.writeFileSync('/tmp/ben-answers.json', JSON.stringify(answerIndex(conversations)));
-console.log('READ /tmp/threads.md BEFORE WRITING THE BRIEF: Ben\'s answers from every account, the storyline check, and full thread timelines.');
-
 // Filter out ignored / snoozed, and older threads fetched only as evidence.
 const activeConvos = conversations.filter(c => {
   if (c.messages.every(m => m.backfill)) return false;
@@ -181,6 +180,7 @@ const allCalendars = [];
 const scheduleEvents = [];
 const weekEvents = [];
 const seenCalIds = new Set();
+const invitations = []; // next 30 days, with his answer
 
 for (const account of accounts) {
   // Connector accounts have no usable OAuth token; their calendar (if needed) is
@@ -212,10 +212,20 @@ for (const account of accounts) {
       try {
         const evts = await listEvents({ accessToken, calendarId: cal.id, timeMinISO: scheduleMin, timeMaxISO: scheduleMax });
         for (const ev of evts) {
-          const key = `${ev.summary}|${ev.start?.dateTime || ev.start?.date}`;
+          const key = `${ev.summary || '(no title)'}${benResponse(ev) === 'declined' ? ' (declined)' : ''}|${ev.start?.dateTime || ev.start?.date}`;
           if (!scheduleEvents.find(e => `${e.title}|${e.start}` === key)) {
             scheduleEvents.push(buildEvent(ev, cal));
           }
+        }
+      } catch (_) {}
+    }
+
+    for (const cal of cals) {
+      try {
+        const until = addDays(now, 30).toISOString();
+        for (const ev of await listEvents({ accessToken, calendarId: cal.id, timeMinISO: now.toISOString(), timeMaxISO: until })) {
+          const e = buildEvent(ev, cal);
+          if (e.benResponse && !invitations.some(x => x.title === e.title && x.start === e.start)) invitations.push(e);
         }
       } catch (_) {}
     }
@@ -225,7 +235,7 @@ for (const account of accounts) {
       try {
         const evts = await listEvents({ accessToken, calendarId: cal.id, timeMinISO: weekMin, timeMaxISO: weekMax });
         for (const ev of evts) {
-          const key = `${ev.summary}|${ev.start?.dateTime || ev.start?.date}`;
+          const key = `${ev.summary || '(no title)'}${benResponse(ev) === 'declined' ? ' (declined)' : ''}|${ev.start?.dateTime || ev.start?.date}`;
           if (!weekEvents.find(e => `${e.title}|${e.start}` === key)) {
             weekEvents.push(buildEvent(ev, cal));
           }
@@ -241,9 +251,20 @@ scheduleEvents.sort((a, b) => String(a.start || '').localeCompare(String(b.start
 weekEvents.sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
 console.log(`Calendar: ${scheduleEvents.length} events on ${scheduleISO}, ${weekEvents.length} this week`);
 
+/**
+ * What Ben told the organiser. He is often invited at two addresses and answers
+ * at one, so a yes anywhere is a yes, and only a no with no yes is a no.
+ */
+function benResponse(ev) {
+  const mine = (ev.attendees || []).filter(a => benEmails.includes(String(a.email).toLowerCase())).map(a => a.responseStatus);
+  return ['accepted', 'tentative', 'declined', 'needsAction'].find(r => mine.includes(r)) || '';
+}
+
+// A declined meeting stays listed, so its absence is never a puzzle, but says so.
 function buildEvent(ev, cal) {
   return {
-    title: ev.summary || '(no title)',
+    benResponse: benResponse(ev),
+    title: `${ev.summary || '(no title)'}${benResponse(ev) === 'declined' ? ' (declined)' : ''}`,
     start: ev.start?.dateTime || ev.start?.date || null,
     end: ev.end?.dateTime || ev.end?.date || null,
     allDay: Boolean(ev.start?.date),
@@ -255,6 +276,13 @@ function buildEvent(ev, cal) {
     attendees: (ev.attendees || []).map(a => a.email).filter(Boolean)
   };
 }
+
+// Full timelines for the analysis step, plus the evidence merge-narrative checks
+// the finished brief against. Both hold private mail, so /tmp only.
+const lastBriefAt = Math.max(0, ...(assistantState.recentRuns || []).map(r => Date.parse(r.completedAt) || 0));
+fs.writeFileSync('/tmp/threads.md', buildDigest(conversations, { storylines: assistantState.storylines, lastBriefAt, now, invitations }));
+fs.writeFileSync('/tmp/ben-answers.json', JSON.stringify(answerIndex(conversations)));
+console.log('READ /tmp/threads.md BEFORE WRITING THE BRIEF: Ben\'s answers from every account, the storyline check, and full thread timelines.');
 
 // ── STEP 5: Classify emails ───────────────────────────────────────────────────
 console.log('STEP 5: Classifying emails…');
@@ -294,9 +322,14 @@ function mainGmailLink(convo) {
   return { viewThreadAccount: latest.sourceAccount, viewThreadId: latest.gmailThreadId };
 }
 
+// An invitation he has answered in the calendar no longer waits on him.
+const answeredEvents = new Set(invitations.filter(e => e.benResponse !== 'needsAction').map(e => e.title.replace(/ \(declined\)$/, '').toLowerCase()));
+
 for (const convo of activeConvos) {
   const latest = convo.latestMessage;
   if (!latest) continue;
+  const invited = String(latest.subject || '').match(/^\s*(?:updated )?invitation:\s*(.+?)\s*@ /i);
+  if (invited && convo.status === 'waiting_on_ben' && answeredEvents.has(invited[1].toLowerCase())) convo.status = 'fyi';
 
   const labels = latest.labelIds || [];
   const subject = String(latest.subject || '').toLowerCase();
@@ -305,6 +338,7 @@ for (const convo of activeConvos) {
   const sender = parseSender(latest.from || '');
   const prior = priorFor(convo);
   const answer = convo.benAnswer;
+  const elsewhere = possibleAnswer(convo, conversations);
 
   const latestMsgId = latest.rfcMessageId;
   const priorLatestMsgId = prior?.latestRfcMessageId;
@@ -338,6 +372,7 @@ for (const convo of activeConvos) {
     benAnsweredFrom: answer?.sourceAccount || '',
     benAnswer: (answer?.body || unescapeHtml(answer?.snippet)).replace(/\s+/g, ' ').slice(0, 200),
     aliases: convo.aliases,
+    possibleAnswer: elsewhere ? { at: isoOf(elsewhere.internalDate), from: elsewhere.sourceAccount, subject: elsewhere.subject } : null,
     status: convo.status
   };
 
@@ -412,6 +447,8 @@ for (const convo of activeConvos) {
         priority: 'medium',
         text: `Review: ${latest.subject}`,
         askedAt: item.askedAt,
+        askedBy: sender.email,
+        subject: latest.subject,
         status: 'open',
         origin: 'email'
       });
@@ -493,6 +530,8 @@ for (const convo of activeConvos) {
       priority: 'medium',
       text: `Follow up: ${latest.subject}`,
       askedAt: item.askedAt,
+      askedBy: sender.email,
+      subject: latest.subject,
       status: 'open',
       origin: 'email'
     });

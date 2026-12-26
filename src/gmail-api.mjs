@@ -18,7 +18,7 @@ const HEADERS = [
   'Reply-To'
 ];
 
-export async function scanConfiguredMailboxes({ bodies = false, lookup = [] } = {}) {
+export async function scanConfiguredMailboxes({ bodies = false, lookup = [], days = 2, unansweredDays = 0 } = {}) {
   const accounts = loadAccounts();
   const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
@@ -28,7 +28,7 @@ export async function scanConfiguredMailboxes({ bodies = false, lookup = [] } = 
   // with a weekly-expiring token) are read by the agent and merged separately via
   // loadConnectorMessages(), so a dead personal token can never halt the scan.
   for (const account of oauthAccounts(accounts)) {
-    results.push(await scanMailbox({ account, clientId, clientSecret, bodies, lookup }));
+    results.push(await scanMailbox({ account, clientId, clientSecret, bodies, lookup, days, unansweredDays }));
   }
 
   return results;
@@ -126,15 +126,21 @@ export function normalizeConnectorMessage(m, defaultAccount = '') {
  * sent, so on its own it returned his answers without the questions, and an
  * answer with no question could not be matched to the copy in another inbox.
  *
+ * `unansweredDays` also reads inbox mail that old. Without it a message Ben had
+ * not answered within two days dropped out of the brief as if it were settled.
+ * Promotions are skipped, and anything he archived is taken as dealt with.
+ *
  * `lookup` lists Message-IDs of older threads something still depends on (open
  * action items, live storylines). Those come back marked `backfill`: evidence
  * for "has he answered?", never fresh traffic.
  */
-export async function scanMailbox({ account, clientId, clientSecret, bodies = false, lookup = [] }) {
+export async function scanMailbox({ account, clientId, clientSecret, bodies = false, lookup = [], days = 2, unansweredDays = 0 }) {
   const refreshToken = process.env[account.refreshTokenEnv];
   const accessToken = await getAccessToken({ clientId, clientSecret, refreshToken });
   const threadIds = new Set();
-  for (const query of ['newer_than:2d', 'in:sent newer_than:14d']) {
+  const queries = [`newer_than:${days}d`, 'in:sent newer_than:14d'];
+  if (unansweredDays) queries.push(`in:inbox newer_than:${unansweredDays}d -category:promotions -category:social`);
+  for (const query of queries) {
     for (const msg of await listMessageIds({ accessToken, query, max: 250 })) threadIds.add(msg.threadId);
   }
 

@@ -3,7 +3,7 @@
  * (header-less) message sources. Run: node src/continuity.test.mjs
  */
 import assert from 'node:assert';
-import { dedupeMessages, groupConversations, buildConversationKey, inferStatus, reconcileThreadStatus } from './continuity.mjs';
+import { dedupeMessages, groupConversations, buildConversationKey, inferStatus, reconcileThreadStatus, possibleAnswer } from './continuity.mjs';
 
 const BEN = ['ben@heartspringgardens.org', 'benjamin@biodynamics.com', 'bendavis354@gmail.com'];
 let passed = 0;
@@ -323,6 +323,38 @@ check('a donor writing back on a receipt thread waits on Ben; marketing does not
   ]);
   assert.strictEqual(c.status, 'waiting_on_ben');
   assert.strictEqual(run([mail(ME, 'SoFi <SoFi@m.sofi.org>', ME, T0, { subject: 'Loans' })])[0].status, 'fyi');
+});
+
+// ── things that arrive after his answer ──────────────────────────────────────
+const answered = (extra, cc = '') => run([
+  mail(HS, 'Ann <ann@a.org>', HS, T0, { subject: 'Plan', id: '<p1@a>', cc }),
+  mail(HS, HS, 'ann@a.org', T0 + MIN, { subject: 'Re: Plan', id: '<p2@h>', refs: ['<p1@a>'], cc, labels: ['SENT'] }),
+  mail(HS, extra.from || 'ann@a.org', extra.to || HS, T0 + 9 * MIN, { subject: extra.subject || 'Re: Plan', id: '<p3@a>', refs: ['<p1@a>', '<p2@h>'], cc, snippet: extra.text })
+])[0].status;
+
+check('a reaction, out-of-office or RSVP does not reopen an answered thread', () => {
+  assert.strictEqual(answered({ text: '❤️ Ann Lee reacted via Gmail On Fri, Dec 18, 2026 Ben wrote' }), 'waiting_on_other');
+  assert.strictEqual(answered({ subject: 'Automatic reply: Plan', text: 'I am away' }), 'waiting_on_other');
+  assert.strictEqual(run([mail(HS, 'ann@a.org', HS, T0, { subject: 'Accepted: Plan @ Thu Dec 17', id: '<v@a>' })])[0].status, 'fyi');
+  assert.strictEqual(answered({ text: 'I reacted badly to that, can we talk?' }), 'waiting_on_ben');
+});
+
+check('in a group, a direct question to Ben reopens it; chatter does not', () => {
+  const cc = 'bob@b.org';
+  const after = text => answered({ from: 'bob@b.org', text }, cc);
+  assert.strictEqual(after('Ben, can you send me the budget by Friday?'), 'waiting_on_ben');
+  assert.strictEqual(after('Hi Ben, thanks. Is Monday still good?'), 'waiting_on_ben');
+  assert.strictEqual(after('Ann, shall we bring the chairs?'), 'thread_continued');
+  assert.strictEqual(after('Agree with Ben! On Fri, Dec 18, 2026 Ben Davis wrote: ok?'), 'thread_continued');
+});
+
+check('a separate new email is offered as a possible answer, never as proof', () => {
+  const all = run([
+    mail(ME, 'ann@a.org', ME, T0, { subject: 'Which dates?' }),
+    mail(HS, HS, 'ann@a.org', T0 + DAYS, { subject: 'Dates for January', id: '<n1@h>', labels: ['SENT'] })
+  ]);
+  const open = all.find(c => c.status === 'waiting_on_ben');
+  assert.strictEqual(possibleAnswer(open, all).subject, 'Dates for January');
 });
 
 console.log(`\n${passed} checks passed.`);

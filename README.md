@@ -60,6 +60,16 @@ fits. `src/continuity.mjs` treats that as one thread:
   in common, unless two threads could match;
 - only an answer sent after the question settles it, and a forward or a note to
   himself is not an answer.
+- reactions, out-of-office notices and RSVPs do not reopen a thread, but a direct
+  question to him in a group thread does;
+- his answers to invitations are read from the calendar, since no email shows
+  them;
+- unanswered work mail stays listed for 14 days rather than two.
+
+What it cannot see: an answer given by phone, by text or in person, or by someone
+else on his behalf. A new email on a different subject is shown as a possible
+answer only. Answers sent from the personal account appear at the daily run, not
+in the ten-minute refresh.
 
 `/tmp/threads.md` then gives the analysis step each thread's full timeline with
 his own words in it, and `merge-narrative.mjs` refuses a brief that says he has

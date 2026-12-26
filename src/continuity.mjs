@@ -134,7 +134,10 @@ function buildConversation(messages, ben) {
   // nobody on the thread. Counting it as a reply would bury the open question.
   const others = new Set();
   for (const m of messages) {
-    if (m.fromMe) m.isAside = isAside(m, others, ben);
+    const to = [...addressesIn(m.to), ...addressesIn(m.cc)];
+    m.onlyToBen = !m.fromMe && to.length > 0 && to.every(a => ben.has(a));
+    if (!m.fromMe && isAcknowledgement(m)) m.isAside = true;
+    else if (m.fromMe) m.isAside = isAside(m, others, ben);
     else for (const a of [...addressesIn(m.from), ...addressesIn(m.to), ...addressesIn(m.cc)]) if (!ben.has(a)) others.add(a);
   }
 
@@ -170,6 +173,25 @@ function threadKey(messages) {
   return withId ? withId.rfcMessageId : buildConversationKey(messages[0]);
 }
 
+/**
+ * An emoji reaction, an out-of-office notice or a calendar RSVP asks nothing. Read as a message,
+ * it reopened every one-to-one thread it landed on after Ben had answered.
+ */
+function isAcknowledgement(msg) {
+  return /^\S{1,16}\s.{1,80}\breacted via gmail\b/iu.test(String(msg.body || msg.snippet || '').trim()) ||
+    /^\s*(automatic reply|auto-?reply|out of (the )?office)\b/i.test(String(msg.subject || '')) ||
+    /^\s*(accepted|declined|tentative|tentatively accepted|canceled event|cancelled event)\s*:/i.test(String(msg.subject || ''));
+}
+
+/** A question put to Ben by name, or sent to him alone. */
+function asksBen(msg) {
+  const text = String(msg.body || msg.snippet || '').split(/\bOn (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,? /)[0].split(/\n-{2,}|\bFrom: /)[0];
+  if (!text.includes('?')) return false;
+  if (/^\s*(?:(?:hi|hello|hey|dear|good (?:morning|afternoon|evening))[ ,]+)?ben(?:jamin)?\s*[,:!\n–-]/i.test(text)) return true;
+  if (text.split(/(?<=[.!?])\s+|\n+/).some(line => line.includes('?') && /\bben(?:jamin)?\b/i.test(line))) return true;
+  return msg.onlyToBen === true;
+}
+
 function isAside(msg, others, ben) {
   const to = [...addressesIn(msg.to), ...addressesIn(msg.cc)];
   if (!to.length) return false;
@@ -179,7 +201,7 @@ function isAside(msg, others, ben) {
   return forwarded && others.size > 0 && !outside.some(a => others.has(a));
 }
 
-const LINK_WINDOW_MS = 21 * 24 * 3600 * 1000;
+const LINK_WINDOW_MS = 45 * 24 * 3600 * 1000;
 
 /**
  * Join the two halves of a thread that share no identity.
@@ -191,7 +213,7 @@ const LINK_WINDOW_MS = 21 * 24 * 3600 * 1000;
  *   - a correspondent in common who is not Ben
  *   - no mailbox in both halves (within one mailbox Gmail already decided that
  *     they are separate threads)
- *   - at most three weeks between them, and no second candidate
+ *   - at most 45 days between them, as long as an action item lives, and no second candidate
  */
 function linkAcrossMailboxes(groups, ben) {
   const describe = msgs => {
@@ -275,7 +297,12 @@ export function inferStatus(convo) {
   if (!latest) return 'unknown';
   if (latest.fromMe) return 'waiting_on_other';
   if (looksNoReplyNeeded(latest, messages.some(m => m.fromMe))) return 'fyi';
-  if (messages.some(m => m.fromMe) && participantCount(convo) > 2) return 'thread_continued';
+  if (messages.some(m => m.fromMe) && participantCount(convo) > 2) {
+    // Others carrying on is not his to answer, unless one of them has since
+    // asked him something directly.
+    const after = messages.slice(messages.findLastIndex(m => m.fromMe) + 1);
+    return after.some(asksBen) ? 'waiting_on_ben' : 'thread_continued';
+  }
   return 'waiting_on_ben';
 }
 
@@ -332,6 +359,7 @@ function looksNoReplyNeeded(msg, benSpoke) {
   const subject = String(msg.subject || '').toLowerCase();
   const from = String(msg.from || '').toLowerCase();
   return (
+    isAcknowledgement(msg) ||
     labels.includes('CATEGORY_PROMOTIONS') ||
     labels.includes('CATEGORY_SOCIAL') ||
     // Subject words judge a thread only until Ben joins it: a donor answering
@@ -359,7 +387,7 @@ export function isBulkSender(msg) {
   if (/\.(?:edu|gov|mil)$/.test(domain)) return false;
   const bulkHost = /^(?:e|em|m|o|email|emails|mail|mailer|mailing|member|news|newsletter|newsletters|mkt|mktg|marketing|promo|offers|iluv|eg)\.[a-z0-9-]+\.[a-z0-9.-]+$/.test(domain);
   return bulkHost || /(?:^|\.)substack\.com$/.test(domain) ||
-    /(?:^|<|\s)(?:news|offers|deals|promotions|promo|marketing|campaigns|store-news|account-update|donotreply|do-not-reply)@/.test(from);
+    /(?:^|<|\s)(?:news|offers|deals|promotions|promo|marketing|campaigns|store-news|account-update|do[-_]?not[-_]?reply)@/.test(from);
 }
 
 /**
@@ -440,6 +468,25 @@ export function canonAddress(address) {
 
 export function normalizeSubject(subject) {
   return clean(subject).replace(/^((re|fwd?|fw|aw|sv)\s*:\s*)+/i, '').trim();
+}
+
+/**
+ * Ben sometimes answers with a new email rather than a reply. Nothing ties the
+ * two together, so this never settles a thread. It only finds the message, so
+ * that the page and the analysis can point at it. Kept to a new email sent to
+ * that person within three days: with colleagues he writes to daily, anything
+ * looser points at every other thing he sent them.
+ */
+export function possibleAnswer(convo, conversations) {
+  if (convo.status !== 'waiting_on_ben') return null;
+  const asked = convo.latestMessage;
+  const sender = addressesIn(asked?.from).at(-1);
+  if (!sender) return null;
+  return conversations.filter(c => c !== convo).flatMap(c => c.messages)
+    .filter(m => m.fromMe && !m.isAside && m.internalDate > asked.internalDate &&
+      m.internalDate - asked.internalDate < 3 * 24 * 3600 * 1000 && !/^\s*(re|fwd?|fw)\s*:/i.test(m.subject) &&
+      addressesIn(m.to).length <= 2 && addressesIn(m.to).includes(sender))
+    .sort((a, b) => a.internalDate - b.internalDate)[0] || null;
 }
 
 function byDate(a, b) { return (a.internalDate || 0) - (b.internalDate || 0); }

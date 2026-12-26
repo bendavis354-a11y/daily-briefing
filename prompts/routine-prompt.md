@@ -49,6 +49,9 @@ stay true: judgement and stakes, not a snapshot of who has replied.
    Open-thread links work in Ben's browser:
    - `newer_than:2d`
    - `in:sent newer_than:14d`
+   - `in:inbox newer_than:14d older_than:2d -category:promotions -category:social -category:updates`
+     (older mail he has still not answered)
+   Follow `nextPageToken` to the last page of each.
 2. `get_thread` the substantive ones, and every thread whose `messageCount` is
    higher than the number of messages the search returned. Previews stop at five
    messages, and the one left out can be Ben's own answer.

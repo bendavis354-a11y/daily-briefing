@@ -113,6 +113,8 @@ for (const t of updateData.todos || []) {
     // without this the checklist line loses all trace of what was asked.
     context: t.context || prior?.context || '',
     askedAt: t.askedAt || prior?.askedAt || '',
+    askedBy: t.askedBy || prior?.askedBy || '',
+    subject: t.subject || prior?.subject || '',
     addedAt: t.addedAt || prior?.addedAt || now.toISOString(),
     lastSeenAt: now.toISOString(),
     ...(t.status === 'completed' || prior?.status === 'completed'
