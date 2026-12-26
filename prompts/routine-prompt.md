@@ -24,7 +24,7 @@ involved in memory, and you never copy file contents by hand.
 
 The document is written for an evening read, so its schedule section covers
 **tomorrow**, not today. Between runs a background job republishes the volatile
-facts every ten minutes, and the page's "Check for updates" button pulls them —
+facts a few times a day, and the page's "Check for updates" button pulls them —
 so the analysis you write is the part that must hold all evening. Write it to
 stay true: judgement and stakes, not a snapshot of who has replied.
 
@@ -35,7 +35,8 @@ stay true: judgement and stakes, not a snapshot of who has replied.
   containing drafts.)
 - Do not send emails, create Gmail drafts, or create calendar events. Calendar
   suggestions are links Ben clicks to review.
-- Do not push to `main`. Deploy only `index.html` + `.nojekyll` to `claude/briefing`.
+- Do not push to `main`. Publish only with the STEP 5 scripts, which write to
+  `claude/briefing`.
 - Never commit plaintext briefing content, memory, tokens, or private email data.
 - **Never fabricate.** Every statement must trace to a gathered message,
   calendar event, text, or memory entry. Mark inference as assessment
@@ -80,6 +81,12 @@ This step makes many Gmail API calls and can take a few minutes. Run it with a
 if it fails, read the error output first; every network call has a 30s timeout,
 so a genuine failure reports itself rather than hanging.
 
+Read the output for `WARN` lines when it finishes. If it names personal threads
+as incomplete, fetch each with `get_thread`, save the result in
+`/tmp/connector-personal/`, and run the step once more. If it says a day was
+missed, search the personal mailbox over the longer window it gives and do the
+same.
+
 ## STEP 3 — Analyze, then write the brief
 Read `/tmp/threads.md` first, in full. It holds what Ben wrote since the last
 brief from all three accounts, where the mail stands for each storyline, and
@@ -92,6 +99,10 @@ each thread as one timeline. Then read `briefing.json` and
   news; do not report only that a reply exists.
 - Never write that Ben has not replied or confirmed unless the thread was found
   and shows it. If it was not found, read it with `get_thread` or leave it out.
+- Ben answers invitations in his calendar, not by email. Use the invitation list
+  in `threads.md`; only `needsAction` means unanswered. Never present a meeting
+  marked declined as one he is attending.
+- "POSSIBLY ANSWERED" is a hint, not proof. Say so if you use it.
 
 BEFORE WRITING (do not output this part):
 - Select the 3–6 items that actually matter. Rank by stakes + momentum + what
@@ -157,9 +168,8 @@ as fact — they are assessments.
 
 The document also carries a **Correspondence requiring response** section that
 the renderer builds automatically: every thread whose latest message awaits a
-reply from Ben, oldest first, newsletters and unsolicited mail excluded. It is
-exhaustive by construction, so nothing Ben owes a response to can be lost —
-you do not need to enumerate those threads yourself, and `otherDevelopments`
+reply from Ben, oldest first, most newsletters and marketing excluded. It covers
+the last 14 days of mail, so you do not need to enumerate those threads yourself, and `otherDevelopments`
 should not simply restate them. Threads you raise as priority items are
 cross-referenced there automatically; set `conversationKeys` on every item so
 that cross-reference resolves.
@@ -170,6 +180,7 @@ Style: neutral, declarative, TERSE — a briefing, not prose. Hard brevity rules
   `development` 1 sentence; `assessment` ≤ 1 sentence and only if it adds
   something `development` doesn't; `action` imperative, ≤ 10 words.
 - `otherDevelopments` text ≤ 12 words each.
+- Write dates as "Jan 4" or "Mon Jan 4", never 4/1 or 1/4, in `memory` too.
 - Cut filler ("currently", "in order to", "it appears that"). Sentence
   fragments are acceptable. Every word must earn its place.
 No first-person chattiness, no exclamation points, no drafted replies anywhere.
@@ -186,6 +197,10 @@ Then merge (it validates and reports exactly what to fix if invalid):
 ```bash
 node src/merge-narrative.mjs /tmp/brief.json
 ```
+It rejects any statement that Ben has not answered a thread on which he wrote
+last, and quotes what he wrote. Correct the statement. Only if it concerns a
+different matter that he really has left open, set `"checkedReply": true` on that
+entry.
 
 ## STEP 4 — Build
 ```bash
