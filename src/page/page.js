@@ -195,7 +195,7 @@
     var days = Math.round((Date.parse(today) - Date.parse(BRIEF_DATE)) / 86400000);
     var late = byId('late');
     late.textContent = days === 1
-      ? 'This was written yesterday, so “tomorrow” on this page means today.'
+      ? (document.body.getAttribute('data-schedule') === 'today' ? 'This was written yesterday, so “today” on this page means yesterday.' : 'This was written yesterday, so “tomorrow” on this page means today.')
       : 'This was written ' + days + ' days ago. A newer briefing has not come through, so some of it may be out of date.';
     late.parentNode.hidden = false;
     late.hidden = false;
@@ -250,12 +250,14 @@
   function showNews(byName) {
     all('.news').forEach(function (n) { n.remove(); });
     all('[data-about]').forEach(function (part) {
+      // An update leaves some stories as they were, so each knows its own time.
+      var since = Date.parse(part.getAttribute('data-since')) || WRITTEN_AT;
       var seen = [], said = [];
       part.getAttribute('data-about').split(' ').map(decodeURIComponent).forEach(function (k) {
         var t = byName[k];
         if (!t || seen.indexOf(t) >= 0) return;
         seen.push(t);
-        (t.last || []).forEach(function (m) { if (WRITTEN_AT && Date.parse(m.at) > WRITTEN_AT) said.push(m); });
+        (t.last || []).forEach(function (m) { if (since && Date.parse(m.at) > since) said.push(m); });
       });
       if (!said.length) return;
       said.sort(function (a, b) { return Date.parse(a.at) - Date.parse(b.at); });
@@ -274,15 +276,10 @@
     });
   }
 
-  function apply(facts) {
-    var byName = {}, threads = facts.threads || [];
-    threads.forEach(function (t) { [t.key].concat(t.aliases || []).forEach(function (k) { if (!byName[k]) byName[k] = t; }); });
-
-    var chats = facts.chats || {};
-    Object.keys(chats).forEach(function (k) { byName[k] = { answeredAt: chats[k] }; });
-
+  /** Tick, or ask about, whatever the signs and his answers show to be done. */
+  function settle(done, byName) {
     var signs = {}, cleared = 0, toConfirm = 0;
-    (facts.done || []).forEach(function (d) { signs[d.id] = { sure: d.sure, how: d.how, at: d.at, calendar: d.calendar }; });
+    (done || []).forEach(function (d) { signs[d.id] = { sure: d.sure, how: d.how, at: d.at, calendar: d.calendar }; });
     all('.row .tick').forEach(function (box) {
       var sign = signs[idsOf(box)[0]];
       var names = (box.getAttribute('data-thread') || '').split(' ').filter(Boolean).map(decodeURIComponent);
@@ -291,9 +288,18 @@
       if (!(sign && sign.sure) && answered && answered > askedAt(box)) sign = { sure: true, how: 'You answered', at: new Date(answered).toISOString() };
       if (sign && applySign(box, sign)) { if (sign.sure) cleared++; else toConfirm++; }
     });
+    return { cleared: cleared, toConfirm: toConfirm };
+  }
 
+  function apply(facts) {
+    var byName = {}, threads = facts.threads || [];
+    threads.forEach(function (t) { [t.key].concat(t.aliases || []).forEach(function (k) { if (!byName[k]) byName[k] = t; }); });
+
+    var chats = facts.chats || {};
+    Object.keys(chats).forEach(function (k) { byName[k] = { answeredAt: chats[k] }; });
+
+    var found = settle(facts.done, byName), cleared = found.cleared, toConfirm = found.toConfirm;
     showNews(byName);
-
     var fresh = threads.filter(function (t) {
       return !t.latestFromMe && t.status !== 'fyi' && t.status !== 'unknown' && WRITTEN_AT && Date.parse(t.latestDate) > WRITTEN_AT;
     }).sort(function (a, b) { return Date.parse(b.latestDate) - Date.parse(a.latestDate); });
@@ -317,6 +323,7 @@
   }
 
   settleStories(false);
+  try { settle(JSON.parse(document.body.getAttribute('data-signs')), {}); } catch (e) {}
   count();
   check(true);
 })();

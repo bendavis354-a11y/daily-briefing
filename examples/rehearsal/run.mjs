@@ -17,12 +17,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { BD, EVENING, HS, ME, NEXT_DAY, brief, calendars, eveningTexts, laterCalendars, mail, state, texts } from './day.mjs';
+import { BD, EVENING, HS, LATE, ME, NEXT_DAY, brief, calendars, eveningTexts, laterCalendars, mail, state, texts } from './day.mjs';
 import { encryptState } from '../../src/state-store.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-export function rehearse({ write = brief, texts: sent = texts, later = false } = {}) {
+export function rehearse({ write = brief, texts: sent = texts, later = false, update = null } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rehearsal-'));
   const at = (...p) => path.join(dir, ...p);
   for (const d of ['src', 'schemas', 'examples', 'assets']) fs.cpSync(path.join(repo, d), at(d), { recursive: true });
@@ -47,23 +47,40 @@ export function rehearse({ write = brief, texts: sent = texts, later = false } =
   const step = (script, ...args) => execFileSync(process.execPath, ['--import', at('examples/rehearsal/stand-ins.mjs'), at('src', script), ...args], { cwd: dir, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
   const log = step('run-full-briefing.mjs');
-  const { refs } = read('refs.json');
-  const ref = words => {
+  const refIn = refs => words => {
     const hit = Object.values(refs).find(r => `${r.title || ''} ${r.text || ''}`.includes(words));
     if (!hit) throw new Error(`Nothing in the made-up day says "${words}"`);
     return hit.ref;
   };
-  save('brief.json', write(ref));
+  save('brief.json', write(refIn(read('refs.json').refs)));
   try {
     step('merge-narrative.mjs', at('tmp', 'brief.json'));
     step('render-briefing.mjs');
     step('render-stories.mjs');
     const page = name => fs.readFileSync(at('dist', name), 'utf8');
     const out = { log, digest: fs.readFileSync(at('tmp', 'threads.md'), 'utf8'), briefing: JSON.parse(fs.readFileSync(at('briefing.json'), 'utf8')), update: read('briefing-state-update.json'), page: page('stories.plain.html'), current: page('briefing.plain.html') };
-    if (!later) return out;
+    if (!later && !update) return out;
     env.STATE_ENCRYPTION_KEY = 'made-up';
     step('run-state-update.mjs');
     const memory = at('tmp', 'next-state.json');
+    out.state = read('next-state.json');
+    if (update) {
+      setLater(EVENING, { CONNECTOR_STATE_FILE: memory });
+      out.updateLog = step('run-full-briefing.mjs', '--update');
+      out.updateDigest = fs.readFileSync(at('tmp', 'update.md'), 'utf8');
+      save('brief.json', update(refIn(read('refs.json').refs)));
+      step('merge-narrative.mjs', at('tmp', 'brief.json'));
+      step('render-briefing.mjs');
+      step('render-stories.mjs');
+      Object.assign(out, { updated: page('stories.plain.html'), updatedBriefing: JSON.parse(fs.readFileSync(at('briefing.json'), 'utf8')) });
+      step('run-state-update.mjs');
+      out.updatedState = read('next-state.json');
+      out.refreshLog = step('refresh-status.mjs', '--dry-run', at('tmp', 'facts.json'));
+      out.facts = read('facts.json');
+      setLater(LATE, { CONNECTOR_STATE_FILE: memory });
+      out.quietLog = step('run-full-briefing.mjs', '--update');
+      return out;
+    }
     setLater(EVENING, { CONNECTOR_STATE_FILE: memory });
     out.refreshLog = step('refresh-status.mjs', '--dry-run', at('tmp', 'facts.json'));
     out.facts = read('facts.json');

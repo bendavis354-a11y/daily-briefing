@@ -74,6 +74,12 @@ export function dedupeTasks(tasks) {
   return out;
 }
 
+/** Whether a briefing has set this task aside, by itself or with its thread, and nobody has written since. */
+export function isSetAside(task, setAside) {
+  return (setAside || []).some(a => ((a.task && a.task === task.id) || (a.thread && [task.conversationKey, ...(task.aliases || [])].includes(a.thread))) &&
+    !(Date.parse(task.askedAt || '') > Date.parse(a.at)));
+}
+
 /** Find a task's conversation by any identity the thread has ever had. */
 export function conversationIndex(conversations) {
   const byKey = new Map();

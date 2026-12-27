@@ -120,6 +120,7 @@ export function resolveStories(brief, evidence, links = []) {
   };
 
   (brief.items || []).forEach((item, i) => {
+    if (item.kept) return; // from the last briefing, already resolved
     const at = `items[${i}]`;
     const itemDue = due(item.dueAt, `${at}.dueAt`);
     const cited = new Map();
@@ -196,6 +197,7 @@ export function resolveStories(brief, evidence, links = []) {
   brief.dayNotes = {};
   (brief.eventNotes || []).forEach((n, i) => {
     const r = cite(n.event, `eventNotes[${i}].event`, ['event']);
+    if (r?.answer === 'declined') warnings.push(`eventNotes[${i}]: Ben declined "${r.title}", so its note is not shown`);
     if (!n.note) errors.push(`eventNotes[${i}]: missing "note"`);
     else if (r) brief.dayNotes[r.key] = n.note;
   });

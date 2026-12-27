@@ -11,7 +11,7 @@
  * Plaintext mail: written to /tmp only, never to the repo.
  */
 import { conversationIndex } from './tasks.mjs';
-import { normalizeSubject, possibleAnswer } from './continuity.mjs';
+import { isBulkSender, normalizeSubject, possibleAnswer } from './continuity.mjs';
 
 const TZ = 'America/New_York';
 const STORYLINE_DAYS = 14;
@@ -41,7 +41,7 @@ export function lookupIds(tasks, storylines, now = new Date()) {
   return [...new Set(keys.filter(k => /^<[^>]+>$/.test(k || '')))];
 }
 
-const isBulk = c => c.status === 'fyi' || (!c.benAnswer &&
+export const isBulk = c => c.status === 'fyi' || (!c.benAnswer &&
   (c.latestMessage?.labelIds || []).some(l => ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL', 'CATEGORY_UPDATES', 'CATEGORY_FORUMS'].includes(l)));
 
 export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, now = new Date(), invitations = [], lastActions = [], cite = null } = {}) {
@@ -85,12 +85,21 @@ export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, n
         (personal.length ? ` Read with get_thread first: ${personal.join(', ')}` : ''));
     }
     // Newest three: a long-running storyline collects threads that ended months ago.
-    for (const c of convos.slice(0, 3)) out.push(...standing(c));
+    for (const c of convos.slice(0, 3)) out.push(...standing(c, tag));
     if (convos.length > 3) out.push(`(${convos.length - 3} older threads not shown)`);
     out.push('');
   }
 
   if (cite) out.push(...otherSources(cite));
+
+  // Receipts, alerts and shared files: too many to lay out, but a brief may need one.
+  const notices = conversations.filter(c => isBulk(c) && c.latestMessage?.internalDate > (lastBriefAt || now - 2 * 86400000) &&
+    !isBulkSender(c.latestMessage) && !(c.latestMessage.labelIds || []).some(l => /PROMOTIONS|SOCIAL/.test(l)));
+  if (notices.length) {
+    out.push(`## Notices since the last brief (${notices.length})`, '');
+    for (const c of notices) out.push(`- ${tag(c.latestMessage)}${fmt(c.latestMessage.internalDate)} — ${who(c.latestMessage.from)}: ${oneLine(c.latestMessage.subject, 110)} | key: ${c.conversationKey}`);
+    out.push('');
+  }
 
   const real = conversations.filter(c => !isBulk(c) && !(c.messages || []).every(m => m.backfill))
     .sort((a, b) => (b.latestMessage?.internalDate || 0) - (a.latestMessage?.internalDate || 0));
@@ -114,7 +123,7 @@ export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, n
 }
 
 /** Texts, the week's calendar and the open action items, each with its short name. */
-function otherSources({ tagOf, refs, chats = [], events = [], tasks = [] }) {
+function otherSources({ tagOf, refs, chats = [], events = [], later = [], tasks = [] }) {
   const out = ['', `## Texts (${chats.length} chats)`, ''];
   for (const chat of chats) {
     out.push(`### ${chat.name}`, `key: ${chat.key}${chat.people > 1 ? ` | group of ${chat.people + 1}` : ''}`);
@@ -133,6 +142,10 @@ function otherSources({ tagOf, refs, chats = [], events = [], tasks = [] }) {
     out.push(`- [${r.ref}] ${e.allDay ? `${e.start} all day` : fmt(Date.parse(e.start))} — ${r.title}${about ? ` (${about})` : ''}`);
   }
   if (!events.length) out.push('Nothing scheduled.');
+  if (later.length) {
+    out.push('', '## Calendar, after that', '');
+    for (const e of later) { const x = refs[tagOf(e)]; out.push(`- [${x.ref}] ${e.allDay ? `${e.start} all day` : fmt(Date.parse(e.start))} — ${x.title}${x.answer ? ` (Ben: ${x.answer})` : ''}`); }
+  }
 
   const open = tasks.filter(t => tagOf(t));
   out.push('', `## Open action items (${open.length})`, '');
@@ -141,12 +154,12 @@ function otherSources({ tagOf, refs, chats = [], events = [], tasks = [] }) {
   return out;
 }
 
-function standing(c) {
+function standing(c, tag) {
   const lastIn = [...(c.messages || [])].reverse().find(m => !m.fromMe);
   const lines = [`mail: "${c.latestMessage?.subject || ''}" (${c.status})`];
-  if (c.benAnswer) lines.push(`  Ben last wrote ${fmt(c.benAnsweredAt)} from ${c.benAnswer.sourceAccount}: ${oneLine(textOf(c.benAnswer), 400)}`);
+  if (c.benAnswer) lines.push(`  ${tag(c.benAnswer)}Ben last wrote ${fmt(c.benAnsweredAt)} from ${c.benAnswer.sourceAccount}: ${oneLine(textOf(c.benAnswer), 400)}`);
   else lines.push('  No message from Ben found in this thread.');
-  if (lastIn) lines.push(`  Others last wrote ${fmt(lastIn.internalDate)} (${who(lastIn.from)}): ${oneLine(textOf(lastIn), 250)}`);
+  if (lastIn) lines.push(`  ${tag(lastIn)}Others last wrote ${fmt(lastIn.internalDate)} (${who(lastIn.from)}): ${oneLine(textOf(lastIn), 250)}`);
   return lines;
 }
 
@@ -166,14 +179,16 @@ export function answerIndex(conversations) {
 }
 
 // "Ben's confirmation still not seen", "no reply from Ben", "Ben has not answered".
-const NOT = String.raw`(?:not (?:yet )?(?:seen|sent|replied|responded|answered|confirmed|found)|hasn't|has not|unanswered|unconfirmed|outstanding|pending|missing|no (?:reply|response|answer))`;
+const NOT = String.raw`(?:not (?:yet )?(?:seen|sent|replied|responded|answered|confirmed|found)|hasn't|has not|unanswered|unconfirmed|outstanding(?! (?:balance|bill|invoice|amount|payment))|pending|missing|no (?:reply|response|answer))`;
+// "Ben's question has no answer" is about the other side.
+const THEIRS = /\bben(?:'s|’s) (?:\S+ ){0,4}?(?:question|request|offer|proposal|email|message|text|note|ask)s?\b[^.;]*\b(?:no|not|un)/i;
 const SILENT_BEN = new RegExp(String.raw`\bben(?:'s|’s)?\b[^.;]{0,60}\b${NOT}\b|\b(?:no (?:reply|response|answer|word)|awaiting (?:a )?(?:reply|response|confirmation)) from ben\b`, 'i');
 
 /** Statements that Ben has not answered, on threads where he spoke last. */
 export function contradictions(brief, answers) {
   const found = [];
   const test = (label, texts, entry) => {
-    const claim = texts.filter(Boolean).find(t => SILENT_BEN.test(t));
+    const claim = texts.filter(Boolean).find(t => SILENT_BEN.test(t) && !THEIRS.test(t));
     if (!claim || entry.checkedReply) return;
     const keys = new Set(entry.conversationKeys || []);
     const hits = answers.filter(a => a.benSpokeLast &&

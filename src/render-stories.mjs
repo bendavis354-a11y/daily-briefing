@@ -38,7 +38,7 @@ const src = s => s && s.label ? `<span class="src">${icon(s.kind)}<span>${s.href
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const names = list => esc(list.map(encodeURIComponent).join(' '));
 
-export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDULE_DAY } = {}) {
+export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDULE_DAY || briefing.metadata?.schedule } = {}) {
   const { metadata: meta, accounts = [], sections = {} } = briefing;
   const brief = briefing.brief || { bottomLine: 'The write-up did not run today. Everything still open is listed below.', items: [], otherDevelopments: [] };
   const page = { ...briefing, brief };
@@ -174,7 +174,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     for (const i of scanned) { const own = [i.conversationKey, ...(i.aliases || [])]; if (own.some(k => all.has(k))) own.forEach(k => all.add(k)); }
     return all.size ? ` data-about="${names([...all])}"` : '';
   };
-  const threadsOf = item => about([...(item.conversationKeys || []), ...storyOf(item).threads.flatMap(t => [t.key, ...t.aliases])]);
+  const threadsOf = item => (item.writtenAt ? ` data-since="${esc(item.writtenAt)}"` : '') + about([...(item.conversationKeys || []), ...storyOf(item).threads.flatMap(t => [t.key, ...t.aliases])]);
   const ordered = orderStories(brief.items);
   const mine = ordered.filter(isYours), theirs = ordered.filter(i => !isYours(i));
 
@@ -201,7 +201,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
       const a = acct(d.account);
       const label = href ? ext(href, `<span class="acct ${a.id}">Open in ${esc(acct(d.viewThreadAccount || d.account).name)}</span>`) : tag(d.account);
       const kit = kitOf(d.actionKit, `dev-${i}`);
-      return `<div${owner(d.account)}${about(d.conversationKeys)}><p>${esc(d.text)} ${label}</p>${kit.button}${kit.panel}</div>`;
+      return `<div${owner(d.account)}${threadsOf(d)}><p>${esc(d.text)} ${label}</p>${kit.button}${kit.panel}</div>`;
     }),
     actions.carriedOn.length ? `<div>${fold(`${plural(actions.carriedOn.length, 'thread')} carried on after you replied`, actions.carriedOn.map(i => {
       const href = gmailThreadUrl(i.viewThreadAccount || i.account, i.viewThreadId);
@@ -238,10 +238,10 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
 ${kitCss()}
 ${asset('page/page.css')}</style>
 </head>
-<body data-written="${esc(meta.generatedAt)}" data-date="${esc(today)}">
+<body data-written="${esc(meta.generatedAt)}" data-date="${esc(today)}" data-schedule="${esc(schedule || '')}" data-signs="${esc(JSON.stringify(sections.signs || []))}">
 <header><div class="wrap">
   <div class="bar"><div><span class="name">Daily briefing</span><span class="date">${esc(longDay(today))}</span></div>
-    <div><span class="small" id="state" role="status">Written at ${esc(clockAt(Date.parse(meta.generatedAt)))}</span><button type="button" class="check" id="check">Check for updates</button></div></div>
+    <div><span class="small" id="state" role="status">${meta.kind === 'update' ? 'Updated' : 'Written'} at ${esc(clockAt(Date.parse(meta.generatedAt)))}</span><button type="button" class="check" id="check">Check for updates</button></div></div>
   <div class="note"${missing.length ? '' : ' hidden'}><p id="late" hidden></p>${missing.map(m => `<p>${esc(m)}</p>`).join('')}</div>
   <div class="bottom-line"><p>Bottom line</p><h1>${esc(brief.bottomLine)}</h1></div>
   <div><div class="week" tabindex="0" role="group" aria-label="The week ahead. Pick a day."><div class="days">${strip}</div></div>${panels}</div>

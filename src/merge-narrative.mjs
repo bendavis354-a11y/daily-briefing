@@ -19,11 +19,14 @@ import fs from 'node:fs';
 import { contradictions } from './thread-digest.mjs';
 import { resolveStories } from './stories.mjs';
 import { buildWatch } from './proof.mjs';
+import { fillUp, restore } from './keep.mjs';
+import { signKey } from './update-digest.mjs';
 import { EVENTS_FILE, KINDS, SOURCES_FILE, resolveKit } from './action-kit.mjs';
 
 const briefPath = process.argv[2] || process.env.BRIEF_JSON || '/tmp/brief.json';
 const briefingPath = process.env.BRIEFING_JSON || 'briefing.json';
 const stateUpdatePath = '/tmp/briefing-state-update.json';
+const updatePath = '/tmp/update.json'; // written by the gather step of an update
 
 const fail = msg => { console.error(`BRIEF INVALID: ${msg}`); process.exit(1); };
 
@@ -34,10 +37,20 @@ try {
   fail(`cannot read ${briefPath}: ${err.message}`);
 }
 
+// ── An update names only what is different; the rest comes from the last brief ─
+const run = JSON.parse(fs.readFileSync(briefingPath, 'utf8')).metadata || {};
+let kept = null;
+if (run.kind === 'update') {
+  const filled = fillUp(brief, JSON.parse(fs.readFileSync(updatePath, 'utf8')), run.generatedAt);
+  if (filled.problems.length) fail(`the update leaves something open:\n  ${filled.problems.join('\n  ')}`);
+  ({ brief, kept } = filled);
+}
+
 // ── Structural validation (friendly errors for the agent) ────────────────────
 if (!brief.bottomLine || typeof brief.bottomLine !== 'string') fail('missing "bottomLine" (1–3 sentence BLUF)');
 if (brief.bottomLine.length > 320) fail('"bottomLine" over 320 chars — this is a BLUF, tighten it');
-for (const [i, it] of brief.items.entries()) {
+for (const [i, it] of (brief.items || []).entries()) {
+  if (it.kept) continue;
   for (const [f, cap] of [['background', 220], ['development', 220], ['assessment', 220], ['action', 90]]) {
     if (it[f] && it[f].length > cap) console.warn(`WARN items[${i}].${f} is ${it[f].length} chars (cap ~${cap}) — tighten`);
   }
@@ -86,6 +99,10 @@ if (openPriorities.length) {
   }
 }
 
+for (const [i, c] of (brief.corrections || []).entries()) {
+  if (!c.id || !c.memory) fail(`corrections[${i}]: needs the storyline's "id" and its corrected "memory"`);
+  if (brief.items.some(it => it.id === c.id)) fail(`corrections[${i}]: "${c.id}" is one of the items; correct its "memory" there`);
+}
 for (const [i, d] of (brief.otherDevelopments || []).entries()) {
   if (!d.text) fail(`otherDevelopments[${i}]: missing "text"`);
 }
@@ -109,14 +126,14 @@ const gathered = { events: readJson(EVENTS_FILE, []), ...readJson(SOURCES_FILE, 
 const kitProblems = [];
 for (const [where, list] of [['items', brief.items], ['otherDevelopments', brief.otherDevelopments || []]]) {
   list.forEach((entry, i) => {
-    if (!entry.actionKit) return;
+    if (!entry.actionKit || entry.kept) return;
     const { kit, problems } = resolveKit(entry.actionKit, gathered);
     kitProblems.push(...problems.map(p => `  ${where}[${i}].actionKit: ${p}`));
     entry.actionKit = kit;
   });
 }
 if (kitProblems.length) fail(`an action kit cannot be used:\n${kitProblems.join('\n')}\nFix it or remove it; see prompts/action-kits.md.`);
-const bare = brief.items.filter(it => it.action && !it.actionKit && !it.calendarSuggestion && it.status !== 'resolved');
+const bare = brief.items.filter(it => !it.kept && it.action && !it.actionKit && !it.calendarSuggestion && it.status !== 'resolved');
 if (bare.length) {
   console.warn(`WARN ${bare.map(it => `"${it.id}"`).join(', ')}: action without an "actionKit", so Ben has to find the event, page or number himself. ` +
     `Read prompts/action-kits.md, add one (${KINDS.join('/')}) where it helps, and merge again.`);
@@ -131,6 +148,7 @@ const briefing = JSON.parse(fs.readFileSync(briefingPath, 'utf8'));
 const linksPath = process.env.THREAD_LINKS_JSON || '/tmp/thread-links.json';
 const known = fs.existsSync(linksPath) ? JSON.parse(fs.readFileSync(linksPath, 'utf8')).sort((x, y) => y.at - x.at) : [];
 for (const entry of [...brief.items, ...(brief.otherDevelopments || [])]) {
+  if (entry.kept) continue;
   const keys = entry.conversationKeys || [];
   const hit = (entry.viewThreadId && known.find(k => k.threadIds.includes(entry.viewThreadId))) ||
     known.find(k => k.names.some(n => keys.includes(n)));
@@ -145,12 +163,13 @@ if (fs.existsSync(refsPath)) {
   const { errors, warnings } = resolveStories(brief, { ...JSON.parse(fs.readFileSync(refsPath, 'utf8')), upcoming: gathered.events }, known);
   errors.push(...askedAgain(brief, briefing.sections?.finished));
   for (const w of warnings) console.warn(`WARN ${w}`);
+  if (kept && !errors.length) restore(brief, kept);
   if (errors.length) fail(`the evidence does not check out:\n  ${errors.join('\n  ')}`);
 }
 
 /** Steps the scan has just shown to be done. Asking for them again would undo the tick. */
 function askedAgain(b, finished = []) {
-  const lists = [...b.items.map((it, i) => [`items[${i}].steps`, it.id, it.steps]), ['otherActions', 'other', b.otherActions]];
+  const lists = [...b.items.map((it, i) => [`items[${i}].steps`, it.id, it.kept ? [] : it.steps]), ['otherActions', 'other', b.otherActions]];
   return lists.flatMap(([where, prefix, steps]) => (steps || []).filter(s => !s.checkedReply).flatMap((s, n) => {
     const f = finished.find(x => x.id === `step:${prefix}:${s.id}`);
     return f ? [`${where}[${n}]: "${s.id}" was asked for last time and is done (${f.how}). Remove it, give a new request a new id, or set "checkedReply": true if it is still open`] : [];
@@ -176,6 +195,15 @@ try {
     actions: (it.steps || []).map(s => ({ id: s.id, text: s.text })),
     conversationKeys: it.conversationKeys || []
   }));
+  update.kind = run.kind || 'full';
+  update.schedule = run.schedule;
+  update.writtenAt = run.generatedAt;
+  update.brief = brief;
+  update.calendar = gathered.events.map(({ title, start, end, allDay, location, calendarId, benResponse }) => ({ title, start, end, allDay, location, calendarId, benResponse }));
+  update.signs = (briefing.sections?.signs || []).map(signKey);
+  update.setAside = (brief.asideTasks || []).filter(a => !a.kept && (a.task || a.thread));
+  update.corrections = brief.corrections || [];
+  if (brief.alert) update.alert = String(brief.alert);
   // What would show each action is done, for the refresh and tomorrow's run.
   update.watch = buildWatch(brief, briefing.sections?.invitations, new Date(briefing.metadata?.generatedAt || Date.now()));
   fs.writeFileSync(stateUpdatePath, JSON.stringify(update, null, 2));

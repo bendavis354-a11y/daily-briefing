@@ -5,6 +5,7 @@
  */
 export const NOW = '2027-03-15T21:02:00Z';
 export const EVENING = '2027-03-15T22:40:00Z', NEXT_DAY = '2027-03-16T21:02:00Z';
+export const LATE = '2027-03-15T23:30:00Z'; // an update with nothing new to say
 export const HS = 'ben@heartspring.example';
 export const BD = 'ben@biodynamics.example';
 export const ME = 'ben.sample@gmail.com';
@@ -185,5 +186,21 @@ export function brief(ref) {
     eventNotes: [{ event: plan, note: 'Settle the plastic here. Lena’s price runs out two hours after you hang up.' }, { event: seed, note: 'Elise asked how much clover seed you want. Answer before you go.' }],
     otherDevelopments: [{ text: 'Seed potatoes shipped and should arrive Thursday.', account: HS, conversationKeys: ['<potato-1@mail.example>'], actionKit: { kind: 'link', label: 'Follow the parcel', link: { label: 'Open the tracking page', url: 'https://hillside.example/track/1042' } } }],
     routineTraffic: { count: 12, note: 'Newsletters, receipts and ads.' }
+  };
+}
+
+/** What the analysis step would write for the update that evening: only what is different. */
+export function updateBrief(ref) {
+  const cap = ref('grant caps transfers');
+  return {
+    bottomLine: 'The plastic is settled. Martin asks if you can live with $10,000 for the seed fund; the board votes Thursday.',
+    items: [{
+      id: 'seed-fund', title: 'Board vote on the seed fund', account: BD, priority: 4, status: 'action_required', dueAt: '2027-03-17T18:00', due: '6 PM Wednesday',
+      background: 'The board votes Thursday at 7 PM.', development: 'Martin found the rule: the grant caps transfers at $10,000. He asks if you accept that.',
+      assessment: 'This answers your question. The motion now has to drop from $12,000.', action: 'Tell Martin if $10,000 is fine', sources: { development: [cap] },
+      conversationKeys: ['<fund-1@mail.example>'], steps: [{ id: 'accept-cap', text: 'Tell Martin if $10,000 is fine', from: cap, byReply: true }],
+      questions: [{ text: 'Can you live with $10,000?', from: cap }], memory: 'Grant caps transfers at $10,000. Martin waits on Ben. Vote Mar 18, 7 PM.'
+    }],
+    drop: ['clover']
   };
 }

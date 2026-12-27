@@ -56,4 +56,14 @@ assert.strictEqual((await fetchWithTimeout('u', {}, { waits: [1, 1], fetcher: re
 assert.strictEqual(refused.calls.length, 1);
 check('rate limits are waited out, real refusals are not retried', () => {});
 
+check('a balance that is outstanding, or a question of his nobody answered, is not his silence', () => {
+  const answers = [{ key: '<x>', aliases: [], threadIds: [], benSpokeLast: true, at: '', account: '', text: '' }];
+  const claims = text => contradictions({ items: [{ id: 'x', development: text, conversationKeys: ['<x>'] }] }, answers).length;
+  assert.strictEqual(claims('Ben told Koch the outstanding balance would be paid before year-end.'), 0);
+  assert.strictEqual(claims('Ben\'s Dec 22 question about the slip has no answer.'), 0);
+  assert.strictEqual(claims('Ben has not answered Koch.'), 1);
+  assert.strictEqual(claims('Ben\'s confirmation still not seen.'), 1);
+  assert.strictEqual(claims('Ben\'s reply is outstanding.'), 1);
+});
+
 console.log(`\n${passed} checks passed.`);
