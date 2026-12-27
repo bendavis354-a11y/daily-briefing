@@ -8,6 +8,7 @@
       "mcp__claude-artifacts__get_artifact",
       "mcp__claude-artifacts__list_files",
       "mcp__claude-artifacts__publish_files",
+      "Bash(node update.mjs*)",
       "Bash(node src/*)",
       "Bash(CONNECTOR_MESSAGES_FILE=/tmp/connector-personal node src/*)",
       "Bash(npm install*)",

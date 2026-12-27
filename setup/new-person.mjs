@@ -1,7 +1,12 @@
 /**
  * Make a copy of this briefing for someone else.
  *
- *   node setup/new-person.mjs <folder> '{"name":"Maria","email":"maria@example.com","timezone":"America/Chicago"}'
+ *   node setup/new-person.mjs <folder> '{"name":"Maria","email":"maria@example.com","timezone":"America/Chicago"}' [release.json]
+ *   node setup/new-person.mjs --for <person.json> <folder>
+ *
+ * The second form is what their update.mjs calls: it practises with invented mail and, if
+ * that works, writes the new version of what an update may replace. Copies already in use
+ * depend on that form, so keep it working.
  *
  * Also accepted: "otherNames" (["Mari"], what people call them in mail), "pronouns"
  * ("she/her"; they/them if left out) and "calendars" (ids of further calendars to read).
@@ -20,6 +25,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SOURCE = 'https://github.com/bendavis354-a11y/daily-briefing'; // where updates come from
 const STEPS = ['run-kind', 'run-full-briefing', 'save-connector-results', 'merge-narrative', 'render-briefing', 'render-stories', 'run-state-update'];
 const read = p => fs.readFileSync(path.join(repo, p), 'utf8');
 
@@ -51,10 +57,13 @@ function namePattern({ name, otherNames = [] }) {
 }
 const BEFORE = '(?<![a-z\\u00c0-\\u024f])', AFTER = '(?![a-z\\u00c0-\\u024f])';
 
-export function copyFor(target, input) {
-  const p = { otherNames: [], calendars: [], pronouns: 'they/them', ...input };
+const withDefaults = input => ({ otherNames: [], calendars: [], pronouns: 'they/them', ...input });
+const writeIn = target => (f, data) => { const to = path.join(target, f); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, data); };
+
+/** What an update may replace: update.mjs lists the same under PROGRAM. */
+export function programFor(target, input, release = {}) {
+  const p = withDefaults(input);
   check(p);
-  if (fs.existsSync(path.join(target, 'person.json'))) throw new Error(`${target} already holds a briefing. Edit its person.json instead of running this again.`);
   p.label = /@(gmail|googlemail)\.com$/i.test(p.email) ? 'Personal' : 'Mail';
   const NAME = namePattern(p), city = p.timezone.split('/').at(-1).replace(/_/g, ' ');
 
@@ -113,7 +122,8 @@ export function copyFor(target, input) {
   swap('src/render-stories.mjs', '<title>Daily briefing, ${esc(longDay(today))}</title>', '<title>Daily briefing</title>\n<meta name="claude:search" content="A private daily briefing: the bottom line, the week ahead, one story for each open matter with its sources, and a list of tasks to tick off.">');
   swap('src/render-stories.mjs', '<button type="button" class="check" id="check">Check for updates</button>', '<button type="button" id="check" hidden></button>');
   swap('src/render-stories.mjs', `const personal = accounts.find(a => acct(a.email).id === 'me')?.email || '';`, `const personal = accounts[0]?.email || '';`);
-  swap('src/render-stories.mjs', '<p id="link-pref" hidden></p>', '');
+  swap('src/render-stories.mjs', 'Nothing is sent or scheduled for you.<p id="link-pref" hidden></p>', 'Nothing is sent or scheduled for you. Version ${version}.');
+  swap('src/render-stories.mjs', `import { clock, clockAt,`, `import { version } from './person.mjs';\nimport { clock, clockAt,`);
   swap('src/render-stories.mjs', 'When your mail, texts or calendar show one is done', 'When your mail or calendar shows one is done');
   swap('src/link-routing.mjs', '    if (IS_IOS) {', '    if (false) { // the page cannot open an app from inside Claude');
   // No texts are collected, so their absence is not news.
@@ -230,30 +240,45 @@ node src/save-memory.mjs
   }
   files['src/continuity.mjs'] = files['src/continuity.mjs'].replace(/\bben\b/g, 'owner'); // a variable there
 
-  const write = (f, data) => { const to = path.join(target, f); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, data); };
   // All checked before anything is written.
   for (const [f, text] of Object.entries(files)) {
     const left = text.split('\n').find(l => /bendavis|heartspring|biodynamic|\bben(?:jamin)?\b/i.test(l.replaceAll(p.email, '').replace(new RegExp(NAME, 'gi'), '')));
     if (left) throw new Error(`setup: ${f} still names the first owner: ${left.trim().slice(0, 140)}`);
   }
+  const write = writeIn(target), own = f => read(`setup/files/${f}`);
   for (const [f, text] of Object.entries(files)) write(f, text);
   for (const f of ['schibsted-grotesk.woff2', 'schibsted-grotesk-LICENSE.txt']) write(`assets/${f}`, fs.readFileSync(path.join(repo, 'assets', f)));
-  const own = f => read(`setup/files/${f}`);
   write('src/person.mjs', own('person.mjs'));
   write('src/save-memory.mjs', own('save-memory.mjs'));
-  write('.claude/settings.json', own('settings.json'));
-  write('README.md', own('README.md').replaceAll('NAME', p.name));
-  write('.gitignore', 'node_modules/\npackage-lock.json\ndist/\nbriefing.json\nstate.enc\n');
   write('package.json', `${JSON.stringify({ private: true, type: 'module', scripts: { build: 'node src/render-briefing.mjs && node src/render-stories.mjs' }, dependencies: JSON.parse(read('package.json')).dependencies }, null, 2)}\n`);
-  write('person.json', `${JSON.stringify({ name: p.name, otherNames: p.otherNames, email: p.email, label: p.label, timezone: p.timezone, pronouns: p.pronouns, calendars: p.calendars, memoryKey: crypto.randomBytes(32).toString('base64url'), page: { slug: '', url: '' } }, null, 2)}\n`);
-  return Object.keys(files).length;
+  write('kit.json', `${JSON.stringify({ version: release.version || 0, commit: release.commit || '' }, null, 2)}\n`);
+  return p;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [target, json] = process.argv.slice(2);
-  if (!target || !json) { console.error('Usage: node setup/new-person.mjs <folder> \'{"name":"…","email":"…","timezone":"…"}\''); process.exit(2); }
-  try {
-    copyFor(path.resolve(target), JSON.parse(json));
-    console.log(`The briefing is ready in ${path.resolve(target)}. Nothing is published yet.`);
-  } catch (err) { console.error(err.message); process.exit(1); }
+/** A whole new copy, with the files that stay as they are from then on. */
+export function copyFor(target, input, release) {
+  if (fs.existsSync(path.join(target, 'person.json'))) throw new Error(`${target} already holds a briefing. Edit its person.json instead of running this again.`);
+  const p = programFor(target, input, release);
+  const write = writeIn(target), own = f => read(`setup/files/${f}`);
+  write('update.mjs', own('update.mjs'));
+  write('.claude/settings.json', own('settings.json'));
+  write('README.md', own('README.md').replaceAll('NAME', p.name));
+  write('.gitignore', 'node_modules/\npackage-lock.json\ndist/\nbriefing.json\nstate.enc\nrefused.json\n');
+  write('person.json', `${JSON.stringify({ name: p.name, otherNames: p.otherNames, email: p.email, label: p.label, timezone: p.timezone, pronouns: p.pronouns, calendars: p.calendars, memoryKey: crypto.randomBytes(32).toString('base64url'), page: { slug: '', url: '' }, updates: { from: SOURCE } }, null, 2)}\n`);
 }
+
+async function main(args) {
+  if (args[0] === '--for' && args.length === 3) {
+    const person = JSON.parse(fs.readFileSync(args[1], 'utf8'));
+    const { practise, essentials } = await import('./practice.mjs');
+    essentials(await practise(person));
+    programFor(path.resolve(args[2]), person);
+    console.log('Practised, and written.');
+  } else if (args.length === 2 || args.length === 3) {
+    copyFor(path.resolve(args[0]), JSON.parse(args[1]), args[2] && JSON.parse(fs.readFileSync(args[2], 'utf8')));
+    console.log(`The briefing is ready in ${path.resolve(args[0])}. Nothing is published yet.`);
+  } else throw new Error('Usage: node setup/new-person.mjs <folder> \'{"name":"…","email":"…","timezone":"…"}\' [release.json]');
+}
+
+// Not awaited here: practice.mjs imports this file, and would wait for it for ever.
+if (process.argv[1] === fileURLToPath(import.meta.url)) main(process.argv.slice(2)).catch(err => { console.error(`Error: ${err.message}`); process.exitCode = 1; });

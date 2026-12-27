@@ -2,10 +2,14 @@
  * Save the memory for the next run: commits state.enc to the claude/briefing branch
  * of this private repository. The page itself is published separately, by the agent.
  *
+ * A version of the briefing that arrived as an update is kept there too, once a run with it
+ * has got this far. update.mjs starts the next run from it.
+ *
  * Works in a temporary checkout, so the files in use are not disturbed.
  */
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { PROGRAM } from '../update.mjs';
 import { STATE_BRANCH, STATE_FILE, decryptState } from './state-store.mjs';
 
 const WT = '/tmp/briefing-memory-wt';
@@ -31,7 +35,14 @@ function save() {
     git(['-C', WT, 'rm', '-rf', '--quiet', '.']);
   }
   fs.copyFileSync(STATE_FILE, `${WT}/${STATE_FILE}`);
-  git(['-C', WT, 'add', '--force', STATE_FILE]);
+  const versionIn = read => { try { return JSON.parse(read()).version; } catch { return -1; } };
+  const mine = versionIn(() => fs.readFileSync('kit.json', 'utf8'));
+  if (mine > Math.max(versionIn(() => git(['show', 'HEAD:kit.json'])), versionIn(() => fs.readFileSync(`${WT}/program/kit.json`, 'utf8')))) {
+    fs.rmSync(`${WT}/program`, { recursive: true, force: true });
+    for (const f of PROGRAM) fs.cpSync(f, `${WT}/program/${f}`, { recursive: true });
+  }
+  if (fs.existsSync('refused.json')) fs.copyFileSync('refused.json', `${WT}/refused.json`);
+  git(['-C', WT, 'add', '--force', '--all']);
   if (quietly(['-C', WT, 'diff', '--cached', '--quiet'])) return 'Nothing changed in the memory.';
   git(['-C', WT, 'commit', '-m', `Briefing memory ${new Date().toISOString().slice(0, 16)}`]);
   git(['-C', WT, 'push', 'origin', `HEAD:refs/heads/${STATE_BRANCH}`]);
