@@ -3,6 +3,7 @@
  * Writes briefing.json and /tmp/briefing-state.json for the state update step.
  */
 
+import './trouble.mjs';
 import fs from 'node:fs';
 import { getAccessToken } from './google-auth.mjs';
 import { emptyState } from './drive-state.mjs';
@@ -22,6 +23,7 @@ import { benResponseTo, listCalendars, listEvents, loadConnectorEvents } from '.
 import { checkWatch, gatherEvidence } from './proof.mjs';
 import { scheduleFor } from './run-kind.mjs';
 import { buildUpdate } from './update-digest.mjs';
+import { SORT_FILE, readChoices, sortMail, sortText, wishesText } from './buckets.mjs';
 
 // ── STEP 1: Dates ─────────────────────────────────────────────────────────────
 const TZ = '{{TIME_ZONE}}';
@@ -857,10 +859,21 @@ console.log(`Action items: ${todos.length} total, ${completedNow} auto-completed
 const freshTexts = imessageStatus === 'fresh' ? imessageData.messages || [] : [];
 // The week comes first and keeps its names; what is further off can be cited too.
 const laterEvents = upcoming.filter(e => !weekEvents.some(x => eventKey(x) === eventKey(e))).sort((a, b) => String(a.start).localeCompare(String(b.start)));
+// ── The buckets {{NAME}} sorts mail into, and what the page was asked for ─────────
+const choices = readChoices(assistantState.sorting);
+const sectionOf = new Map(Object.entries({ urgent, business, personal, financial, waiting, newsletter, spam }).flatMap(([name, list]) => list.map(i => [i.conversationKey, { name, waits: i.status === 'waiting_on_ben' && !i.quiet && !isSetAside(i, setAside) }])));
+const mail = sortMail({
+  conversations: activeConvos.filter(c => sectionOf.get(c.conversationKey)?.name !== 'spam'),
+  choices, memory: assistantState.sorting,
+  sectionOf: c => sectionOf.get(c.conversationKey)?.name,
+  needsAnswer: c => sectionOf.get(c.conversationKey)?.waits,
+  threadOf: c => linksFor.get(c)?.viewThreadId
+});
+fs.writeFileSync(SORT_FILE, sortText(mail, choices.moves));
 const cite = buildRefs({ conversations, texts: freshTexts, events: [...weekEvents, ...laterEvents], tasks: todos, benEmails });
 // An update is a small change to a briefing, not the briefing he last read.
 const lastBriefAt = Math.max(0, ...(assistantState.recentRuns || []).filter(r => r.kind !== 'update').map(r => Date.parse(r.completedAt) || 0));
-fs.writeFileSync('/tmp/threads.md', buildDigest(conversations, {
+fs.writeFileSync('/tmp/threads.md', wishesText(choices) + buildDigest(conversations, {
   storylines: assistantState.storylines, lastBriefAt, now, invitations, lastActions,
   cite: { ...cite, chats: groupTexts(freshTexts), events: weekEvents, later: laterEvents, tasks: todos }
 }));
@@ -876,13 +889,19 @@ const toRead = personalToRead(activeConvos, connectorMessages.incomplete, updati
 if (toRead.length) console.log(`READ IN FULL with get_thread, then save and run this step once more: ${toRead.join(', ')}`);
 if (updating) {
   const update = buildUpdate({ last: assistantState.lastBrief, conversations, texts: freshTexts, upcoming, calendars: [...calendarsRead], lastActions, alerts: assistantState.alerts, tagOf: cite.tagOf, now });
-  fs.writeFileSync('/tmp/update.md', update.text);
+  fs.writeFileSync('/tmp/update.md', wishesText(choices) + update.text);
   fs.writeFileSync('/tmp/update.json', JSON.stringify({ last: assistantState.lastBrief, watch: watched, changed: update.changed }));
-  console.log(update.news ? `UPDATE: ${update.news} new. READ /tmp/update.md, then follow prompts/update-prompt.md` : 'UPDATE: NOTHING NEW. Stop here: publish nothing.');
+  const changed = mail.memory.mark !== assistantState.sorting?.mark;
+  console.log(update.news ? `UPDATE: ${update.news} new. READ /tmp/update.md, then follow prompts/update-prompt.md`
+    : changed ? 'UPDATE: ONLY THE BUCKETS CHANGED. Sort the mail as below, then write {} as the brief and go on from step 4.' : 'UPDATE: NOTHING NEW. Stop here: publish nothing.');
 } else {
   fs.rmSync('/tmp/update.json', { force: true });
   console.log('READ /tmp/threads.md BEFORE WRITING THE BRIEF: {{NAME}}\'s answers from every account, the storyline check, texts, the week\'s calendar, and full thread timelines.');
 }
+
+if (mail.open.length) console.log(`SORT ${mail.open.length} messages into the buckets: read ${SORT_FILE}, write /tmp/sorted.json, run src/sort-mail.mjs`);
+else console.log('SORT: every message has its bucket.');
+if (choices.state === 'unread' || choices.state === 'off') console.warn(`WARN the choices made on the page were ${choices.state === 'off' ? 'not kept: the page has no store. See "The page does not keep choices" in prompts/help.md' : 'not read, so the ones from last time count'}`);
 
 // Observed {{NAME}}-replies (correspondent + latency) for the habit profile.
 const replyObservations = extractReplyObservations(conversations);
@@ -948,8 +967,13 @@ const briefing = {
     waiting,
     newsletter,
     spam,
-    imessage: imessageSection
-  }
+    imessage: imessageSection,
+    mail: { buckets: mail.buckets, rows: mail.rows }
+  },
+  // What the page was told so far, for as long as its own store has not answered.
+  choices: { ...choices.docs, buckets: { list: mail.buckets } },
+  // What counts as new on the mail page: since the briefing before this one.
+  since: updating ? Date.parse(assistantState.lastBrief.fullAt) - 86400000 : Math.min(lastBriefAt || now, now - 20 * 3600000)
 };
 
 fs.writeFileSync(new URL('../briefing.json', import.meta.url), JSON.stringify(briefing, null, 2));
@@ -986,7 +1010,8 @@ console.log('State payload written to /tmp/briefing-state-full.json');
 fs.writeFileSync('/tmp/briefing-state-update.json', JSON.stringify({
   conversations: statePayload.conversations,
   todos,
-  replyObservations
+  replyObservations,
+  mail: { ...mail, open: mail.open.map(r => r.k) }
 }, null, 2));
 console.log('State update payload written to /tmp/briefing-state-update.json');
 

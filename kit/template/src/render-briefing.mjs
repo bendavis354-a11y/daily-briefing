@@ -31,6 +31,7 @@
  * composes his own responses. Reads briefing.json (facts + `brief` written by
  * the routine's analysis step), validates, writes dist/briefing.plain.html.
  */
+import './trouble.mjs';
 import fs from 'node:fs';
 import Ajv from 'ajv/dist/2020.js';
 import { gmailThreadUrl, openAs } from './home-account.mjs';

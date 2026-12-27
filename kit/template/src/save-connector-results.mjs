@@ -9,10 +9,13 @@
  *
  * Usage: node src/save-connector-results.mjs [--fresh]   --fresh empties the folders first
  */
+import './trouble.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CHOICES_FILE } from './buckets.mjs';
+import { person } from './person.mjs';
 
 const MAIL = process.env.CONNECTOR_MESSAGES_FILE || '/tmp/connector-personal';
 const CALENDAR = process.env.CONNECTOR_EVENTS_FILE || '/tmp/connector-calendar';
@@ -29,19 +32,34 @@ export function classify(text, id = '') {
   return null;
 }
 
+/**
+ * What `db_list` said about the page's own store, where {{NAME}}'s choices are kept:
+ * { state, docs }, or null if it is about something else or cannot be read.
+ */
+export function choicesIn(text) {
+  if (/not_declared/.test(text)) return { state: 'off', docs: {} };
+  const docs = {};
+  for (const line of text.split('\n')) {
+    if (!line.startsWith('{') || !line.includes('"data"')) continue;
+    try { const d = JSON.parse(line); if (d.id && d.data && typeof d.data === 'object') docs[d.id] = d.data; } catch { /* not a line of it */ }
+  }
+  return Object.keys(docs).length ? { state: 'ok', docs } : /"docs"\s*:\s*\[\s*\]|"count"\s*:\s*0/.test(text) ? { state: 'new', docs } : null;
+}
+
 /** Every tool result in a session record, the long ones read from the file they were moved to. */
 export function resultsIn(jsonl, readFile) {
-  const out = [];
+  const out = [], asked = new Map();
   for (const line of jsonl.split('\n')) {
-    if (!line.includes('tool_result')) continue;
+    if (!line.includes('tool_result') && !line.includes('db_list')) continue;
     let r;
     try { r = JSON.parse(line); } catch { continue; }
     if (!Array.isArray(r.message?.content)) continue;
     for (const b of r.message.content) {
+      if (b?.type === 'tool_use' && /db_list$/.test(b.name)) asked.set(b.id, b.input);
       if (b?.type !== 'tool_result') continue;
-      const text = Array.isArray(b.content) ? b.content.filter(x => x.type === 'text').map(x => x.text).join('') : String(b.content || '');
+      const text = Array.isArray(b.content) ? b.content.filter(x => x.type === 'text').map(x => x.text).join(asked.has(b.tool_use_id) ? '\n' : '') : String(b.content || '');
       const moved = text.match(/saved to:? (\/\S+?\/tool-results\/[\w.-]+?\.(?:txt|json))/);
-      out.push({ id: b.tool_use_id || '', at: Date.parse(r.timestamp) || 0, text: (moved && readFile(moved[1])) || text });
+      out.push({ id: b.tool_use_id || '', at: Date.parse(r.timestamp) || 0, text: (moved && readFile(moved[1])) || text, store: asked.get(b.tool_use_id) });
     }
   }
   return out;
@@ -61,13 +79,23 @@ function main() {
   } catch { /* reported below */ }
   const readFile = f => { try { return path.resolve(f).startsWith(root) ? fs.readFileSync(f, 'utf8') : ''; } catch { return ''; } };
   const saved = { mail: 0, calendar: 0 };
+  let choices = null;
   for (const r of files.flatMap(f => resultsIn(fs.readFileSync(f, 'utf8'), readFile)).filter(x => x.at > since).sort((a, b) => a.at - b.at)) {
+    if (r.store) {
+      if (r.store.collection === 'choices' && (!person.page?.slug || String(r.store.slug).includes(person.page.slug))) choices = choicesIn(r.text) || choices;
+      continue;
+    }
     const what = classify(r.text, r.id);
     if (!what) continue;
     fs.writeFileSync(path.join(what.dir === 'mail' ? MAIL : CALENDAR, `${what.name}.json`), r.text);
     saved[what.dir]++;
   }
   console.log(`Saved ${saved.mail} mail and ${saved.calendar} calendar results to ${MAIL} and ${CALENDAR}`);
+  if (choices) {
+    fs.mkdirSync(path.dirname(CHOICES_FILE), { recursive: true });
+    fs.writeFileSync(CHOICES_FILE, JSON.stringify(choices));
+    console.log({ ok: 'The choices made on the page are saved too.', new: 'Nothing has been chosen on the page yet.', off: 'WARN the page has no store for choices.' }[choices.state]);
+  } else if (person.page?.slug) console.warn('WARN the choices made on the page were not read (db_list, collection "choices").');
   if (!saved.mail) console.warn('WARN no Gmail results were found in this session. Save them by hand; see prompts/routine-prompt.md, Step 1.');
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

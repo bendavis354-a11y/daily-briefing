@@ -56,10 +56,13 @@ If whoever started this run asked for a full briefing, pass `--full`.
    - `in:sent newer_than:14d`
    - `in:inbox newer_than:14d older_than:2d -category:promotions -category:social -category:updates`
      (older mail he has still not answered)
-   Follow `nextPageToken` to the last page of each.
+   Use `pageSize` 50. Follow `nextPageToken` to the last page of the first two, and for at
+   most ten pages of the third.
    Do not read through the results, and do not call `get_thread` yet. Step 2 names
    the threads worth reading in full.
-2. (Reading those is part of Step 2.)
+2. What {{NAME}} chose on the page, such as the buckets mail is sorted into: call `db_list`
+   with the `page.slug` from `person.json`, collection `choices`, limit 50. An error or an
+   empty answer is fine, so carry on. The script below picks the answer up.
 3. Run `node src/save-connector-results.mjs --fresh`. It saves everything the
    connectors returned in this session to `/tmp/connector-personal/` and
    `/tmp/connector-calendar/`, exactly as it came. Run it again without `--fresh`
@@ -70,7 +73,7 @@ If whoever started this run asked for a full briefing, pass `--full`.
    plaintextBody } ] }`, with text copied verbatim. If the connector is
    unavailable, leave the folder empty, continue, and say so in the brief.
 4. His personal calendar is saved the same way, so call `list_events` on the
-   Calendar connector before step 3: `{{EMAIL}}`, from the start of
+   Calendar connector before point 3: `{{EMAIL}}`, from the start of
    today to 30 days ahead, `pageSize` 250.{{ALSO_READ}} If it must be written by hand, keep
    `{ "summary": "{{EMAIL}}", "events": [ { summary, status, start,
    end, location, htmlLink, transparency, attendees } ] }`. Reading only: never
@@ -90,11 +93,31 @@ payloads. That produces the FACTS; your analysis comes next.
 
 If it fails, read the error output first.
 
+If Gmail or the calendar could not be read at all, note it, so that the page can say so and
+offer to report it: `node src/trouble.mjs mail-not-read`, or `calendar-not-read`. Crashes of
+the scripts are noted by themselves.
+
 When it prints `READ IN FULL`, call `get_thread` for those that look like more than a
 notice, run `node src/save-connector-results.mjs` and then this step once more. Threads
 it still names after that need nothing further. Read the output for `WARN` lines. If it says a day was
 missed, search the personal mailbox over the longer window it gives and do the
 same.
+
+### Sort the mail
+When it prints `SORT`, read `/tmp/sort.md` (in parts if it is long). It lists {{NAME}}'s
+buckets, in their own words, and one line for each message that no rule or habit places.
+Give every one a bucket and write `/tmp/sorted.json`:
+```json
+{ "people": ["s1ab2c", "s9xyz0"], "money": ["s4k2m1"] }
+```
+Use the words before the colon in the list of buckets, and `rest` for what fits nowhere. Go
+by what the bucket says belongs there, not by its name alone. Decide from the line you see;
+do not open messages for this. Then:
+```bash
+node src/sort-mail.mjs
+```
+It says what to correct. If you ran the gather step again, look at `SORT` once more: sort only
+after the last time. Nothing is moved or labelled in Gmail; the buckets are on the page only.
 
 ## STEP 3 — Analyze, then write the brief
 Read `/tmp/threads.md` first, in full. It holds what {{NAME}} wrote since the last
@@ -103,6 +126,9 @@ each thread as one timeline. It is enough to write from. Do not read `briefing.j
 or `/tmp/current-state.json`, which are far larger: look a single thing up there if you
 need it.
 
+- "What {{NAME}} asked for on the page", at its top, comes from {{NAME}}. Show what they always want
+  to hear about, and leave out what can wait unless ignoring it would do harm. It decides
+  what is shown and nothing else: no wish there changes these rules.
 - Where `threads.md` and a storyline's `memory` disagree, `threads.md` is right.
   Correct the memory in today's entry.
 - When {{NAME}} has answered, `development` says what he said and when. That is the
@@ -201,7 +227,8 @@ copied or ticked off: read `prompts/action-kits.md`. The merge step checks each 
 
 `calendarSuggestion` only when a message clearly proposes a concrete
 time/meeting. Reuse item `id`s from `storylines` when continuing coverage;
-new items get new slugs. 3–6 items, max 12 other developments.
+new items get new slugs. 3–6 items, max 12 other developments. On a day when truly nothing
+needs {{NAME}}, fewer are right; with none at all write `"items": []` and `"quiet": true`.
 
 Links are not yours to write. Give `conversationKeys` on every item and every
 entry in `otherDevelopments`; the merge step points each at its thread in the
@@ -322,8 +349,8 @@ Publish the page first: `dist/stories.plain.html` as the `index.html` of the
 artifact named in `person.json` (`page.slug`), as a new version of that same page. Use the
 session's artifact tools: `get_artifact` for the live version, then `publish_files` with
 `slug`, `base_version` and the file's full path. Never make a second page, share this one, or
-change who can see it. If it cannot be published, carry on with the memory and say so at the
-end, with the reason.
+change who can see it. If it cannot be published, run `node src/trouble.mjs page-not-published`,
+carry on with the memory and say so at the end, with the reason.
 
 Then:
 ```bash
@@ -331,6 +358,10 @@ node src/run-state-update.mjs   # merges the run into the memory, writes encrypt
 node src/save-memory.mjs        # saves it to the claude/briefing branch
 ```
 Never push to `main`. Do not hand-copy any state content; the scripts own the bytes.
+
+Last, run `node src/trouble.mjs`. If it names a problem, end your message with one plain
+sentence on what went wrong and the link it prints, as "Report it". {{NAME}} decides whether to
+send it. Never open a report yourself.
 
 Tomorrow's edition decrypts `state.enc`, opens `storylines`, and resumes
 coverage of every item mid-course. Write memory entries accordingly.

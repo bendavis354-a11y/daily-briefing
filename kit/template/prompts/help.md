@@ -26,10 +26,41 @@ Look at all of this before you say anything:
 | The plan's limit was reached | Nothing is broken. The next run works once the limit resets |
 | The run stopped to ask for permission | Tell {{NAME}} what it asked. They can answer in that session, at claude.ai/code |
 | The page is gone or its slug is wrong | Write a full briefing, publish it as a new private page, and put slug and address in `person.json`: see "Change a detail" |
-| A script fails | `node update.mjs --back`, then try again. If it still fails, tell {{NAME}} to send the exact words of the error to whoever gave them the briefing. Leave anything from the mail out |
+| A script fails | `node update.mjs --back`, then try again. If it still fails, report it: see "Report a problem" |
+| The page shows it wrong | "Report a problem", with what {{NAME}} sees. If `node update.mjs` has a newer version, try that first |
 
 When it is mended, start a run with `fire_trigger`, so today's briefing still comes. Check on
 it with `send_later` after 15 minutes. Say it works only once the page has a new version.
+
+## Report a problem
+
+Whoever makes the briefing keeps a public list of problems and mends them for everyone.
+`node src/trouble.mjs` prints what went wrong in this session and a link that opens a new entry,
+filled in. If it noted nothing, use https://github.com/{{KIT}}/issues/new with a `title` that
+starts with "Problem: " and a `body` of what {{NAME}} saw, in general words. Give {{NAME}} the link and say:
+press the green button there, and everyone can read it. **Never put anything from their mail,
+calendar or `person.json` in it**, no names and no addresses, and never send it yourself. When it is mended, the
+new version arrives by itself.
+
+## Buckets, and "sort my mail again"
+
+{{NAME}} makes and changes the buckets on the page, under **Settings**. The page keeps them in its own
+private store, and each run reads them there. If {{NAME}} asks you to change them, do it in the
+store: `db_get` with `page.slug`, path `choices/buckets`, then `db_write` with op `set` on that
+path, the whole changed `list`, and `ifVersion` from what you read. Each bucket has `id` (keep it),
+`name`, `about` (what belongs there) and `from` (addresses or `@domains` it always takes). "Sort my
+mail again", or not wanting to wait for tomorrow: `fire_trigger` with the text `FULL`.
+
+What always matters and what can wait is in the same store, under `choices/wishes`, as `always`
+and `never`. Nothing is ever moved or labelled in Gmail itself. If {{NAME}} wants that, say that the
+briefing only reads, which is what keeps it safe.
+
+## The page does not keep choices
+
+The page needs a store for them, and `db_list` says `not_declared`. Call `read_declaration` for `page.slug`,
+then `declare_capabilities` with `{"db": {}}` added to what is declared, and the live version as
+`base_version`. That adds a private store to {{NAME}}'s own page and changes nobody's access. Later versions
+keep it. Then {{NAME}} reloads the page and makes the choices once more.
 
 ## The lock
 

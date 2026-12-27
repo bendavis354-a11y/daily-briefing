@@ -20,7 +20,7 @@ a day later if it was good. Skip that only if they want to, or for a small urgen
 
 1. See what would go out: `git diff --stat <commit in setup/release.json> HEAD -- template setup`.
    Say in two or three plain sentences what will change for people.
-2. `npm install`, then fix what `npm test` finds. If `setup/HANDOVER.md`, `setup/page.html` or
+2. `npm install`, then fix what `npm test` and `npm run scan` find. If `setup/HANDOVER.md`, `setup/page.html` or
    `setup/project.json` changed, run `npm run page`. Commit everything and push your branch.
 3. `node setup/release.mjs --first "…"`, with one or two sentences for the people who get it:
    what is better, no technical words. It runs every test and raises the version number.

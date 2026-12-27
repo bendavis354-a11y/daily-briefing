@@ -7,7 +7,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--cream); }
-body { color: var(--ink); font: 17px/1.5 'Schibsted Grotesk', 'Helvetica Neue', Arial, sans-serif; overflow-wrap: break-word; -webkit-text-size-adjust: 100%; }
+body { color: var(--ink); font: 17px/1.5 'Schibsted Grotesk', 'Helvetica Neue', Arial, sans-serif; overflow-wrap: anywhere; -webkit-text-size-adjust: 100%; }
 h1, h2, h3, h4, p, ul { margin: 0; }
 ul { padding: 0; list-style: none; }
 a { color: var(--link); text-underline-offset: 4px; }
@@ -141,10 +141,10 @@ footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--hair);
 /* The task page covers the whole screen, on a phone and on a desk. */
 .newer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 12px 18px; border-left: 4px solid var(--gold); border-radius: 6px; background: #fff; font-weight: 600; }
 .newer .kit-btn { border: 0; }
-button.open-tasks:not(.check) { width: 100%; min-height: 48px; margin-top: 18px; border: 0; border-radius: 6px; background: var(--ink); color: #fff; font-size: 16px; font-weight: 600; }
-button.open-tasks:not(.check):hover { background: var(--picked); }
-#task-page { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: var(--cream); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
-#task-page::backdrop { background: var(--cream); }
+button.big-btn { width: 100%; min-height: 48px; margin-top: 18px; border: 0; border-radius: 6px; background: var(--ink); color: #fff; font-size: 16px; font-weight: 600; }
+button.big-btn:hover { background: var(--picked); }
+dialog { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: var(--cream); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
+dialog::backdrop { background: var(--cream); }
 .task-top { background: var(--sage); padding: 20px var(--pad) 18px; }
 .task-top .wrap { display: flex; flex-direction: column; gap: 14px; }
 .task-top h2 { font-size: 27px; line-height: 1.2; font-weight: 700; }
@@ -167,6 +167,69 @@ button.open-tasks:not(.check):hover { background: var(--picked); }
 .row .meta .src { margin-top: 0; }
 .move { flex: none; min-height: 32px; font-size: 15px; font-weight: 600; }
 @media (max-width: 560px) { .tools { grid-template-columns: 1fr 1fr; } #task-list .row { flex-wrap: wrap; row-gap: 0; } #task-list .row > div { flex-basis: calc(100% - 33px); } .move { margin-left: 33px; min-height: 40px; } }
+
+/* The mail page, the introduction, feedback and the question for support. */
+.nav { display: flex; flex-wrap: wrap; gap: 8px; }
+.bucket-line { display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; min-height: 44px; padding: 6px 0; border: 0; border-bottom: 1px solid var(--hair); background: none; color: var(--ink); font-weight: 600; text-align: left; }
+.bucket-line:hover { color: var(--link); }
+.bucket-line b { font-variant-numeric: tabular-nums; }
+.tools .tickbox { display: flex; align-items: center; gap: 10px; min-height: 44px; align-self: end; cursor: pointer; }
+.tools .tickbox input { width: 21px; height: 21px; margin: 0; }
+.tools .tickbox span { margin: 0; font-size: 15px; line-height: 1.25; color: var(--ink); }
+.hush { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.pick button { max-width: 100%; }
+#mail-list { margin-top: 10px; }
+#mail-list h3 { margin-top: 24px; font-size: 15px; font-weight: 700; color: var(--label); }
+.mail-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; padding: 11px 0; border-bottom: 1px solid var(--hair); }
+.mail-row > div:first-child { flex: 1 1 340px; min-width: 0; }
+.mail-from { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.mail-row a { display: inline-block; padding: 2px 0; }
+.waits { padding: 1px 8px; font-size: 14px; background: var(--gold); }
+.mail-to { position: relative; }
+.mail-to select { max-width: 210px; height: 40px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); font: inherit; font-size: 15px; }
+.mail-offer { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 20px; padding: 6px 14px; border-left: 4px solid var(--gold); background: #fff; font-size: 16px; }
+#mail-none { padding: 24px 0; font-size: 18px; }
+#mail-more { margin-top: 20px; }
+.start-body > * + * { margin-top: 22px; }
+.start-body > * { max-width: 720px; }
+.start-body > [data-step-body] { margin-top: 0; }
+dialog h2:focus { outline: none; }
+.start-body [data-step-body] > * + * { margin-top: 14px; }
+.start-body h3 { font-size: 22px; line-height: 1.25; }
+.start-body dl { margin: 0; border-top: 1px solid var(--hair); }
+.start-body dt { padding-top: 12px; font-weight: 700; }
+.start-body dd { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--hair); }
+.start-body .link-btn { min-height: 32px; font-size: inherit; }
+.big { display: block; }
+.big span, .bucket label span { display: block; margin-bottom: 4px; font-size: 15px; font-weight: 700; color: var(--label); }
+.start-body textarea, .bucket input { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); font: inherit; }
+.start-body textarea { display: block; resize: vertical; }
+.bucket { display: flex; flex-direction: column; gap: 12px; padding: 18px 0; border-top: 3px solid var(--ink); }
+.bucket > label:first-child input { font-weight: 700; }
+.bucket summary { min-height: 40px; padding: 8px 0; color: var(--link); font-size: 16px; font-weight: 600; cursor: pointer; }
+.bucket details > * + * { margin-top: 10px; }
+.bucket-from { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); font-size: 15px; overflow-wrap: anywhere; text-align: left; }
+.chip span { font-size: 18px; color: var(--muted); }
+.adder { display: flex; align-items: flex-end; gap: 8px; }
+.adder label { flex: 1; min-width: 0; }
+.plain { min-height: 47px; padding: 0 18px; border: 1px solid var(--line); border-radius: 6px; background: var(--cream); color: var(--ink); font-size: 15px; font-weight: 600; }
+.bucket-tools { display: flex; flex-wrap: wrap; gap: 0 22px; }
+.saved { min-height: 26px; font-weight: 600; color: var(--label); }
+.kept-here { padding: 12px 16px; border-left: 4px solid var(--gold); background: #fff; }
+#talk-added { margin: 6px 0 0; padding: 12px 14px; border-radius: 6px; background: var(--panel); font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+a.kit-btn { text-decoration: none; }
+#support-card { margin-top: 40px; padding: 20px clamp(16px, 3vw, 26px); border-radius: 6px; background: var(--sage); }
+#support-card p { max-width: 640px; }
+#support-card > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 24px; margin-top: 12px; }
+.signed { font-weight: 700; }
+.foot { display: flex; flex-wrap: wrap; gap: 0 24px; margin-top: 8px; }
+@media (max-width: 560px) {
+  .nav { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .bar > div:has(.nav) { width: 100%; }
+  .nav .check { padding: 0 10px; }
+  .mail-to, .mail-to select { width: 100%; max-width: none; }
+}
 
 /* Action kits: the shapes come from action-kit.mjs, the look from this page. */
 .kit, .kit-open { --action: var(--picked); --paper: #fff; --rule: var(--line); --rule-light: var(--hair); --new-c: #56663A; --hs: var(--link); --await: var(--link); --action-bg: #F6E9C6; --sans: inherit; }
@@ -191,4 +254,4 @@ button.open-tasks:not(.check):hover { background: var(--picked); }
 #toast { position: fixed; left: 50%; bottom: 20px; z-index: 9; width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 6px; background: var(--ink); color: #fff; font-size: 16px; opacity: 0; transform: translate(-50%, 12px); pointer-events: none; transition: opacity .2s, transform .2s; }
 #toast.is-on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 #toast button { min-height: 44px; border: 0; background: none; color: inherit; text-decoration: underline; }
-@media print { .sign .link-btn, .check, .filters, .link-btn, .week, .kit, .kit-open, #link-pref { display: none; } }
+@media print { .sign .link-btn, .check, .filters, .link-btn, .week, .kit, .kit-open, #link-pref, #support-card, .foot, .big-btn { display: none; } }

@@ -226,19 +226,46 @@
       all('aside .row').forEach(function (r) { if (r.querySelector('.tick').getAttribute('data-task-id') === id) r.hidden = isAside(row); });
     });
   }
+  // Each full page is a dialog at its own address: #tasks, #mail, #start, #feedback.
+  var pages = {}, trail = [];
+  var here = function () { return location.hash.slice(1); };
   function follow() {
-    var want = location.hash === '#tasks';
-    if (want === page.open) return;
-    if (want) { arrange(); page.showModal(); page.scrollTop = 0; } else page.close();
+    var want = here(), at = trail.lastIndexOf(want);
+    trail = trail.slice(0, at + 1);
+    Object.keys(pages).forEach(function (k) { if (k !== want && pages[k].el.open) pages[k].el.close(); });
+    if (pages[want]) showPage(want);
   }
-  var opened = false;
-  all('.open-tasks').forEach(function (b) { b.addEventListener('click', function () { opened = true; location.hash = 'tasks'; follow(); }); });
-  byId('task-close').addEventListener('click', function () { page.close(); });
-  page.addEventListener('close', function () {
-    if (location.hash !== '#tasks') return;
-    if (opened) history.back(); else history.replaceState(null, '', location.pathname + location.search);
-    opened = false;
-  });
+  /** Over the briefing without an address of its own, so Back is not touched. */
+  function showPage(name) { var p = pages[name]; if (!p.el.open) { p.el.showModal(); p.el.scrollTop = 0; p.fill(); } }
+  function openPage(name) {
+    if (here() === name) { follow(); return; }
+    // While the page still loads, a new address replaces the old one and there is nothing to go back to.
+    if (document.readyState === 'complete') trail.push(name);
+    location.hash = name; follow();
+  }
+  function addPage(name, el, fill) {
+    pages[name] = { el: el, fill: fill };
+    all('[data-close]', el).forEach(function (b) { b.addEventListener('click', function () { el.close(); }); });
+    el.addEventListener('cancel', function () { if (el.contains(document.activeElement)) document.activeElement.blur(); });
+    el.addEventListener('close', function () {
+      if (here() !== name) return; // the address led away already
+      if (trail[trail.length - 1] === name) { trail.pop(); history.back(); }
+      else { history.replaceState(null, '', location.pathname + location.search); follow(); }
+    });
+    all('.open-' + name).forEach(function (b) { b.addEventListener('click', function () { openPage(name); }); });
+    if (here() === name) follow();
+  }
+  /** What the scripts after this one use: choices.js, mail.js, start.js and talk.js. */
+  window.briefing = {
+    page: addPage, open: openPage, show: showPage,
+    say: function (text, label, fn) { window.toast(text, label, fn); },
+    timeWords: function (at) { return new Date(at).toLocaleTimeString('en-US', { timeZone: '{{TIME_ZONE}}', hour: 'numeric', minute: '2-digit' }); },
+    dayWords: function (at) {
+      var d = localDay(new Date(at));
+      return d === localDay(new Date()) ? 'Today' : d === localDay(new Date(Date.now() - 86400000)) ? 'Yesterday' : new Date(at).toLocaleDateString('en-US', { timeZone: '{{TIME_ZONE}}', weekday: 'long', month: 'short', day: 'numeric' });
+    }
+  };
+  addPage('tasks', page, arrange);
   window.addEventListener('hashchange', follow);
   hideAside();
 
@@ -456,6 +483,5 @@
   settleStories(false);
   try { settle(JSON.parse(document.body.getAttribute('data-signs')), {}); } catch (e) {}
   count();
-  follow();
   check(true);
 })();

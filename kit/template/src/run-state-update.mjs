@@ -4,7 +4,9 @@
  * state from the same repo store (see state-store.mjs); no Google credentials
  * are involved anywhere in state persistence.
  */
+import './trouble.mjs';
 import fs from 'node:fs';
+import { remember } from './buckets.mjs';
 import { isSetAside, retainTasks, updatePatterns } from './tasks.mjs';
 import { loadDurableState, saveStateLocal, STATE_FILE } from './state-store.mjs';
 import { localDate } from './when.mjs';
@@ -186,6 +188,8 @@ const updatedState = {
   openTasks,
   setAside: [...setAside.values()],
   patterns,
+  // Who sends what where, the last week's mail by bucket, and what was chosen on the page.
+  sorting: updateData.mail ? remember(updateData.mail) : currentState.sorting,
   // The newest brief's actions replace the last one's. With no brief, keep looking.
   watch: updateData.watch || currentState.watch || [],
   // The finished brief and the calendar it was written on, for an update to build on.

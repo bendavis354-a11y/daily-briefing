@@ -27,11 +27,21 @@ import { fileURLToPath } from 'node:url';
 const kit = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const own = f => fs.readFileSync(path.join(kit, 'setup/files', f), 'utf8');
 
+const settings = () => JSON.parse(fs.readFileSync(path.join(kit, 'setup/project.json'), 'utf8'));
+
 /** Where this kit lives, and so where updates come from: setup/project.json. */
 export function project() {
-  const { repository } = JSON.parse(fs.readFileSync(path.join(kit, 'setup/project.json'), 'utf8'));
+  const { repository } = settings();
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('setup/project.json must name the GitHub repository of this kit, as "owner/name".');
   return repository;
+}
+
+/** Who makes it, from the same file. All three may be left empty: then the page does not mention them. */
+export function maker({ maker = '', support = '', contact = '' } = settings()) {
+  if (maker && !/^\p{L}[\p{L} .-]*$/u.test(maker)) throw new Error('setup/project.json: "maker" is a name, in letters only');
+  if (support && !/^https:\/\/[\w.-]+\.[a-z]{2,}(?:\/[\w./~%?=&+-]*)?$/i.test(support)) throw new Error('setup/project.json: "support" must be a link that starts with https://');
+  if (contact && !/^[^\s@"'`\\<>]+@[^\s@"'`\\<>]+\.[^\s@"'`\\<>]+$/.test(contact)) throw new Error('setup/project.json: "contact" is not a mail address');
+  return { MAKER: maker, SUPPORT: support, CONTACT: contact };
 }
 
 function check(p) {
@@ -55,6 +65,8 @@ function namePattern({ name, otherNames }) {
 function blanks(p) {
   const calendars = p.calendars.map(c => `\`${c}\``).join(', ');
   return {
+    KIT: project(),
+    ...maker(),
     NAME: p.name,
     NAME_CAPS: p.name.toUpperCase(),
     NAME_PATTERN: namePattern(p),

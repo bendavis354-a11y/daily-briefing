@@ -32,6 +32,7 @@ export function judge(health, now = new Date()) {
     : ['FIX', `The lock on sending mail was OFF in that run. The task itself must hold ${repository || 'this repository'} and no other: see "The lock" in prompts/help.md.`]);
   if (/^NOT UPDATED/.test(health.update)) lines.push(['FIX', `Improvements do not arrive: ${health.update}`]);
   else if (health.update) lines.push(['OK', `Updates: ${health.update}`]);
+  for (const t of health.trouble || []) lines.push(['FIX', `Something went wrong in that run: ${t.replace(/^- /, '')}. If it happens again, see "Report a problem" in prompts/help.md.`]);
   return lines;
 }
 

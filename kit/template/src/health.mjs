@@ -1,11 +1,12 @@
 /**
  * What the last run left behind about itself: when it finished, with which version, whether
- * the lock on sending mail was on and what became of the update. Nothing from the mail.
+ * the lock on sending mail was on and what became of the update and what went wrong. Nothing from the mail.
  * save-memory.mjs writes it beside the memory and check.mjs reads it.
  */
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { version } from './person.mjs';
+import { lines as troubles } from './trouble.mjs';
 
 export const HEALTH_FILE = 'health.json';
 const LOCK = '/tmp/briefing-lock';
@@ -15,7 +16,8 @@ export const healthNow = (now = new Date()) => ({
   finishedAt: now.toISOString(),
   version,
   lock: now - Date.parse(read(LOCK)) < 6 * 3600000,
-  update: read('update-result.txt').trim()
+  update: read('update-result.txt').trim(),
+  trouble: troubles()
 });
 
 /** This repository as "owner/name", or '' if it is not on GitHub (a practice run). */

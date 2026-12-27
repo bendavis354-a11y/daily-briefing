@@ -15,6 +15,7 @@
  *
  * Usage: node src/merge-narrative.mjs [/tmp/brief.json]
  */
+import './trouble.mjs';
 import fs from 'node:fs';
 import { contradictions } from './thread-digest.mjs';
 import { resolveStories } from './stories.mjs';
@@ -44,6 +45,7 @@ if (run.kind === 'update') {
   const filled = fillUp(brief, JSON.parse(fs.readFileSync(updatePath, 'utf8')), run.generatedAt);
   if (filled.problems.length) fail(`the update leaves something open:\n  ${filled.problems.join('\n  ')}`);
   ({ brief, kept } = filled);
+  brief.quiet ||= !brief.items?.length; // nothing was waiting before, and nothing is now
 }
 
 // ── Structural validation (friendly errors for the agent) ────────────────────
@@ -56,7 +58,7 @@ for (const [i, it] of (brief.items || []).entries()) {
   }
 }
 if (brief.keyPoints && (!Array.isArray(brief.keyPoints) || brief.keyPoints.length > 5)) fail('"keyPoints" must be an array of at most 5 strings');
-if (!Array.isArray(brief.items) || brief.items.length === 0) fail('"items" must be a non-empty array (3–6 priority items)');
+if (!Array.isArray(brief.items) || (!brief.items.length && brief.quiet !== true)) fail('"items" must be a non-empty array (3–6 priority items). If nothing at all needs {{NAME}}, say so in "bottomLine" and add "quiet": true');
 if (brief.items.length > 6) fail(`${brief.items.length} items — cap is 6; demote the extras to otherDevelopments`);
 
 const STATUSES = ['action_required', 'awaiting_reply', 'monitoring', 'new', 'resolved'];

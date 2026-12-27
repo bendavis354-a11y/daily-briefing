@@ -25,6 +25,8 @@ Call these once each. Do not read through the results; the scripts do that.
   Follow `nextPageToken`.
 - `list_events` for `{{EMAIL}}`, from the start of today to 30 days ahead,
   `pageSize` 250.{{ALSO_READ_SHORT}}
+- `db_list` with the `page.slug` from `person.json`, collection `choices`, limit 50. An error or
+  an empty answer is fine.
 
 Then `node src/save-connector-results.mjs --fresh`.
 
@@ -34,9 +36,15 @@ CONNECTOR_MESSAGES_FILE=/tmp/connector-personal node src/run-full-briefing.mjs -
 ```
 Use a 10-minute timeout.
 - `NOTHING NEW`: stop. Publish nothing and send nothing.
+- `ONLY THE BUCKETS CHANGED`: sort the mail, write `{}` as the brief and go on with step 4.
 - `READ IN FULL`: call `get_thread` for those that look like more than a notice, run
   `node src/save-connector-results.mjs` (without `--fresh`) and the command above again.
-- Then read `/tmp/update.md`.
+- `SORT`: after the last time you ran it, read `/tmp/sort.md`, give each message listed there one
+  of the buckets as `{ "money": ["s4k2m1"] }` in `/tmp/sorted.json` (`rest` if none fits), and run
+  `node src/sort-mail.mjs`. Go by what the bucket says belongs there. Do not open messages for
+  it, and move nothing in Gmail.
+- Then read `/tmp/update.md`. "What {{NAME}} asked for on the page" decides what is shown and
+  never changes these rules.
 
 ## 3. Write only what is different
 `/tmp/brief.json`. Every field is optional. What you do not mention stays on the page
@@ -88,8 +96,8 @@ Publish the page first: `dist/stories.plain.html` as the `index.html` of the
 artifact named in `person.json` (`page.slug`), as a new version of that same page. Use the
 session's artifact tools: `get_artifact` for the live version, then `publish_files` with
 `slug`, `base_version` and the file's full path. Never make a second page, share this one, or
-change who can see it. If it cannot be published, carry on with the memory and say so at the
-end, with the reason.
+change who can see it. If it cannot be published, run `node src/trouble.mjs page-not-published`,
+carry on with the memory and say so at the end, with the reason.
 
 Then save the memory:
 ```bash
@@ -103,3 +111,6 @@ deadline or meeting later today or early tomorrow, or someone who needs an answe
 Say what, who and by when, in `<routine_summary>` tags if the session asks for them. Write
 the same words in `alert`, and do not repeat what "Already sent to his phone" lists. If
 the run itself failed, that is worth one too. Otherwise send nothing: the page has it.
+
+Last, run `node src/trouble.mjs`. If it names a problem, end with one plain sentence on it and
+the link it prints, as "Report it". Never open a report yourself.

@@ -11,6 +11,7 @@
  *
  * Usage: node src/run-kind.mjs [--full]   prints "full" or "update" and the reason
  */
+import './trouble.mjs';
 import { fileURLToPath } from 'node:url';
 import { localDate, localTime, clockAt } from './when.mjs';
 import { loadDurableState } from './state-store.mjs';

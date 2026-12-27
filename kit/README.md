@@ -21,14 +21,36 @@ and the page as `dist/setup-page.html`; that one is published as a Claude artifa
   changing the calendar, a `CLAUDE.md` and a README.
 - `template/prompts/help.md`: what a person's Claude does when they say the briefing did not
   come, or want something changed. `template/src/check.mjs` tells it what is not in order.
-- `setup/project.json`: where this kit lives. Copies look for updates there.
+- `setup/project.json`: where this kit lives, and what the page says about its maker: `maker` (a
+  name), `support` (a link for donations) and `contact` (an address for private feedback). An empty
+  one is not mentioned. Copies look for updates at `repository`.
 - `setup/practice.mjs`: a whole briefing from invented mail. The tests use it, and every copy
   does before it accepts an update.
+
+- `setup/scan.mjs`: looks for bugs. It plays whole mornings with invented mail (`setup/invented.mjs`),
+  busy, empty and broken ones, opens the pages as a phone and a computer and presses the buttons.
 
 ```bash
 npm install
 npm test
+npm run scan
 ```
+
+## Buckets and choices
+
+A person sorts their mail into buckets on the page, and says there what matters to them. The page
+keeps that in its own store (`choices/buckets`, `moves`, `wishes`, `page`), which only they and
+their Claude can open. Each run reads it with `db_list`, sorts what is new (`src/buckets.mjs`,
+`src/sort-mail.mjs`) and remembers who always goes where. Nothing is moved in Gmail.
+
+## When something goes wrong
+
+1. A script that crashes notes where and what kind of error, never what it was reading
+   (`src/trouble.mjs`). The page and the run's last message then offer **Report it**.
+2. That opens a new issue here, filled in. The person sees all of it and sends it themselves.
+3. The scheduled task "Briefing bugs" reads issues, runs the scan, mends what it finds and prepares
+   a pull request (`.claude/skills/find-and-fix/SKILL.md`). Merging it sends the mended version to
+   everyone, with their next briefing.
 
 ## Sending an improvement out
 
@@ -48,7 +70,7 @@ version it has. If one fails in a real run, that copy goes back by itself.
 
 Copies in use depend on `setup/release.json` (`version`, `commit`, `changes`, `files`, `trial`),
 on `node setup/new-person.mjs` with `--for` and `--change`, on `src/run-kind.mjs` with the two
-prompts it leads to, on `prompts/help.md`, `src/check.mjs` and `src/save-memory.mjs`, and on
+prompts it leads to, on `prompts/help.md`, `src/check.mjs`, `src/buckets.mjs` with `--start` and `src/save-memory.mjs`, and on
 the result line of `update.mjs`. Keep those working, and keep this repository's name and address.
 
 Whoever can merge here decides what runs in everyone's briefing. Protect the account.

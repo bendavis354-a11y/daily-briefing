@@ -3,16 +3,20 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { copyFor } from './new-person.mjs';
+import { copyFor, maker } from './new-person.mjs';
 import { startText } from './page.mjs';
 import { essentials, practise } from './practice.mjs';
+import { describe, scrub } from '../template/src/trouble.mjs';
 
+process.removeAllListeners('uncaughtExceptionMonitor'); // a failed check here is nobody's trouble
 let passed = 0;
 // Pages are large, so a failed check says which words it was about and not the whole page.
 const has = (text, words) => assert.ok(words.test(text), `not found: ${words}`);
 const hasNot = (text, words) => assert.ok(!words.test(text), `should not be there: ${(text.match(words) || [])[0]} … ${text.slice(Math.max(0, text.search(words) - 80), text.search(words) + 80)}`);
 const ok = (what, fn) => { fn(); passed++; console.log(`  ok  ${what}`); };
 
+const file = f => fileURLToPath(new URL(f, import.meta.url));
+const settings = JSON.parse(fs.readFileSync(file('project.json'), 'utf8'));
 const people = [
   { person: { name: 'Maria', otherNames: ['Mari'], email: 'maria@gmail.com', timezone: 'America/Chicago', pronouns: 'she/her' }, threePm: '2027-07-14T20:00:00.000Z' },
   { person: { name: 'José', email: 'jose@school.example', timezone: 'Asia/Kolkata', calendars: ['family@group.calendar.google.com'] }, threePm: '2027-07-14T09:30:00.000Z' }
@@ -58,6 +62,22 @@ for (const { person, threePm } of people) {
     has(r.update, /go ahead/i);
     has(r.updated, /told Joan to go ahead/);
   });
+  ok('mail is sorted into their buckets: rules first, then what the run decided', () => {
+    has(r.log, /^SORT 1 message/m);
+    has(r.sort, /^- garden: Garden\. Seeds and fences|garden: /m);
+    hasNot(r.sort, /Tomas|clover/);
+    has(r.sortRefused, /gardn/);
+    has(r.sorted, /Sorted 1 of 1/);
+    const given = JSON.parse(r.page.match(/<script type="application\/json" id="briefing-data">([\s\S]*?)<\/script>/)[1]);
+    assert.deepStrictEqual(given.choices.buckets.list.map(b => b.name), ['Garden', 'Letters']); // the nameless one is left out
+    assert.ok(given.rows.length === 2 && given.rows.every(x => x[7] === 'garden'), JSON.stringify(given.rows));
+  });
+  ok('what they asked for on the page reaches the run', () => has(r.digest, new RegExp(`What ${person.name} asked for on the page\\n- Always tell about: Anything about the fence`)));
+  ok('the page has its introduction, a way to report a problem, and asks for nothing', () => {
+    has(r.page, new RegExp(`Hello ${person.name}\\.`));
+    has(r.page, /github\.com\/[\w.-]+\/[\w.-]+\/issues\/new/);
+    if (!settings.support) hasNot(r.page, /id="support-card"|Support this work/);
+  });
   ok('three in the afternoon is three where they live', () => assert.strictEqual(new Date(r.proposal.start).toISOString(), threePm));
   ok('the instructions name them, their mailbox and calendars, and leave no blank', () => {
     const all = Object.values(r.prompts).join('\n');
@@ -66,7 +86,17 @@ for (const { person, threePm } of people) {
     hasNot(all, /\{\{|undefined/i);
   });
 }
-const file = f => fileURLToPath(new URL(f, import.meta.url));
+ok('a note about a crash says where, and nothing of what was being read', () => {
+  for (const [words, gone] of [["Cannot read properties of undefined (reading 'Joan Reyes')", /Joan/], ['maria@gmail.com is not a function', /maria/], ['Invalid time value 1354819', /135/], ['"Dinner at Ana\u00f1a" is not iterable', /Dinner|Ana/]]) hasNot(scrub(words), gone);
+  has(scrub("Cannot read properties of undefined (reading 'length')"), /reading 'length'/);
+  assert.strictEqual(describe(new Error('Letter from Joan')), 'Error');
+  hasNot(describe(new SyntaxError('Unexpected token J, "Joan writes" is not valid JSON')), /Joan/);
+});
+ok('the maker, the link for support and the address are optional and checked', () => {
+  assert.deepStrictEqual(maker({}), { MAKER: '', SUPPORT: '', CONTACT: '' });
+  assert.strictEqual(maker({ support: 'https://ko-fi.com/robin' }).SUPPORT, 'https://ko-fi.com/robin');
+  for (const bad of [{ support: 'http://ko-fi.com/robin' }, { support: 'javascript:alert(1)' }, { support: 'https://ko-fi.com/"><b>' }, { maker: "x', y: '" }, { contact: 'robin' }]) assert.throws(() => maker(bad), /setup\/project\.json/);
+});
 ok('the lock lets reading through and nothing that changes, sends or deletes', () => {
   const guard = input => spawnSync(process.execPath, [file('files/guard.mjs')], { input }).status;
   const status = tool => guard(JSON.stringify({ tool_name: tool }));

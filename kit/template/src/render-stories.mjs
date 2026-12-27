@@ -5,6 +5,7 @@
  *   Your turn        Background, Development, Assessment, Action items, and a
  *                    fold with the whole trail: what was asked, where people
  *                    stand, how it got here
+ *   Mail             how many new messages each bucket holds, and the mail page
  *   Tasks            what comes first, and the task page: everything still open, to
  *                    search, sort and filter, with what was done and set aside
  *   Good to know     minor matters, routine mail in one line
@@ -16,6 +17,7 @@
  *
  * Usage: node src/render-stories.mjs   (BRIEFING_JSON, PLAIN_STORIES_HTML)
  */
+import './trouble.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +25,7 @@ import { kitCss, kitParts } from './action-kit.mjs';
 import { gmailThreadUrl, openAs } from './home-account.mjs';
 import { linkRoutingJs } from './link-routing.mjs';
 import { buildActions, buildWeek, calendarForm, clip, dueWords, freshness, gaps, isYours, orderStories, storyOf } from './page-facts.mjs';
+import { anyTrouble, footerButtons, mailPage, mailSide, pageData, startPage, supportCard, talkPage, troubleNote, watchErrors } from './page-extras.mjs';
 import { version } from './person.mjs';
 import { clock, clockAt, localDate, localTime, longDay, monthDay, spokenWhen } from './when.mjs';
 
@@ -100,7 +103,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
   const taskPage = `
 <dialog id="task-page" aria-labelledby="task-title">
   <div class="task-top"><div class="wrap">
-    <div class="bar"><h2 id="task-title">Tasks</h2><button type="button" class="check" id="task-close">Back to the briefing</button></div>
+    <div class="bar"><h2 id="task-title" tabindex="-1" autofocus>Tasks</h2><button type="button" class="check" data-close>Back to the briefing</button></div>
     ${choice('tab', 'Which tasks', [['open', 'To do <span class="n"></span>'], ['done', 'Done <span class="n"></span>'], ['aside', 'Set aside <span class="n"></span>']])}
     <div class="tools">
       <label><span>Search</span><input type="search" id="task-find" placeholder="Name or word" autocomplete="off"></label>
@@ -129,7 +132,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
       <p class="small">When your mail or calendar shows one is done, it is ticked for you, with the reason. Tick the rest yourself.</p>
       ${first.map(g => `<div class="group" data-holds=".row"><h3>${esc(g.name)}</h3><ul>${g.rows.map(r => row(r, g.name)).join('')}</ul></div>`).join('')}
       ${!actions.total ? '<p class="know-list">Nothing is waiting on you.</p>' : ''}
-      <button type="button" class="open-tasks">Open the task page</button>
+      <button type="button" class="big-btn open-tasks">Open the task page</button>
     </section>`;
 
   // ── stories ────────────────────────────────────────────────────────────────
@@ -274,17 +277,18 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Daily briefing</title>
-<meta name="claude:search" content="A private daily briefing: the bottom line, the week ahead, one story for each open matter with its sources, and a list of tasks to tick off.">
+<meta name="claude:search" content="A private daily briefing: the bottom line, the week ahead, one story for each open matter with its sources, a list of tasks to tick off, and the week's mail sorted into buckets.">
 <style>@font-face{font-family:'Schibsted Grotesk';font-weight:400 900;src:url(data:font/woff2;base64,${asset('../assets/schibsted-grotesk.woff2').toString('base64')}) format('woff2')}
 ${kitCss()}
 ${asset('page/page.css')}</style>
 </head>
 <body data-written="${esc(meta.generatedAt)}" data-date="${esc(today)}" data-schedule="${esc(schedule || '')}" data-signs="${esc(JSON.stringify(sections.signs || []))}">
+${watchErrors}
 <header><div class="wrap">
   <div class="bar"><div><span class="name">Daily briefing</span><span class="date">${esc(longDay(today))}</span></div>
-    <div><span class="small" id="state" role="status">${meta.kind === 'update' ? 'Updated' : 'Written'} at ${esc(clockAt(Date.parse(meta.generatedAt)))}</span><button type="button" class="check open-tasks">Tasks (<span class="open-count">${actions.total}</span>)</button><button type="button" id="check" hidden></button></div></div>
+    <div><span class="small" id="state" role="status">${meta.kind === 'update' ? 'Updated' : 'Written'} at ${esc(clockAt(Date.parse(meta.generatedAt)))}</span><span class="nav"><button type="button" class="check open-mail">Mail (<span class="mail-count">0</span>)</button><button type="button" class="check open-tasks">Tasks (<span class="open-count">${actions.total}</span>)</button><button type="button" class="check open-start" data-at="read">Settings</button><button type="button" class="check open-talk">Feedback</button></span><button type="button" id="check" hidden></button></div></div>
   <div class="newer" id="newer" role="status" hidden><p>A newer briefing is ready.</p><button type="button" class="kit-btn" id="show-newer">Show it now</button></div>
-  <div class="note"${missing.length ? '' : ' hidden'}><p id="late" hidden></p>${missing.map(m => `<p>${esc(m)}</p>`).join('')}</div>
+  <div class="note"${missing.length || anyTrouble() ? '' : ' hidden'}><p id="late" hidden></p>${missing.map(m => `<p>${esc(m)}</p>`).join('')}${troubleNote()}</div>
   <div class="bottom-line"><p>Bottom line</p><h1>${esc(brief.bottomLine)}</h1></div>
   <div><div class="week" tabindex="0" role="group" aria-label="The week ahead. Pick a day."><div class="days">${strip}</div></div>${panels}</div>
 </div></header>
@@ -294,16 +298,19 @@ ${asset('page/page.css')}</style>
     <div class="stories">${mine.map(i => story(i, true)).join('') || '<p class="rule empty">No story is waiting on you today.</p>'}${mine.length ? '<p class="rule empty" id="none-here" hidden>No story is waiting on you in this account.</p>' : ''}</div>
     <aside>
       <section class="rule" id="new-mail" hidden><h2>New since this was written</h2><div class="know-list" id="new-list"></div><p class="small">Not weighed in the briefing. Where a story covers it, the message is shown there too.</p></section>
-      ${actionList}
+      ${actionList}${mailSide()}
       ${proposals.length ? `<section class="rule"><h2>Maybe a plan</h2><p class="small">These messages seem to suggest a time. Nothing is added until you save it in Calendar.</p>${proposals.map(proposal).join('')}<p id="prop-none" hidden>None left to look at.</p></section>` : ''}
       ${known.length ? `<section class="rule"><h2>Good to know</h2><div class="know-list">${known.join('')}</div></section>` : ''}
     </aside>
   ${theirs.length ? `<section class="rule others" data-holds=".story"><h2>Waiting on others</h2><div class="grid">${theirs.map(i => story(i, false)).join('')}</div></section>` : ''}
   </div>
-  <footer>${esc(freshness(page))} Nothing is sent or scheduled for you. Version ${version}.</footer>
+  ${supportCard()}
+  <footer>${esc(freshness(page))} Nothing is sent or scheduled for you. Version ${version}.${footerButtons()}</footer>
 </main>
-${taskPage}
+${taskPage}${mailPage()}${startPage()}${talkPage()}
+${pageData(page, personal)}
 <script>${asset('page/page.js')}</script>
+${['choices', 'mail', 'start', 'talk'].map(f => `<script>${asset(`page/${f}.js`)}</script>`).join('\n')}
 <script>${linkRoutingJs(personal).replaceAll('</', '<\\/')}</script>
 </body>
 </html>`;

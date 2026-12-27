@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test setup/new-person.test.mjs setup/update.test.mjs",
-    "page": "node setup/page.mjs"
+    "page": "node setup/page.mjs",
+    "scan": "node setup/scan.mjs"
   },
   "dependencies": {
     "ajv": "^8.17.1"

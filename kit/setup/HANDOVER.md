@@ -26,7 +26,8 @@ This is my permission for all of the following:
 - create one **private** GitHub repository in my account, called `daily-briefing`, put the
   briefing's files on its `main` branch in this setup, and keep its memory on its
   `claude/briefing` branch;
-- publish one **private** page in my Claude account;
+- publish one **private** page in my Claude account, with a small private store of its own for
+  what I choose on it;
 - create one scheduled task that writes the briefing each morning, and run it once as a test;
 - fetch improvements automatically. My friend sends out new versions of the briefing from the
   public GitHub project `{{REPOSITORY}}`. Before each run, my copy may take
@@ -83,13 +84,18 @@ From my calendar list and my last two weeks of mail, work out:
   (like `America/Chicago`);
 - other calendars I own or use, such as a family one. Leave out holidays and birthdays;
 - four or five sentences about me for the briefing: what I do, who I deal with most, and what
-  is going on now. Facts from the mail only.
+  is going on now. Facts from the mail only;
+- the buckets my mail should be sorted into, four to eight of them. If I sort my mail with
+  labels in Gmail (`list_labels`), start from the ones I use, with the label's id as `label`.
+  Otherwise make them from what I really get, like "Customers", "School" or "Bills". Each needs a
+  short `name` and an `about` that says in one sentence what belongs there. What fits nowhere has
+  a place of its own already.
 
 Do not guess my pronouns from my name. Use they/them unless my own signature gives them or I
 tell you.
 
-Tell me in a few lines what you found and that the briefing will come every morning just after
-6. Say I can correct any of it at any time. Do not wait for an answer.
+Tell me in a few lines what you found, which buckets you chose, and that the briefing will come
+every morning just after 6. Say I can correct any of it at any time, the buckets on the page itself. Do not wait for an answer.
 
 ## Step 3. Make my private repository
 
@@ -146,7 +152,14 @@ again. After that, follow "Change a detail" in `prompts/help.md`.
 
 In my repository, follow `prompts/routine-prompt.md` from Step 1 to Step 4, as a full
 briefing. Use what you learned about me in step 2 above. There is no memory yet, which is
-normal the first time.
+normal the first time. Before its Step 1, set the buckets you found:
+
+```bash
+node src/buckets.mjs --start '[{"name":"…","about":"…","label":"only if it comes from one"}]'
+```
+
+It prints what to write into the page's store later. With hundreds of messages to sort, take
+`/tmp/sort.md` in parts.
 
 Its Step 5 is different this once, because there is no page yet:
 
@@ -155,7 +168,11 @@ Its Step 5 is different this once, because there is no page yet:
 2. Publish `dist/stories.plain.html` with `publish_files` as `index.html`, title
    `Daily briefing`, icon `calendar`, and no `slug`. Check with `get_artifact` that only I can
    open it.
-3. Write its slug and address into `person.json`, under `page`.
+3. Give the page its store: `read_declaration` with the slug, then `declare_capabilities` with that
+   version as `base_version` and `{"db": {}}`. Then write my buckets there with `db_write`, exactly as
+   the script printed them, and read them back with `db_list`, collection `choices`. If a page of mine
+   cannot have a store, carry on: the briefing works with these buckets, and I change them by asking.
+   Write its slug and address into `person.json`, under `page`.
 4. Commit everything and push it to `main`. I allow this for the setup only. First check with
    `git status` that no `state.enc`, `briefing.json` or `dist/` is included.
 5. Save the memory: `node src/run-state-update.mjs`, then `node src/save-memory.mjs`. It will
@@ -234,6 +251,7 @@ needed. Do not wait in a loop. **It worked if all of this is true:**
 
 - the run finished without waiting for a permission;
 - the page has a newer version (`get_artifact`), and only I can open it;
+- `db_list` still shows my buckets, and the run did not say that my choices were not read;
 - `node src/check.mjs` in my repository says "Everything is in order." That includes the lock,
   the memory and the updates.
 
@@ -245,13 +263,16 @@ worked. If it cannot be made to work, say so plainly.
 
 In a few short lines:
 
-- the link to my page, and that I should bookmark it. The page is only for me;
+- the link to my page, and that I should bookmark it. The page is only for me. The first time, it
+  shows me around and lets me change my buckets and say what matters to me;
 - when it is rewritten, and that each run uses some of my Claude plan;
 - **if anything is wrong or should change:** open https://claude.ai/code , choose
   `daily-briefing`, and say it in my own words, like "my briefing didn't come", "send it at 7"
   or "stop it for two weeks". No need to keep this conversation;
 - that improvements arrive by themselves. The version number is at the bottom of the page;
-- that ticks I put on the page stay on the device where I put them;
+- that ticks I put on the page stay on the device where I put them, while buckets and wishes are
+  kept for all of them;
+- that **Feedback** at the top of the page is for anything that is wrong or could be better;
 - that it only reads: it never sends, answers or schedules anything;
 - to keep the `daily-briefing` repository private and otherwise leave it alone. It holds the
   briefing's memory.

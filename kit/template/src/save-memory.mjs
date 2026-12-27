@@ -10,6 +10,7 @@
  *
  * Works in a temporary checkout, so the files in use are not disturbed.
  */
+import './trouble.mjs';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { PROGRAM } from '../update.mjs';
