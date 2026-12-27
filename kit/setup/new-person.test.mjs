@@ -1,6 +1,10 @@
-/** Sets the briefing up for two made-up people and checks what practice.mjs did with it. */
+/** Sets the briefing up for two made-up people and checks what practice.mjs did with it, and the lock. */
 import assert from 'node:assert';
+import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { copyFor } from './new-person.mjs';
+import { startText } from './page.mjs';
 import { essentials, practise } from './practice.mjs';
 
 let passed = 0;
@@ -37,10 +41,18 @@ for (const { person, threePm } of people) {
   });
   ok('the memory is saved to its own branch and opens with their key alone', () => {
     has(r.memory, /saved to claude\/briefing/);
-    assert.strictEqual(r.branch, 'state.enc');
+    assert.strictEqual(r.branch, 'health.json\nstate.enc');
     assert.ok(r.person.memoryKey.length >= 40);
     has(r.memoryAgain, /saved to claude\/briefing/);
     has(r.unreachable, /could not be reached, and starting without it would replace it/);
+  });
+  ok('the check says what is in order, and that the lock was off in a run without it', () => {
+    has(r.check, /^OK +The memory opens\. It knows 2 conversations/m);
+    has(r.check, /^OK +The last run finished on .*with version 0/m);
+    has(r.check, /^FIX +The lock on sending mail was OFF in that run/m);
+    has(r.check, /^TO DO +There is no page yet/m);
+    has(r.checkAfterLock, /^OK +The lock on sending mail was on in that run/m);
+    hasNot(r.check + r.checkAfterLock, /fence|Joan|memoryKey|undefined/i);
   });
   ok('an update sees their answer and rewrites the story', () => {
     has(r.update, /go ahead/i);
@@ -54,6 +66,21 @@ for (const { person, threePm } of people) {
     hasNot(all, /\{\{|undefined/i);
   });
 }
+const file = f => fileURLToPath(new URL(f, import.meta.url));
+ok('the lock lets reading through and nothing that changes, sends or deletes', () => {
+  const guard = input => spawnSync(process.execPath, [file('files/guard.mjs')], { input }).status;
+  const status = tool => guard(JSON.stringify({ tool_name: tool }));
+  for (const t of ['mcp__Gmail__search_threads', 'mcp__Gmail__get_thread', 'mcp__Google_Calendar__list_events', 'mcp__claude_ai_Gmail__search_threads', 'mcp__claude-artifacts__publish_files', 'mcp__claude-code-remote__send_later']) assert.strictEqual(status(t), 0, t);
+  for (const t of ['mcp__Gmail__send_message', 'mcp__Gmail__reply', 'mcp__Gmail__create_draft', 'mcp__Gmail__untrash_thread', 'mcp__claude_ai_Gmail__send_message', 'mcp__Google_Calendar__respond_to_event', 'mcp__Google_Drive__share_file', 'mcp__Slack__post_message', 'mcp__Gmail__budget_', '']) assert.strictEqual(status(t), 2, t);
+  assert.strictEqual(guard('not json'), 2);
+  const { hooks: { PreToolUse: [hook] } } = JSON.parse(fs.readFileSync(file('files/settings.json'), 'utf8'));
+  assert.ok(new RegExp(hook.matcher).test('mcp__Gmail__send_message'));
+  assert.strictEqual(hook.hooks[0].onFailure, 'block');
+});
+ok('the text the setup button opens is the present one', () => {
+  hasNot(startText(), /\{\{/);
+  if (fs.existsSync(file('START.md'))) assert.ok(fs.readFileSync(file('START.md'), 'utf8') === startText(), 'setup/START.md is old: npm run page, and commit it');
+});
 assert.throws(() => copyFor('/nowhere', { name: `D'Arcy`, email: 'a@b.example', timezone: 'America/Chicago' }), /letters only/);
 assert.throws(() => copyFor('/nowhere', { name: 'Ann', email: 'a@b.example', timezone: 'Central' }), /timezone/);
 passed++;

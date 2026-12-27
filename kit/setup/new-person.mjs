@@ -3,13 +3,16 @@
  *
  *   node setup/new-person.mjs <folder> '{"name":"Maria","email":"maria@example.com","timezone":"America/Chicago"}' [release.json]
  *   node setup/new-person.mjs --for <person.json> <folder>
+ *   node setup/new-person.mjs --change <their folder> '{"timezone":"America/Denver"}' <release.json>
  *
- * The second form is what their update.mjs calls: it practises with invented mail and, if
- * that works, writes the new version of what an update may replace. Copies already in use
- * depend on that form, so keep it working.
+ * --for is what their update.mjs calls: it practises with invented mail and, if that
+ * works, writes the new version of what an update may replace. Copies already in use
+ * depend on that form, so keep it working. --change corrects a detail in a copy that is in
+ * use. It keeps the memory's key and the page, and renews the files no update replaces.
  *
  * Also accepted: "otherNames" (["Mari"], what people call them in mail), "pronouns"
- * ("she/her"; they/them if left out) and "calendars" (ids of further calendars to read).
+ * ("she/her"; they/them if left out), "calendars" (ids of further calendars to read) and
+ * "first" (true: gets new versions before everyone else).
  *
  * A copy reads one mailbox, through the Gmail connector, and its page is a private page in
  * the person's own Claude account. Its repository must be private: person.json holds the
@@ -17,6 +20,7 @@
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -83,18 +87,32 @@ export function programFor(target, input, release = {}) {
   return p;
 }
 
-/** A whole new copy, with the files that stay as they are from then on. */
-export function copyFor(target, input, release) {
+/** A whole new copy, with the files that stay as they are from then on. `old` is the person.json it replaces. */
+export function copyFor(target, input, release, old = {}) {
   if (fs.existsSync(path.join(target, 'person.json'))) throw new Error(`${target} already holds a briefing.`);
   const from = `https://github.com/${project()}`;
   const p = programFor(target, input, release);
   const write = (f, data) => { const to = path.join(target, f); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, data); };
   write('update.mjs', own('update.mjs'));
   write('.claude/settings.json', own('settings.json'));
-  write('README.md', own('README.md').replaceAll('NAME', p.name));
-  write('.gitignore', 'node_modules/\npackage-lock.json\ndist/\nbriefing.json\nstate.enc\nrefused.json\n');
+  write('.claude/guard.mjs', own('guard.mjs'));
+  for (const f of ['README.md', 'CLAUDE.md']) write(f, own(f).replaceAll('NAME', p.name));
+  write('.gitignore', 'node_modules/\npackage-lock.json\ndist/\nbriefing.json\nstate.enc\nrefused.json\nupdate-result.txt\n');
   const label = /@(gmail|googlemail)\.com$/i.test(p.email) ? 'Personal' : 'Mail';
-  write('person.json', `${JSON.stringify({ name: p.name, otherNames: p.otherNames, email: p.email, label, timezone: p.timezone, pronouns: p.pronouns, calendars: p.calendars, memoryKey: crypto.randomBytes(32).toString('base64url'), page: { slug: '', url: '' }, updates: { from } }, null, 2)}\n`);
+  write('person.json', `${JSON.stringify({ name: p.name, otherNames: p.otherNames, email: p.email, label, timezone: p.timezone, pronouns: p.pronouns, calendars: p.calendars, memoryKey: old.memoryKey || crypto.randomBytes(32).toString('base64url'), page: old.page || { slug: '', url: '' }, updates: old.updates || { from, ...(p.first === true && { first: true }) } }, null, 2)}\n`);
+}
+
+/** Correct details in a copy that is in use. */
+export function changeFor(target, changes, release) {
+  const old = JSON.parse(fs.readFileSync(path.join(target, 'person.json'), 'utf8'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'briefing-change-'));
+  try {
+    copyFor(tmp, { ...old, ...changes }, release, old);
+    for (const f of fs.readdirSync(tmp)) {
+      fs.rmSync(path.join(target, f), { recursive: true, force: true });
+      fs.cpSync(path.join(tmp, f), path.join(target, f), { recursive: true });
+    }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
 async function main(args) {
@@ -104,6 +122,9 @@ async function main(args) {
     essentials(await practise(person));
     programFor(path.resolve(args[2]), person);
     console.log('Practised, and written.');
+  } else if (args[0] === '--change' && args.length === 4) {
+    changeFor(path.resolve(args[1]), JSON.parse(args[2]), JSON.parse(fs.readFileSync(args[3], 'utf8')));
+    console.log('Changed. It counts once it is on main.');
   } else if (args.length === 2 || args.length === 3) {
     copyFor(path.resolve(args[0]), JSON.parse(args[1]), args[2] && JSON.parse(fs.readFileSync(args[2], 'utf8')));
     console.log(`The briefing is ready in ${path.resolve(args[0])}. Nothing is published yet.`);

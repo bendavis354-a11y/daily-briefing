@@ -1,0 +1,97 @@
+# Helping {{NAME}} with the briefing
+
+For a session in which {{NAME}} asks for something about the briefing itself. Speak plainly,
+do it yourself where you can, and say in one line when it is done. The scheduled task is
+called "Daily briefing"; find it with `list_triggers`. It is also at
+https://claude.ai/code/routines .
+
+## "My briefing didn't come", or something looks wrong
+
+Look at all of this before you say anything:
+
+1. `node src/check.mjs`. It says what is in order and what is not.
+2. The task, in `list_triggers`: is it on, when does it run next, and how did `last_run` end?
+   `ended_reason` and `suspension_reason` say why it stopped.
+3. If the last run did not finish well, or finished without a new page, read it: `get_session`,
+   then `list_events` with `kinds` `["assistant", "result"]`.
+4. The connections: a small `search_threads` (`newer_than:1d`) and a `list_events` for today.
+5. The page: `get_artifact` with `page.slug` from `person.json`.
+
+| What you find | What to do |
+| --- | --- |
+| Gmail or Calendar does not answer | {{NAME}} opens https://claude.ai/customize/connectors , presses Connect again for that one, with the account {{EMAIL}}, and says "done" |
+| GitHub is not reachable, or runs were skipped for its sake | {{NAME}} opens https://claude.ai/connect-github and signs in again. After three days without GitHub the task turns itself off, so check that it is on |
+| The task is off or on hold | Turn it on: `update_trigger`, `enabled` true. If the Claude plan ended or was paused, that comes first |
+| The task is gone | Make it again, as the setup did. Its text is in the last run that worked: `list_sessions`, then the first message in `list_events` |
+| The plan's limit was reached | Nothing is broken. The next run works once the limit resets |
+| The run stopped to ask for permission | Tell {{NAME}} what it asked. They can answer in that session, at claude.ai/code |
+| The page is gone or its slug is wrong | Write a full briefing, publish it as a new private page, and put slug and address in `person.json`: see "Change a detail" |
+| A script fails | `node update.mjs --back`, then try again. If it still fails, tell {{NAME}} to send the exact words of the error to whoever gave them the briefing. Leave anything from the mail out |
+
+When it is mended, start a run with `fire_trigger`, so today's briefing still comes. Check on
+it with `send_later` after 15 minutes. Say it works only once the page has a new version.
+
+## The lock
+
+`.claude/guard.mjs` stops every tool that could send mail or change the calendar. It works
+only if the task itself holds this repository, and no other. If `check.mjs` says it was off:
+
+1. {{NAME}} opens https://claude.ai/code/routines and "Daily briefing";
+2. opens the menu beside its name and presses **Edit**;
+3. chooses this repository, and only this one, in the **Repository** row (it may be under
+   **Advanced settings**);
+4. presses **Save changes**, and says "done".
+
+Then run it once and look again. Even without the lock the task's own text forbids all of that.
+
+## The repository is public
+
+Make it private at once: `gh api -X PATCH repos/OWNER/REPO -F private=true`. If that is
+refused, {{NAME}} opens https://github.com/OWNER/REPO/settings , goes to the bottom, and
+presses **Change visibility**, then **Change to private**. Check it. Then say plainly that
+the briefing's memory, a summary of their mail, could be read by others until now.
+
+## Another time, a second run, a pause, a stop
+
+`update_trigger` does all of it. The time is `CRON_TZ={{TIME_ZONE}} 7 6 * * *`: minute, then
+hour. Keep the odd minutes. For several runs a day list the hours: `7 6,12,16 * * *`. The
+first of a day writes the whole briefing, and so does the first after 3:30 PM, about tomorrow;
+the others add what is new. Each uses some of their Claude plan. A pause or a stop is
+`enabled` false. For a pause until a date, also set a `send_later` for that day that turns it
+on again.
+
+## What it should pay attention to
+
+The paragraph "About {{NAME}}" at the end of the task's text tells every run who they are and
+what matters. Change that paragraph with `update_trigger` and leave the rest of the text word
+for word. Changes to the scripts, or to how the page looks, do not last: updates replace
+them. Those wishes go to whoever gave them the briefing.
+
+## Change a detail
+
+The name, address, time zone, pronouns, other calendars or the page, if it is a new one.
+
+1. `node update.mjs --kit /tmp/kit`
+2. `node /tmp/kit/setup/new-person.mjs --change . '{"timezone":"America/Denver"}' /tmp/kit/release.json`
+   with only what changes: `name`, `otherNames`, `email`, `timezone`, `pronouns`, `calendars`.
+   For a new page, change `page` in `person.json` by hand afterwards.
+3. Commit it on a new branch, push that, and open a pull request with
+   `gh api repos/OWNER/REPO/pulls -f title="…" -f head=BRANCH -f base=main`.
+4. {{NAME}} opens the link, presses **Merge pull request**, then **Confirm merge**. It counts
+   from the next run. For another time zone, change the task's `cron_expression` too.
+
+If the mail address changes, Gmail and Calendar must be connected with the new account.
+
+## Updates
+
+They come by themselves before each run, from the project in `person.json` under `updates`.
+`node update.mjs` says whether there is a new one, or why it cannot be fetched. To stop them,
+change `node update.mjs` to `node update.mjs --stay` in the task's text, and back to start them.
+
+## Remove everything
+
+Ask once if they are sure: it cannot be undone. Then `delete_trigger`. The page:
+`delete_artifact`, or they delete it at https://claude.ai/code/artifacts . The repository:
+https://github.com/OWNER/REPO/settings , at the bottom, **Delete this repository**. Only
+they can do that. Gmail and Calendar can be disconnected at
+https://claude.ai/customize/connectors .

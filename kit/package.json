@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node setup/new-person.test.mjs && node setup/update.test.mjs",
+    "test": "node --test setup/new-person.test.mjs setup/update.test.mjs",
     "page": "node setup/page.mjs"
   },
   "dependencies": {

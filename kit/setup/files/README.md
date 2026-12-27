@@ -12,10 +12,13 @@ NAME's mail, together with the key that opens it.
 - The `claude/briefing` branch: the memory, saved after every run, and the newest version
   of the briefing once an update has arrived.
 - `update.mjs`: fetches improvements before each run, from the public repository named in
-  `person.json`. It replaces the prompts and scripts, and never `person.json`, itself or the
-  blocks in `.claude/settings.json`. To stop updates, change `node update.mjs` to
-  `node update.mjs --stay` in the scheduled task.
+  `person.json`. It replaces the prompts and scripts and nothing else.
+- `.claude/`: the lock. It stops Claude from sending mail or changing the calendar here.
 
-To change the time, pause it or stop it: https://claude.ai/code/routines
+**If something is wrong or should change:** open https://claude.ai/code , choose this
+repository, and say it in your own words. "My briefing didn't come." "Send it at 7."
+"Stop the updates."
+
+The scheduled task itself is at https://claude.ai/code/routines
 
 It only reads. It never sends mail, writes drafts or changes the calendar.

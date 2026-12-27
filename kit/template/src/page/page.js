@@ -300,7 +300,8 @@
     var late = byId('late');
     late.textContent = days === 1
       ? (document.body.getAttribute('data-schedule') === 'today' ? 'This was written yesterday, so “today” on this page means yesterday.' : 'This was written yesterday, so “tomorrow” on this page means today.')
-      : 'This was written ' + days + ' days ago. A newer briefing has not come through, so some of it may be out of date.';
+      : 'This was written ' + days + ' days ago, so some of it may be out of date.';
+    late.textContent += ' If no new one comes, open claude.ai/code, choose your folder “daily-briefing” and write: “My briefing didn’t come.”';
     late.parentNode.hidden = false;
     late.hidden = false;
     if (all('.day').some(function (b) { return b.getAttribute('data-day') === today; })) pick(today);

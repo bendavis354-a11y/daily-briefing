@@ -4,13 +4,15 @@
  *   node update.mjs          take the version sent out last, if it is newer than this one
  *   node update.mjs --stay   keep the version in use, and do not look for a newer one
  *   node update.mjs --back   the new version failed here: return to the one before it
+ *   node update.mjs --kit <folder>   put the kit itself there, for prompts/help.md
  *
  * Versions come from the public repository named in person.json. Its setup/release.json
  * says which commit was sent out. That version first writes a briefing from invented mail,
- * with this person's name, address and time zone, and is used only if that works.
+ * with this person's name, address and time zone, and is used only if that works. A copy
+ * with "first" in person.json also takes versions that are still being tried out.
  *
- * An update replaces what is listed in PROGRAM and nothing else. This file, person.json
- * and .claude/settings.json, which blocks sending mail, stay as they were set up.
+ * An update replaces what is listed in PROGRAM and nothing else. This file, person.json,
+ * CLAUDE.md and the lock in .claude, which blocks sending mail, stay as they were set up.
  *
  * Whatever goes wrong here, the briefing carries on with the version it has.
  */
@@ -55,7 +57,8 @@ function installFromGit(ref, folder, tmp) {
   install(path.join(to, folder));
 }
 
-function download(from, ref, to) {
+/** With git, or file by file: a cloud session may read single files of any public repository. */
+function download(from, ref, to, files) {
   fs.mkdirSync(to, { recursive: true });
   try {
     run('git', ['init', '-q'], to);
@@ -63,12 +66,20 @@ function download(from, ref, to) {
     run('git', ['checkout', '-q', 'FETCH_HEAD'], to);
   } catch (err) {
     const name = from.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?$/)?.[1];
-    if (!name) throw err;
+    if (!name || !files?.length || !files.every(f => /^[\w.-]+(\/[\w.-]+)*$/.test(f) && !f.split('/').includes('..'))) throw err;
     fs.rmSync(to, { recursive: true, force: true });
-    fs.mkdirSync(to);
-    run('curl', ['-fsSL', '--max-time', '120', '-o', `${to}.tar.gz`, `https://codeload.github.com/${name}/tar.gz/${ref}`]);
-    run('tar', ['-xzf', `${to}.tar.gz`, '--strip-components=1', '-C', to]);
+    fs.writeFileSync(`${to}.curl`, files.map(f => `url = "https://raw.githubusercontent.com/${name}/${ref}/${f}"\noutput = "${path.join(to, f)}"\n`).join(''));
+    try { run('curl', ['-fsSL', '--fail-early', '--create-dirs', '--retry', '2', '--max-time', '60', '-K', `${to}.curl`]); } catch { throw err; }
   }
+}
+
+/** What was sent out last. Whoever tries versions first gets the one on trial, if there is one. */
+function newest({ from, first }, tmp) {
+  download(from, 'main', path.join(tmp, 'main'), ['setup/release.json']);
+  const sent = json(fs.readFileSync(path.join(tmp, 'main/setup/release.json')));
+  const next = first === true && sent.trial?.version > sent.version ? sent.trial : sent;
+  if (!Number.isInteger(next.version) || !/^[0-9a-f]{40}$/.test(next.commit)) throw new Error('release.json cannot be read');
+  return next;
 }
 
 function main(tmp) {
@@ -84,24 +95,33 @@ function main(tmp) {
     return `BACK on version ${local('kit.json').version}. Version ${version} will not be tried here again. Start the run again from the beginning.`;
   }
 
+  const updates = local('person.json')?.updates;
+  if (process.argv.includes('--kit')) {
+    const to = path.resolve(process.argv[process.argv.indexOf('--kit') + 1] || '');
+    if (fs.existsSync(to)) return `NOT FETCHED: ${to} is there already.`;
+    try {
+      const next = newest(updates, tmp);
+      download(updates.from, next.commit, to, next.files);
+      fs.writeFileSync(path.join(to, 'release.json'), JSON.stringify(next));
+      return `KIT version ${next.version} is in ${to}.`;
+    } catch (err) { return `NOT FETCHED: ${reason(err)}.`; }
+  }
+
   // A fresh download of this repository holds the version it was set up with.
   if (saved > version) {
     try { installFromGit(SAVED, 'program/', tmp); version = saved; } catch (err) { console.log(`The saved version ${saved} could not be used: ${reason(err)}`); }
   }
   if (process.argv.includes('--stay')) return `VERSION ${version}. Updates are off.`;
 
-  const from = local('person.json')?.updates?.from;
-  if (!from) return `VERSION ${version}. No address for updates.`;
+  if (!updates?.from) return `VERSION ${version}. No address for updates.`;
   try {
-    download(from, 'main', path.join(tmp, 'main'));
-    const next = json(fs.readFileSync(path.join(tmp, 'main/setup/release.json')));
-    if (!Number.isInteger(next.version) || !/^[0-9a-f]{40}$/.test(next.commit)) throw new Error('release.json cannot be read');
+    const next = newest(updates, tmp);
     if (next.version <= version) return `UP TO DATE. Version ${version}.`;
     const refused = local('refused.json')?.version ?? inGit(SAVED, 'refused.json')?.version;
     if (next.version === refused) return `VERSION ${version}. Version ${refused} failed here before, so it is skipped.`;
 
     const kit = path.join(tmp, 'kit'), out = path.join(tmp, 'out');
-    download(from, next.commit, kit);
+    download(updates.from, next.commit, kit, next.files);
     run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts'], kit);
     run(process.execPath, ['setup/new-person.mjs', '--for', path.join(here, 'person.json'), out], kit); // practises first
     fs.writeFileSync(path.join(out, 'kit.json'), `${JSON.stringify({ version: next.version, commit: next.commit }, null, 2)}\n`);
@@ -114,5 +134,10 @@ function main(tmp) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'briefing-update-'));
-  try { console.log(main(tmp)); } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  try {
+    const said = main(tmp);
+    console.log(said);
+    // src/health.mjs keeps this with the memory, so that it can be looked up later.
+    if (!process.argv.includes('--kit')) fs.writeFileSync(path.join(here, 'update-result.txt'), said);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }

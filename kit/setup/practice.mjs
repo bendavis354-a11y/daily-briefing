@@ -108,6 +108,13 @@ export async function practise(person, { keep = '' } = {}) {
     out.updated = page();
     node('run-state-update');
     out.memoryAgain = node('save-memory');
+
+    // The check looks things up as a session of theirs would. Something is always missing here.
+    const check = () => { try { return node('check'); } catch (err) { return `${err.stdout}`; } };
+    out.check = check();
+    fs.writeFileSync(path.join(tmp, 'briefing-lock'), iso(Date.now()));
+    node('save-memory');
+    out.checkAfterLock = check();
     const { findProposal } = await import(pathToFileURL(path.join(work, 'src/scheduling.mjs')));
     out.proposal = findProposal([{ text: 'Can we meet on July 14 at 3pm?', date: '2027-07-10T16:00:00Z', is_from_me: false, sender_name: 'Joan' }], new Date('2027-07-10T17:00:00Z'));
     return out;

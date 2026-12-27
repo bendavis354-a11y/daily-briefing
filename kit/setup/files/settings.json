@@ -1,19 +1,5 @@
 {
   "permissions": {
-    "allow": [
-      "mcp__Gmail__search_threads",
-      "mcp__Gmail__get_thread",
-      "mcp__Google_Calendar__list_calendars",
-      "mcp__Google_Calendar__list_events",
-      "mcp__claude-artifacts__get_artifact",
-      "mcp__claude-artifacts__list_files",
-      "mcp__claude-artifacts__publish_files",
-      "Bash(node update.mjs*)",
-      "Bash(node src/*)",
-      "Bash(CONNECTOR_MESSAGES_FILE=/tmp/connector-personal node src/*)",
-      "Bash(npm install*)",
-      "Bash(npm run build*)"
-    ],
     "deny": [
       "mcp__Gmail__send_message",
       "mcp__Gmail__reply",
@@ -36,7 +22,29 @@
       "mcp__Google_Calendar__respond_to_event",
       "Bash(git push origin main*)",
       "Bash(git push -u origin main*)",
-      "Bash(git push --force*)"
+      "Bash(git push --force*)",
+      "WebFetch",
+      "WebSearch",
+      "Bash(curl *)",
+      "Bash(wget *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.claude/guard.mjs"
+            ],
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
+      }
     ]
   }
 }

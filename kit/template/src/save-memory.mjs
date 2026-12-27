@@ -5,11 +5,15 @@
  * A version of the briefing that arrived as an update is kept there too, once a run with it
  * has got this far. update.mjs starts the next run from it.
  *
+ * Beside it goes health.json, which says how the run went (health.mjs), and nothing is saved
+ * if the repository has become public: it also holds the key.
+ *
  * Works in a temporary checkout, so the files in use are not disturbed.
  */
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { PROGRAM } from '../update.mjs';
+import { HEALTH_FILE, healthNow, isPublic, repository } from './health.mjs';
 import { STATE_BRANCH, STATE_FILE, decryptState } from './state-store.mjs';
 
 const WT = '/tmp/briefing-memory-wt';
@@ -24,6 +28,11 @@ try {
   console.error(`Refusing to save ${STATE_FILE}: ${err.message}. Run src/run-state-update.mjs first.`);
   process.exit(1);
 }
+if (isPublic()) {
+  console.error(`Refusing to save: ${repository} is public, so anyone could read the memory. Make it private first: see "The repository is public" in prompts/help.md.`);
+  process.exit(1);
+}
+const health = healthNow();
 
 function save() {
   quietly(['worktree', 'remove', '--force', WT]);
@@ -42,8 +51,8 @@ function save() {
     for (const f of PROGRAM) fs.cpSync(f, `${WT}/program/${f}`, { recursive: true });
   }
   if (fs.existsSync('refused.json')) fs.copyFileSync('refused.json', `${WT}/refused.json`);
+  fs.writeFileSync(`${WT}/${HEALTH_FILE}`, `${JSON.stringify(health, null, 2)}\n`);
   git(['-C', WT, 'add', '--force', '--all']);
-  if (quietly(['-C', WT, 'diff', '--cached', '--quiet'])) return 'Nothing changed in the memory.';
   git(['-C', WT, 'commit', '-m', `Briefing memory ${new Date().toISOString().slice(0, 16)}`]);
   git(['-C', WT, 'push', 'origin', `HEAD:refs/heads/${STATE_BRANCH}`]);
   return `Memory saved to ${STATE_BRANCH}.`;
@@ -57,3 +66,4 @@ for (let attempt = 1; ; attempt++) {
   }
 }
 quietly(['worktree', 'remove', '--force', WT]);
+if (!health.lock) console.warn('WARN: the lock on sending mail was not on in this session. Say so at the end.');
