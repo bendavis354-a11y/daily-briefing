@@ -81,12 +81,31 @@ export function loadConnectorMessages(filePath = process.env.CONNECTOR_MESSAGES_
 
   const messages = [...byId.values()];
   // Search previews stop at five messages a thread, and the one left out can be
-  // Ben's own answer. Name the short ones so they can be read in full.
+  // Ben's own answer. The caller learns which are short; see personalToRead.
+  const short = [];
   for (const [threadId, count] of partial) {
     const have = messages.filter(m => m.gmailThreadId === threadId).length;
-    if (have < count) console.warn(`WARN personal thread ${threadId} is incomplete (${have} of ${count} messages) — fetch it with get_thread and save the result, then re-run`);
+    if (have < count) short.push(threadId);
   }
-  return messages;
+  // On the list itself, so that callers who only want messages are not disturbed.
+  return Object.assign(messages, { incomplete: short });
+}
+
+/**
+ * Personal threads the agent should read in full, as thread ids. The work accounts
+ * are scanned whole, and much of his personal mail is a copy of theirs, so what is
+ * left is mail only the personal mailbox has: threads the search cut short, and new
+ * ones of which it gave only the first words. Bulk mail is not worth a call.
+ */
+export function personalToRead(conversations, incomplete, since, isBulk) {
+  const short = new Set(incomplete || []);
+  const ids = new Set();
+  for (const c of conversations) {
+    if (isBulk(c) || c.messages.some(m => m.rfcMessageId)) continue;
+    const fresh = m => m.internalDate > since;
+    for (const m of c.messages) if (m.gmailThreadId && ((short.has(m.gmailThreadId) && c.messages.some(fresh)) || (!m.body && fresh(m)))) ids.add(m.gmailThreadId);
+  }
+  return [...ids];
 }
 
 export function normalizeConnectorMessage(m, defaultAccount = '') {

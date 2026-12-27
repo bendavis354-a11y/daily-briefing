@@ -44,7 +44,7 @@ export function fillUp(brief, { last, watch = [], changed = {} }, writtenAt) {
 
   return {
     problems,
-    kept: { steps, aside: before.asideTasks || [], notes: before.dayNotes || {} },
+    kept: { steps, aside: (before.asideTasks || []).map(a => ({ ...a, kept: true, at: a.at || last.writtenAt })), notes: before.dayNotes || {} },
     brief: {
       ...brief, items,
       bottomLine: brief.bottomLine || before.bottomLine,

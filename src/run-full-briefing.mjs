@@ -7,13 +7,13 @@ import fs from 'node:fs';
 import { getAccessToken } from './google-auth.mjs';
 import { emptyState } from './drive-state.mjs';
 import { loadDurableState } from './state-store.mjs';
-import { scanConfiguredMailboxes, loadConnectorMessages } from './gmail-api.mjs';
+import { scanConfiguredMailboxes, loadConnectorMessages, personalToRead } from './gmail-api.mjs';
 import { dedupeMessages, groupConversations, reconcileThreadStatus, isBulkSender, possibleAnswer } from './continuity.mjs';
 import { isConnectorAccount, loadAccounts } from './accounts.mjs';
 import { loadImessageExport, tokenExpiryWarning, REPAIR_COMMAND, LAGGING_AFTER_HOURS } from './imessage-store.mjs';
-import { carryForwardTasks, applyReplyCompletions, retainTasks, dedupeTasks, extractReplyObservations, conversationIndex } from './tasks.mjs';
+import { isSetAside, carryForwardTasks, applyReplyCompletions, retainTasks, dedupeTasks, extractReplyObservations, conversationIndex } from './tasks.mjs';
 import { threadLinks, threadFiles } from './home-account.mjs';
-import { buildDigest, answerIndex, lookupIds, unescapeHtml } from './thread-digest.mjs';
+import { buildDigest, answerIndex, isBulk, lookupIds, unescapeHtml } from './thread-digest.mjs';
 import { buildRefs, displayName, eventKey, groupTexts, guestNames, hasWords, isShortcode, isTapback } from './refs.mjs';
 import { EVENTS_FILE, SOURCES_FILE, isImported, sourceIndex } from './action-kit.mjs';
 import { findProposal } from './scheduling.mjs';
@@ -849,7 +849,9 @@ todos.length = 0;
 // Dedupe before capping: dedupe keeps the first (carried, dated) copy of an
 // ask, and the cap ranks by recency, so capping first could cut that original
 // in favour of a fresh duplicate and lose its age.
-todos.push(...retainTasks(dedupeTasks(merged), now));
+// What a briefing set aside stays aside, until someone writes again.
+const setAside = assistantState.setAside || [];
+todos.push(...retainTasks(dedupeTasks(merged.filter(t => t.status === 'completed' || !isSetAside(t, setAside))), now));
 const completedNow = todos.filter(t => t.status === 'completed').length;
 console.log(`Action items: ${todos.length} total, ${completedNow} auto-completed by replies`);
 
@@ -857,12 +859,14 @@ console.log(`Action items: ${todos.length} total, ${completedNow} auto-completed
 // Full timelines, plus the evidence merge-narrative checks the finished brief
 // against. All of it holds private mail and texts, so /tmp only.
 const freshTexts = imessageStatus === 'fresh' ? imessageData.messages || [] : [];
-const cite = buildRefs({ conversations, texts: freshTexts, events: weekEvents, tasks: todos, benEmails });
+// The week comes first and keeps its names; what is further off can be cited too.
+const laterEvents = upcoming.filter(e => !weekEvents.some(x => eventKey(x) === eventKey(e))).sort((a, b) => String(a.start).localeCompare(String(b.start)));
+const cite = buildRefs({ conversations, texts: freshTexts, events: [...weekEvents, ...laterEvents], tasks: todos, benEmails });
 // An update is a small change to a briefing, not the briefing he last read.
 const lastBriefAt = Math.max(0, ...(assistantState.recentRuns || []).filter(r => r.kind !== 'update').map(r => Date.parse(r.completedAt) || 0));
 fs.writeFileSync('/tmp/threads.md', buildDigest(conversations, {
   storylines: assistantState.storylines, lastBriefAt, now, invitations, lastActions,
-  cite: { ...cite, chats: groupTexts(freshTexts), events: weekEvents, tasks: todos }
+  cite: { ...cite, chats: groupTexts(freshTexts), events: weekEvents, later: laterEvents, tasks: todos }
 }));
 fs.writeFileSync('/tmp/refs.json', JSON.stringify({ now: now.toISOString(), refs: cite.refs, threads: cite.threads, mine: benEmails }));
 fs.writeFileSync('/tmp/ben-answers.json', JSON.stringify(answerIndex(conversations)));
@@ -871,6 +875,9 @@ fs.writeFileSync('/tmp/ben-answers.json', JSON.stringify(answerIndex(conversatio
 fs.writeFileSync(EVENTS_FILE, JSON.stringify(upcoming, null, 1));
 fs.writeFileSync(SOURCES_FILE, JSON.stringify(sourceIndex([...allMessages.map(m => m.body), ...(imessageData?.messages || []).map(m => m.text)])));
 for (const e of [...weekEvents, ...scheduleEvents, ...invitations]) e.who = cite.refs[cite.tagOf(e)]?.who || guestNames(e, benEmails, new Map());
+// ── What to read before writing ──────────────────────────────────────────────
+const toRead = personalToRead(activeConvos, connectorMessages.incomplete, updating ? Date.parse(assistantState.lastBrief.writtenAt) - 600000 : lastBriefAt || now - 2 * 86400000, isBulk);
+if (toRead.length) console.log(`READ IN FULL with get_thread, then save and run this step once more: ${toRead.join(', ')}`);
 if (updating) {
   const update = buildUpdate({ last: assistantState.lastBrief, conversations, texts: freshTexts, upcoming, calendars: [...calendarsRead], lastActions, alerts: assistantState.alerts, tagOf: cite.tagOf, now });
   fs.writeFileSync('/tmp/update.md', update.text);
@@ -935,6 +942,8 @@ const briefing = {
     todos,
     // Asked for by the last brief and now shown to be done, each with what shows it.
     finished: lastActions.filter(a => a.done?.sure).map(({ done, ...a }) => ({ ...a, how: done.how, at: done.calendar ? '' : isoOf(done.at) })),
+    // Threads set aside earlier, with the reason, so they are not listed as waiting.
+    setAside: setAside.filter(a => a.thread),
     // The same signs as the refresh publishes, for the actions an update leaves on the page.
     signs: updating ? lastActions.filter(a => a.done).map(a => ({ ...a.done, at: isoOf(a.done.at) })) : [],
     business,

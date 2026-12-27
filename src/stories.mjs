@@ -197,6 +197,7 @@ export function resolveStories(brief, evidence, links = []) {
   brief.dayNotes = {};
   (brief.eventNotes || []).forEach((n, i) => {
     const r = cite(n.event, `eventNotes[${i}].event`, ['event']);
+    if (r?.answer === 'declined') warnings.push(`eventNotes[${i}]: Ben declined "${r.title}", so its note is not shown`);
     if (!n.note) errors.push(`eventNotes[${i}]: missing "note"`);
     else if (r) brief.dayNotes[r.key] = n.note;
   });

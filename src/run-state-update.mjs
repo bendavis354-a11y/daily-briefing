@@ -5,7 +5,7 @@
  * are involved anywhere in state persistence.
  */
 import fs from 'node:fs';
-import { retainTasks, updatePatterns } from './tasks.mjs';
+import { isSetAside, retainTasks, updatePatterns } from './tasks.mjs';
 import { loadDurableState, saveStateLocal, STATE_FILE } from './state-store.mjs';
 import { localDate } from './when.mjs';
 
@@ -63,7 +63,7 @@ const keepNotes = (history, note) => {
 const storylines = {};
 for (const [id, s] of Object.entries(currentState.storylines || {})) {
   const last = Date.parse(s.lastBriefedAt || 0);
-  if (last && now - last < CUTOFF_MS) storylines[id] = s;
+  if (last && now - last < CUTOFF_MS) storylines[id] = { ...s, history: keepNotes(s.history) };
 }
 for (const arc of updateData.arcs || []) {
   const prior = storylines[arc.id] || {};
@@ -86,6 +86,18 @@ for (const arc of updateData.arcs || []) {
     if (newConversations[key]) newConversations[key].arcId = arc.id;
   }
 }
+
+// What the brief found out about a storyline it did not make a story of.
+for (const fix of updateData.corrections || []) {
+  const s = storylines[fix.id];
+  if (!s) continue;
+  Object.assign(s, { memory: fix.memory, history: keepNotes(s.history, fix.memory), ...(fix.closed ? { status: 'resolved' } : {}) });
+}
+
+// What it set aside, so the next run does not have to. An item comes back by itself
+// when someone writes again (askedAt is then later than "at").
+const setAside = new Map((currentState.setAside || []).filter(a => now - Date.parse(a.at) < CUTOFF_MS).map(a => [a.task || a.thread, a]));
+for (const a of updateData.setAside || []) setAside.set(a.task || a.thread, { task: a.task || '', thread: a.thread || '', why: a.why, at: updateData.writtenAt || now.toISOString() });
 
 // Prune conversations nobody has seen in 90 days. The map only ever grew (2,612
 // entries, about two thirds of state.enc by 10/09), and each daily commit adds
@@ -146,6 +158,7 @@ for (const t of updateData.todos || []) {
       : {})
   });
 }
+for (const [id, t] of tasksById) if (t.status !== 'completed' && isSetAside(t, [...setAside.values()])) tasksById.delete(id);
 const openTasks = retainTasks([...tasksById.values()], now);
 
 // Fold observed Ben-replies into the per-correspondent habit profile. The
@@ -171,6 +184,7 @@ const updatedState = {
   conversations: newConversations,
   storylines,
   openTasks,
+  setAside: [...setAside.values()],
   patterns,
   // The newest brief's actions replace the last one's. With no brief, keep looking.
   watch: updateData.watch || currentState.watch || [],

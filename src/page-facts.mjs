@@ -228,7 +228,9 @@ export function buildActions(briefing, personal = '') {
     cover([{ key: i.conversationKey, aliases: i.aliases || [] }]);
     loose.push({ id: `todo-${i.conversationKey}`, ...mail(i, i), due: null, tasks: [], story: '', byReply: true, thread: i.conversationKey, aliases: i.aliases || [], asked: ms(i.askedAt || i.date), high: false, account: i.account, at: ms(i.askedAt || i.date) });
   }
-  const why = r => (brief?.asideTasks || []).find(x => x.task === r.id || (x.thread && [r.thread, ...r.aliases].includes(x.thread)))?.why;
+  const aboutRow = (x, r) => x.task === r.id || (x.thread && [r.thread, ...r.aliases].includes(x.thread));
+  const why = r => (brief?.asideTasks || []).find(x => aboutRow(x, r) && (!x.at || r.asked <= ms(x.at)))?.why ||
+    (sections.setAside || []).find(x => aboutRow(x, r) && r.asked <= ms(x.at))?.why;
   const aside = loose.filter(why).map(r => ({ ...r, why: why(r) }));
   loose.splice(0, loose.length, ...loose.filter(r => !why(r)).sort((a, b) => b.high - a.high || b.at - a.at));
 

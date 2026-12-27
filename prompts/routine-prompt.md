@@ -64,9 +64,10 @@ If whoever started this run asked for a full briefing, pass `--full`.
    - `in:inbox newer_than:14d older_than:2d -category:promotions -category:social -category:updates`
      (older mail he has still not answered)
    Follow `nextPageToken` to the last page of each.
-2. `get_thread` the substantive ones, and every thread whose `messageCount` is
-   higher than the number of messages the search returned. Previews stop at five
-   messages, and the one left out can be Ben's own answer.
+   Do not read through the results, and do not call `get_thread` yet. Most of this
+   mail is a copy of what the scripts read in the work accounts; Step 2 names the few
+   threads that only this mailbox has.
+2. (Reading those is part of Step 2.)
 3. Run `node src/save-connector-results.mjs --fresh`. It saves everything the
    connectors returned in this session to `/tmp/connector-personal/` and
    `/tmp/connector-calendar/`, exactly as it came. Run it again without `--fresh`
@@ -101,17 +102,18 @@ This step makes many Gmail API calls and can take a few minutes. Run it with a
 if it fails, read the error output first; every network call has a 30s timeout,
 so a genuine failure reports itself rather than hanging.
 
-Read the output for `WARN` lines when it finishes. If it names personal threads
-as incomplete, fetch each with `get_thread`, save the result in
-`/tmp/connector-personal/`, and run the step once more. If it says a day was
+When it prints `READ IN FULL`, call `get_thread` for those that look like more than a
+notice, run `node src/save-connector-results.mjs` and then this step once more. Threads
+it still names after that need nothing further. Read the output for `WARN` lines. If it says a day was
 missed, search the personal mailbox over the longer window it gives and do the
 same.
 
 ## STEP 3 — Analyze, then write the brief
 Read `/tmp/threads.md` first, in full. It holds what Ben wrote since the last
 brief from all three accounts, where the mail stands for each storyline, and
-each thread as one timeline. Then read `briefing.json` and
-`/tmp/current-state.json`.
+each thread as one timeline. It is enough to write from. Do not read `briefing.json`
+or `/tmp/current-state.json`, which are far larger: look a single thing up there if you
+need it.
 
 - Where `threads.md` and a storyline's `memory` disagree, `threads.md` is right.
   Correct the memory in today's entry.
@@ -272,6 +274,10 @@ Beside `items`:
   nothing is lost.
 - `setAside`: open items or threads that need nothing (thanks, news, a delivery
   notice), each with the reason. They move to a fold. When unsure, leave it out.
+- What you set aside stays aside in later runs, until someone writes there again.
+- `corrections`, beside `items`: `[{ "id": "storyline-id", "memory": "what is true now",
+  "closed": true }]` for a storyline in the check whose memory is wrong or finished but
+  which is not one of your items. `closed` only if nothing is left to watch.
 - `eventNotes`: one line on what to know before an event, only when a message
   bears on it. The page finds clashes and unanswered invitations by itself.
 - Only Google calendars are read here, and he may keep others. Never write that

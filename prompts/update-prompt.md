@@ -23,11 +23,9 @@ CONNECTOR_MESSAGES_FILE=/tmp/connector-personal node src/run-full-briefing.mjs -
 ```
 Use a 10-minute timeout.
 - `NOTHING NEW`: stop. Publish nothing and send nothing.
-- Otherwise read `/tmp/update.md`. If it begins with READ IN FULL FIRST, call
-  `get_thread` for those, run `node src/save-connector-results.mjs` (without `--fresh`),
-  run the command above again and read the new file.
-- `WARN … incomplete` about a personal thread matters only if the thread is in
-  `/tmp/update.md`. Fetch it the same way.
+- `READ IN FULL`: call `get_thread` for those that look like more than a notice, run
+  `node src/save-connector-results.mjs` (without `--fresh`) and the command above again.
+- Then read `/tmp/update.md`.
 
 ## 3. Write only what is different
 `/tmp/brief.json`. Every field is optional. What you do not mention stays on the page

@@ -10,6 +10,7 @@ import { runKind, scheduleFor } from './run-kind.mjs';
 import { calendarChanges } from './update-digest.mjs';
 import { decryptState, encryptState } from './state-store.mjs';
 import { buildActions } from './page-facts.mjs';
+import { personalToRead } from './gmail-api.mjs';
 
 let passed = 0;
 const check = (name, fn) => { fn(); passed++; console.log(`  ok  ${name}`); };
@@ -85,6 +86,31 @@ check('two runs in a day leave one note for that day, and last week stays', () =
   assert.deepStrictEqual(notes, ['2027-03-15: Grant caps transfers at $10,000. Martin waits on Ben. Vote Mar 18, 7 PM.']);
   assert.deepStrictEqual(day.updatedState.recentRuns.slice(0, 2).map(r => r.kind), ['update', 'full']);
   assert.strictEqual(day.updatedState.lastBrief.fullAt, day.state.lastBrief.writtenAt);
+});
+check('what was set aside is remembered, but only until someone writes again', () => {
+  const kept = day.updatedState.setAside.find(a => /sharing news/.test(a.why));
+  assert.strictEqual(kept.at, day.briefing.metadata.generatedAt, 'an update does not make it newer');
+  const dana = todos => todos.some(t => /Dana Whit/.test(t.text) && t.status !== 'completed');
+  assert.ok(!dana(day.updatedBriefing.sections.todos), 'the to-do is not raised a second time');
+  const b = JSON.parse(JSON.stringify(day.updatedBriefing));
+  const nadia = b.sections.business.find(i => /Soil test/.test(i.subject));
+  b.brief.extraSteps = [];
+  b.sections.setAside = [{ thread: nadia.conversationKey, why: 'Nothing to do.', at: '2027-03-14T00:00:00Z' }];
+  assert.ok(buildActions(b).aside.some(r => r.why === 'Nothing to do.'));
+  b.sections.setAside[0].at = '2027-03-01T00:00:00Z';
+  assert.ok(!buildActions(b).aside.some(r => r.why === 'Nothing to do.'), 'she has written since');
+});
+check('a storyline that is not a story can still be put right', () => {
+  const run = id => rehearse({ update: ref => ({ ...updateBrief(ref), drop: ['clover', 'county-grant'], corrections: [{ id, memory: 'Granted.', closed: true }] }) });
+  const grant = run('county-grant').updatedState.storylines['county-grant'];
+  assert.deepStrictEqual([grant.memory, grant.status, grant.history], ['Granted.', 'resolved', ['2027-03-15: Granted.']]);
+  assert.throws(() => run('seed-fund'), /is one of the items/);
+});
+check('only mail the work accounts do not have needs reading one by one', () => {
+  const m = (id, more = {}) => ({ gmailThreadId: id, internalDate: 100, body: '', rfcMessageId: '', ...more });
+  const c = (...messages) => ({ messages });
+  const list = [c(m('new')), c(m('copy'), m('w', { rfcMessageId: '<1>' })), c(m('old', { internalDate: 5 })), c(m('read', { body: 'x' })), c(m('short', { body: 'x' })), c(m('advert', { bulk: true }))];
+  assert.deepStrictEqual(personalToRead(list, ['short', 'copy', 'old'], 50, x => x.messages[0].bulk), ['new', 'short']);
 });
 check('with nothing new, the run is told to stop', () => assert.match(day.quietLog, /NOTHING NEW\. Stop here: publish nothing/));
 

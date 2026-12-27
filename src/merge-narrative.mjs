@@ -99,6 +99,10 @@ if (openPriorities.length) {
   }
 }
 
+for (const [i, c] of (brief.corrections || []).entries()) {
+  if (!c.id || !c.memory) fail(`corrections[${i}]: needs the storyline's "id" and its corrected "memory"`);
+  if (brief.items.some(it => it.id === c.id)) fail(`corrections[${i}]: "${c.id}" is one of the items; correct its "memory" there`);
+}
 for (const [i, d] of (brief.otherDevelopments || []).entries()) {
   if (!d.text) fail(`otherDevelopments[${i}]: missing "text"`);
 }
@@ -197,6 +201,8 @@ try {
   update.brief = brief;
   update.calendar = gathered.events.map(({ title, start, end, allDay, location, calendarId, benResponse }) => ({ title, start, end, allDay, location, calendarId, benResponse }));
   update.signs = (briefing.sections?.signs || []).map(signKey);
+  update.setAside = (brief.asideTasks || []).filter(a => !a.kept && (a.task || a.thread));
+  update.corrections = brief.corrections || [];
   if (brief.alert) update.alert = String(brief.alert);
   // What would show each action is done, for the refresh and tomorrow's run.
   update.watch = buildWatch(brief, briefing.sections?.invitations, new Date(briefing.metadata?.generatedAt || Date.now()));
