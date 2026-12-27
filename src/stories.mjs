@@ -12,6 +12,7 @@
  */
 import { gmailThreadUrl } from './home-account.mjs';
 import { parseDue, spokenWhen, localDate, monthDay } from './when.mjs';
+import { checkWatch, resolveProof } from './proof.mjs';
 
 const FIELDS = ['background', 'development', 'assessment'];
 const KIND_WORD = { email: 'Email', text: 'Text' };
@@ -74,7 +75,17 @@ export function resolveStories(brief, evidence, links = []) {
     return d;
   };
 
-  const step = (s, at, prefix, fallback) => {
+  // Mail, texts and calendar as the brief saw them, to catch a step that is
+  // already done. Texts carry their chat's name, so both match alike.
+  const seen = {
+    messages: Object.values(refs).filter(r => ['email', 'text'].includes(r.kind)).sort((a, b) => a.at - b.at).map(r => ({
+      channel: r.kind, names: [r.thread, ...(threads[r.thread]?.aliases || [])], at: r.at, fromMe: r.fromMe, aside: r.aside,
+      from: r.kind === 'email' ? `${r.who} <${r.from}>` : r.who, others: (r.to || []).join(', '), subject: r.subject || '', text: r.text
+    })),
+    events: evidence.upcoming || [], calendars: new Set(), now
+  };
+
+  const step = (s, at, prefix, fallback, kit) => {
     if (!s.id || !s.text) { errors.push(`${at}: needs "id" (short and stable) and "text"`); return null; }
     if (s.text.length > 90) warnings.push(`${at}.text is ${s.text.length} characters (cap ~90): tighten`);
     if (!s.from && !s.task) errors.push(`${at}: needs "from" (the message or event that asks for it) or "task" (an open action item, k1, k2, …)`);
@@ -87,15 +98,22 @@ export function resolveStories(brief, evidence, links = []) {
       if (wrote) errors.push(`${at}: "${s.text}" waits for a reply, but Ben wrote ${spokenWhen(wrote.at, now)}: "${clip(wrote.text, 200)}". Remove it, or set "checkedReply": true if this is still open`);
     }
     const thread = from?.thread || (task && threadKey.get(task.thread)) || '';
+    // What he did before the message that asked cannot be the answer to it. An
+    // event has no such moment, and "checkedReply" says the past was looked at.
+    const since = s.checkedReply || !from || from.kind === 'event' ? now : from.at;
+    const { proof, problems } = resolveProof(s.doneWhen, { refs, events: evidence.upcoming, kit, mine: evidence.mine });
+    errors.push(...problems.map(p => `${at}.doneWhen: ${p}`));
+    const done = checkWatch([{ id: s.id, since, briefedAt: now, proof }], seen).find(x => x.sure);
+    if (done) errors.push(`${at}: "${s.text}" is already done: ${done.how}, ${spokenWhen(done.at, now)}. Remove it, or set "checkedReply": true if it is still open`);
     return {
       id: `step:${prefix}:${s.id}`, text: s.text, due: due(s.dueAt, `${at}.dueAt`) || fallback || null,
-      source: from ? source(from) : null, tasks: task ? [task.task] : [], byReply,
+      source: from ? source(from) : null, tasks: task ? [task.task] : [], byReply, since, proof,
       thread, aliases: threads[thread]?.aliases || [], asked: from?.at || task?.at || 0, event: from?.kind === 'event' ? from.key : '',
       account: s.account || linkOf(thread)?.viewThreadAccount || ''
     };
   };
-  const steps = (list, at, prefix, fallback) => {
-    const out = (list || []).map((s, i) => step(s, `${at}[${i}]`, prefix, fallback)).filter(Boolean);
+  const steps = (list, at, prefix, fallback, kit = null) => {
+    const out = (list || []).map((s, i) => step(s, `${at}[${i}]`, prefix, fallback, kit)).filter(Boolean);
     const twice = out.find((s, i) => out.findIndex(x => x.id === s.id) !== i);
     if (twice) errors.push(`${at}: two entries share the id "${twice.id.split(':').at(-1)}"`);
     return out;
@@ -139,7 +157,7 @@ export function resolveStories(brief, evidence, links = []) {
       return r && t.text ? { kind: r.kind, at: r.at, when: spokenWhen(r.at, now, { allDay: r.allDay }), who: r.kind === 'event' ? r.title : r.who, text: t.text } : null;
     }).filter(Boolean).sort((a, b) => a.at - b.at);
 
-    let list = steps(item.steps, `${at}.steps`, item.id, itemDue);
+    let list = steps(item.steps, `${at}.steps`, item.id, itemDue, item.actionKit);
     if (!list.length && item.action && item.status !== 'resolved') {
       list = [{ id: `step:${item.id}:main`, text: item.action, due: itemDue, source: null, tasks: [], byReply: false, thread: '', aliases: [], asked: 0, account: '' }];
     }

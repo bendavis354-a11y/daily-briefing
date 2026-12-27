@@ -155,6 +155,8 @@ const updatedState = {
   storylines,
   openTasks,
   patterns,
+  // The newest brief's actions replace the last one's. With no brief, keep looking.
+  watch: updateData.watch || currentState.watch || [],
   recentRuns
 };
 

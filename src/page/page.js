@@ -30,6 +30,78 @@
     var row = box.closest('.row, label');
     if (row) row.classList.toggle('done', on);
   }
+  // ── ticked for him ──────────────────────────────────────────────────────────
+  // Whatever is ticked for him says why, and can be undone. Undoing remembers the
+  // sign it was based on, so only something newer can tick that box again. A
+  // calendar has no such moment: "how" is then the sign, whenever it was noticed.
+  var UNDONE = 'briefing.tasks.undone.v1';
+  function undone() { try { return JSON.parse(localStorage.getItem(UNDONE)) || {}; } catch (e) { return {}; } }
+  function refused(box, sign) {
+    var no = undone()[idsOf(box)[0]];
+    return !!no && (no.how === sign.how ? sign.calendar || Date.parse(no.at) >= Date.parse(sign.at) : Date.parse(no.at) >= Date.parse(sign.at));
+  }
+  function refuse(box, sign) {
+    var map = undone();
+    map[idsOf(box)[0]] = { how: sign.how, at: sign.at };
+    try { localStorage.setItem(UNDONE, JSON.stringify(map)); } catch (e) {}
+  }
+  // Which ticks were made for him, and on what sign, so the reason outlives a reload.
+  var AUTO = 'briefing.tasks.auto.v1';
+  function auto() { try { return JSON.parse(localStorage.getItem(AUTO)) || {}; } catch (e) { return {}; } }
+  function remember(box, sign) {
+    var map = auto(), old = Date.now() - 30 * 86400000;
+    Object.keys(map).forEach(function (id) { if (!(map[id].on > old)) delete map[id]; });
+    if (sign) map[idsOf(box)[0]] = { sure: true, how: sign.how, at: sign.at, calendar: !!sign.calendar, on: Date.now() };
+    else delete map[idsOf(box)[0]];
+    try { localStorage.setItem(AUTO, JSON.stringify(map)); } catch (e) {}
+  }
+  function twins(box) { return all('.tick').filter(function (b) { return b.getAttribute('data-task-id') === box.getAttribute('data-task-id'); }); }
+  function clearSign(box) {
+    twins(box).forEach(function (b) {
+      b.sign = null;
+      var host = b.closest('.row') || b.closest('label');
+      var old = b.closest('.row') ? host.querySelector('.sign') : host.nextElementSibling;
+      if (old && old.classList.contains('sign')) old.remove();
+    });
+  }
+  function when(iso) {
+    var d = new Date(iso), days = Math.round((Date.parse(newYork(new Date())) - Date.parse(newYork(d))) / 86400000);
+    var time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return days === 0 ? time : d.toLocaleDateString([], days > 0 && days < 7 ? { weekday: 'long' } : { month: 'short', day: 'numeric' }) + ' ' + time;
+  }
+  /** Tick the box if the sign is sure, ask if it is not. True if anything changed. */
+  function applySign(box, sign) {
+    // A box that is already ticked was ticked by him, or for him with its reason.
+    if (box.checked || refused(box, sign)) return false;
+    var news = sign.sure || !(box.sign && box.sign.how === sign.how);
+    if (sign.sure) { remember(box, sign); setTick(box, true); }
+    explain(box, sign);
+    return news;
+  }
+  function explain(box, sign) {
+    clearSign(box);
+    twins(box).forEach(function (b) {
+      b.sign = sign;
+      var note = document.createElement('p');
+      note.className = 'sign' + (sign.sure ? '' : ' ask-done');
+      note.appendChild(document.createTextNode((sign.sure ? 'Ticked for you: ' : 'Looks done? ') + sign.how + (sign.calendar ? '. ' : ', ' + when(sign.at) + '. ')));
+      var button = function (label, act) {
+        var x = document.createElement('button');
+        x.type = 'button'; x.className = 'link-btn'; x.textContent = label;
+        x.addEventListener('click', act);
+        note.appendChild(x);
+      };
+      if (sign.sure) button('Undo', function () { refuse(b, sign); remember(b, null); clearSign(b); setTick(b, false); });
+      else {
+        button('Yes, tick it', function () { clearSign(b); setTick(b, true); });
+        button('Not yet', function () { refuse(b, sign); clearSign(b); });
+      }
+      var row = b.closest('.row');
+      if (row) row.querySelector('div').appendChild(note);
+      else { var label = b.closest('label'); label.parentNode.insertBefore(note, label.nextSibling); }
+    });
+  }
+
   // When every step of a story is done, so are the older to-dos it stands for.
   function settleStories(write) {
     var map = load();
@@ -52,9 +124,18 @@
     byId('open-count').textContent = open;
   }
   all('.tick').forEach(function (box) {
-    box.addEventListener('change', function () { setTick(box, box.checked); });
+    box.addEventListener('change', function () {
+      if (box.sign && !box.checked && box.sign.sure) refuse(box, box.sign);
+      remember(box, null);
+      clearSign(box);
+      setTick(box, box.checked);
+    });
     var at = Date.parse(load()[idsOf(box)[0]]) || 0;
     if (at && at >= askedAt(box)) show(box, true);
+  });
+  all('.row .tick').forEach(function (box) {
+    var sign = box.checked && auto()[idsOf(box)[0]];
+    if (sign) explain(box, sign);
   });
 
   // ── the week, the folded parts and the account buttons ──────────────────────
@@ -122,7 +203,8 @@
   }
 
   // ── check for updates ───────────────────────────────────────────────────────
-  // Reads the newest published facts and settles what Ben has answered since.
+  // Reads the newest published facts and settles what Ben has done since. It looks
+  // by itself while the page is in view; the button is for looking right now.
   // The write-up stays as written: that code cannot judge what matters.
   function say(text) { byId('state').textContent = text; }
 
@@ -135,38 +217,82 @@
     return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(20, 32) }, key, bytes.slice(32))));
   }
 
-  async function check() {
+  var EVERY = 10 * 60000, lastLook = 0, lastFile = '';
+  async function check(quiet) {
     var btn = byId('check'), password = null;
     try { password = sessionStorage.getItem('briefing.key'); } catch (e) {}
-    if (!password) { say('Reload the page and type your password to check for updates.'); return; }
+    if (!password) { if (!quiet) say('Reload the page and type your password to check for updates.'); return; }
+    if (btn.disabled) return;
+    lastLook = Date.now();
     btn.disabled = true;
-    say('Checking…');
+    if (!quiet) say('Checking…');
     try {
       var res = await fetch('status.enc?t=' + Date.now(), { cache: 'no-store' });
       if (!res.ok) throw new Error('status ' + res.status);
-      var facts = await open(new Uint8Array(await res.arrayBuffer()), password);
-      if ((Date.parse(facts.generatedAt) || 0) < WRITTEN_AT) say('Nothing newer than this briefing yet.');
-      else apply(facts);
+      var bytes = new Uint8Array(await res.arrayBuffer());
+      // Every publish has a new salt, so the same salt is the same file.
+      var file = String(bytes.slice(4, 20));
+      if (quiet && file === lastFile) return;
+      var facts = await open(bytes, password);
+      lastFile = file;
+      if ((Date.parse(facts.generatedAt) || 0) >= WRITTEN_AT) apply(facts);
+      else if (!quiet) say('Nothing newer than this briefing yet.');
     } catch (e) {
-      say('Could not check just now. The briefing is as it was written.');
+      if (!quiet) say('Could not check just now. The briefing is as it was written.');
     } finally { btn.disabled = false; }
   }
-  byId('check').addEventListener('click', check);
+  byId('check').addEventListener('click', function () { check(false); });
+  setInterval(function () { if (!document.hidden) check(true); }, EVERY);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && Date.now() - lastLook > 60000) check(true); });
+
+  // What was said on a story's threads after the briefing was written, put in the
+  // story itself. The write-up above it cannot take it into account, and says so.
+  function showNews(byName) {
+    all('.news').forEach(function (n) { n.remove(); });
+    all('[data-about]').forEach(function (part) {
+      var seen = [], said = [];
+      part.getAttribute('data-about').split(' ').map(decodeURIComponent).forEach(function (k) {
+        var t = byName[k];
+        if (!t || seen.indexOf(t) >= 0) return;
+        seen.push(t);
+        (t.last || []).forEach(function (m) { if (WRITTEN_AT && Date.parse(m.at) > WRITTEN_AT) said.push(m); });
+      });
+      if (!said.length) return;
+      said.sort(function (a, b) { return Date.parse(a.at) - Date.parse(b.at); });
+      var box = document.createElement('div');
+      box.className = 'news';
+      var add = function (tag, cls, text) { var el = document.createElement(tag); if (cls) el.className = cls; el.textContent = text; box.appendChild(el); return el; };
+      add('p', 'news-title', 'New since this was written');
+      said.forEach(function (m) {
+        var p = add('p', '', ' ' + (m.text || '(no words)')), who = document.createElement('b');
+        who.textContent = (m.me ? 'You' : m.from) + ', ' + when(m.at) + ':';
+        p.insertBefore(who, p.firstChild);
+      });
+      var story = part.classList.contains('story');
+      if (story) add('p', 'small', 'The rest of this story was written before that.');
+      part.insertBefore(box, story ? part.children[1] || null : null);
+    });
+  }
 
   function apply(facts) {
     var byName = {}, threads = facts.threads || [];
     threads.forEach(function (t) { [t.key].concat(t.aliases || []).forEach(function (k) { if (!byName[k]) byName[k] = t; }); });
 
-    var cleared = 0;
-    all('.row .tick[data-thread]').forEach(function (box) {
-      if (box.checked) return;
-      var names = box.getAttribute('data-thread').split(' ').map(decodeURIComponent);
+    var chats = facts.chats || {};
+    Object.keys(chats).forEach(function (k) { byName[k] = { answeredAt: chats[k] }; });
+
+    var signs = {}, cleared = 0, toConfirm = 0;
+    (facts.done || []).forEach(function (d) { signs[d.id] = { sure: d.sure, how: d.how, at: d.at, calendar: d.calendar }; });
+    all('.row .tick').forEach(function (box) {
+      var sign = signs[idsOf(box)[0]];
+      var names = (box.getAttribute('data-thread') || '').split(' ').filter(Boolean).map(decodeURIComponent);
       var t = names.map(function (k) { return byName[k]; }).filter(Boolean)[0];
       var answered = t && Date.parse(t.answeredAt || (t.latestFromMe ? t.latestDate : ''));
-      if (!answered || answered <= askedAt(box)) return;
-      setTick(box, true);
-      cleared++;
+      if (!(sign && sign.sure) && answered && answered > askedAt(box)) sign = { sure: true, how: 'You answered', at: new Date(answered).toISOString() };
+      if (sign && applySign(box, sign)) { if (sign.sure) cleared++; else toConfirm++; }
     });
+
+    showNews(byName);
 
     var fresh = threads.filter(function (t) {
       return !t.latestFromMe && t.status !== 'fyi' && t.status !== 'unknown' && WRITTEN_AT && Date.parse(t.latestDate) > WRITTEN_AT;
@@ -184,11 +310,13 @@
 
     var at = new Date(facts.generatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     var parts = [];
-    if (cleared) parts.push(cleared + (cleared === 1 ? ' item' : ' items') + ' done');
+    if (cleared) parts.push(cleared + (cleared === 1 ? ' item' : ' items') + ' ticked for you');
+    if (toConfirm) parts.push(toConfirm + (toConfirm === 1 ? ' looks' : ' look') + ' done, please confirm');
     if (fresh.length) parts.push(fresh.length + (fresh.length === 1 ? ' new email' : ' new emails'));
-    say('Mail checked at ' + at + '. ' + (parts.length ? parts.join(', ') + '.' : 'Nothing has changed.'));
+    say('Checked at ' + at + '. ' + (parts.length ? parts.join(', ') + '.' : 'Nothing has changed.'));
   }
 
   settleStories(false);
   count();
+  check(true);
 })();

@@ -250,12 +250,15 @@ export function buildActions(briefing, personal = '') {
 
   const sorted = [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([, g]) => g);
   for (const g of sorted) g.rows.sort((a, b) => dueSort(a).localeCompare(dueSort(b)));
-  const doneForYou = todos.filter(t => t.status === 'completed').map(t => {
+  // Actions the last brief asked for, with what showed each was done.
+  const finished = sections.finished || [];
+  const proven = finished.map(f => ({ account: f.account || personal, text: `${f.text}. ${f.how}${f.at ? `, ${spokenWhen(ms(f.at), now)}` : ''}.` }));
+  const doneForYou = [...proven, ...todos.filter(t => t.status === 'completed' && !finished.some(f => (f.tasks || []).includes(t.id))).map(t => {
     const thread = itemFor(t.conversationKey);
     const from = (String(t.text).match(/^Reply to iMessage from (.+)$/) || [])[1];
     const what = from ? `${from}’s text` : `${thread?.askedByName || t.askedBy || 'the email'}${t.subject ? ` about “${clip(noRe(t.subject), 70)}”` : ''}`;
     return { account: t.account || personal, text: `You answered ${what}${t.completedAt ? ` ${spokenWhen(ms(t.completedAt), now, { allDay: true })}` : ''}.` };
-  });
+  })];
   const carriedOn = items.filter(i => i.status === 'thread_continued' && !(brief?.items || []).some(x => (x.conversationKeys || []).some(k => k === i.conversationKey || (i.aliases || []).includes(k))));
   return { groups: sorted, aside, total: rows.length + loose.length, tasksByStory: byStory, doneForYou, carriedOn };
 }

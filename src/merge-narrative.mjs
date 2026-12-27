@@ -18,6 +18,7 @@
 import fs from 'node:fs';
 import { contradictions } from './thread-digest.mjs';
 import { resolveStories } from './stories.mjs';
+import { buildWatch } from './proof.mjs';
 import { EVENTS_FILE, KINDS, SOURCES_FILE, resolveKit } from './action-kit.mjs';
 
 const briefPath = process.argv[2] || process.env.BRIEF_JSON || '/tmp/brief.json';
@@ -141,9 +142,19 @@ for (const entry of [...brief.items, ...(brief.otherDevelopments || [])]) {
 // ── Stories: sources, questions, steps and the trail (see stories.mjs) ───────
 const refsPath = process.env.REFS_JSON || '/tmp/refs.json';
 if (fs.existsSync(refsPath)) {
-  const { errors, warnings } = resolveStories(brief, JSON.parse(fs.readFileSync(refsPath, 'utf8')), known);
+  const { errors, warnings } = resolveStories(brief, { ...JSON.parse(fs.readFileSync(refsPath, 'utf8')), upcoming: gathered.events }, known);
+  errors.push(...askedAgain(brief, briefing.sections?.finished));
   for (const w of warnings) console.warn(`WARN ${w}`);
   if (errors.length) fail(`the evidence does not check out:\n  ${errors.join('\n  ')}`);
+}
+
+/** Steps the scan has just shown to be done. Asking for them again would undo the tick. */
+function askedAgain(b, finished = []) {
+  const lists = [...b.items.map((it, i) => [`items[${i}].steps`, it.id, it.steps]), ['otherActions', 'other', b.otherActions]];
+  return lists.flatMap(([where, prefix, steps]) => (steps || []).filter(s => !s.checkedReply).flatMap((s, n) => {
+    const f = finished.find(x => x.id === `step:${prefix}:${s.id}`);
+    return f ? [`${where}[${n}]: "${s.id}" was asked for last time and is done (${f.how}). Remove it, give a new request a new id, or set "checkedReply": true if it is still open`] : [];
+  }));
 }
 
 briefing.brief = brief;
@@ -165,7 +176,10 @@ try {
     actions: (it.steps || []).map(s => ({ id: s.id, text: s.text })),
     conversationKeys: it.conversationKeys || []
   }));
+  // What would show each action is done, for the refresh and tomorrow's run.
+  update.watch = buildWatch(brief, briefing.sections?.invitations, new Date(briefing.metadata?.generatedAt || Date.now()));
   fs.writeFileSync(stateUpdatePath, JSON.stringify(update, null, 2));
+  console.log(`Watching ${update.watch.length} actions for signs that they are done`);
   console.log(`Item memory staged for state update (${update.arcs.length} storylines)`);
 } catch (err) {
   console.warn(`Could not stage item memory (${err.message}) — run the gather step before merge-narrative.`);
