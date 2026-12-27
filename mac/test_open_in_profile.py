@@ -59,6 +59,12 @@ assert first == ["open", "-b", "com.apple.iCal"] and then[0] == "osascript"
 assert "activate" not in then[-1] and "{-600, -609}" in then[-1]
 assert "set year of d to 2027\nset month of d to 1\nset day of d to 4\n" in then[-1]
 
+# AppleScript will not compile "message" as a variable: display alert owns it.
+installer = Path(__file__).with_name("install-links.sh").read_text(encoding="utf-8")
+assert "on error message" not in then[-1] + installer and "message message" not in installer
+# The working app is only replaced once the new one is built and signed.
+assert installer.index("osacompile -o") < installer.index("codesign --force") < installer.index('mv "$NEW_APP" "$APP"')
+
 ran = []
 codes = iter([0, 0, 1])
 h.subprocess = type("S", (), {"run": staticmethod(lambda c: ran.append(c[0]) or type("R", (), {"returncode": next(codes)}))})

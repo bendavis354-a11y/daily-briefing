@@ -39,14 +39,18 @@ PYTHON_BIN="$(command -v python3 || true)"
 mkdir -p "$SUPPORT" "$HOME/Applications"
 cp "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/open-in-profile.py" "$HELPER"
 
-SOURCE="$(mktemp -t briefing-links).applescript"
-trap 'rm -f "$SOURCE"' EXIT
+# Built and signed here first, so a failed build leaves the installed app alone.
+BUILD="$(mktemp -d)"
+trap 'rm -rf "$BUILD"' EXIT
+SOURCE="$BUILD/briefing-links.applescript"
+NEW_APP="$BUILD/Briefing Links.app"
+# "message" is a word of the display alert command, so it cannot name a variable.
 cat > "$SOURCE" <<APPLESCRIPT
 on open location theURL
 	try
 		do shell script quoted form of "$PYTHON_BIN" & " " & quoted form of "$HELPER" & " " & quoted form of theURL
-	on error message
-		display alert "The briefing link did not open" message message
+	on error errorText
+		display alert "The briefing link did not open" message errorText
 	end try
 end open location
 
@@ -55,10 +59,9 @@ on run
 end run
 APPLESCRIPT
 
-rm -rf "$APP"
-osacompile -o "$APP" "$SOURCE"
+osacompile -o "$NEW_APP" "$SOURCE"
 
-PLIST="$APP/Contents/Info.plist"
+PLIST="$NEW_APP/Contents/Info.plist"
 pb() { /usr/libexec/PlistBuddy -c "$1" "$PLIST"; }
 pb "Delete :CFBundleIdentifier" 2>/dev/null || true
 pb "Add :CFBundleIdentifier string com.ben.briefing-links"
@@ -74,7 +77,10 @@ pb "Add :NSAppleEventsUsageDescription string Opens Calendar on the day of an ev
 
 # Editing the plist breaks the signature osacompile made; Apple silicon refuses
 # to start an app like that, so sign it again for this Mac.
-codesign --force --sign - "$APP"
+codesign --force --sign - "$NEW_APP"
+
+rm -rf "$APP"
+mv "$NEW_APP" "$APP"
 "$LSREGISTER" -f "$APP"
 
 echo "==> Installed $APP"

@@ -107,8 +107,8 @@ repeat with attempt from 1 to 20
       view calendar at d
     end tell
     exit repeat
-  on error message number code
-    if attempt is 20 or code is not in {{-600, -609}} then error message number code
+  on error errorText number errorNumber
+    if attempt is 20 or errorNumber is not in {{-600, -609}} then error errorText number errorNumber
     delay 0.5
   end try
 end repeat"""
