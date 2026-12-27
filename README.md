@@ -156,6 +156,18 @@ It writes `dist/rehearsal.html`, where Ben has since dealt with some of the acti
 It runs copies of the real scripts in a temporary
 folder that has no connection to the live briefing.
 
+## Setting it up for someone else
+
+`setup/HANDOVER.md` is a text to paste into a new Claude session of theirs. That Claude
+then does the setup: it fetches the kit from here, writes a simpler copy with
+`setup/new-person.mjs` (one mailbox, no texts, no password), and keeps it in their own
+private repository with a private page in their own Claude account. Nothing of theirs comes
+here, and nothing here changes.
+
+The handover names one version of the kit. After changing a script or a prompt, run
+`npm test`, commit, and put the new commit in the handover, or new people get the old one.
+Copies made earlier stay as they are.
+
 ## Running it by hand
 
 ```bash
