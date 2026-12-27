@@ -113,7 +113,7 @@ export function buildWeek(briefing, personal = '') {
       const clash = timed.includes(e) ? timed.filter(x => x !== e && overlaps(x, e)) : [];
       const waiting = e.benResponse === 'needsAction';
       d.entries.push({
-        sort: e.allDay ? '' : localTime(ms(e.start)), time: e.allDay ? 'All day' : clockAt(ms(e.start)), text: `${clash.length && (waiting || clash.every(x => x.benResponse !== 'needsAction' && ms(x.start) <= ms(e.start))) ? 'Clash: ' : ''}${titleOf(e)}`, before: [], hours: hours(e), title: titleOf(e),
+        key: `${titleOf(e)}|${e.allDay ? first : ms(e.start)}`, sort: e.allDay ? '' : localTime(ms(e.start)), time: e.allDay ? 'All day' : clockAt(ms(e.start)), text: `${clash.length && (waiting || clash.every(x => x.benResponse !== 'needsAction' && ms(x.start) <= ms(e.start))) ? 'Clash: ' : ''}${titleOf(e)}`, before: [], hours: hours(e), title: titleOf(e),
         about: [listNames(e.who || []), place(e.location)].filter(Boolean).join(', '), waiting, clash: clash.map(titleOf), note: notes[eventKey(e)] || '',
         account: e.openAccount || e.calendarId || '', href: openAs(e.openAccount, e.htmlLink), link: waiting ? 'Answer in Calendar' : 'Open in Calendar'
       });

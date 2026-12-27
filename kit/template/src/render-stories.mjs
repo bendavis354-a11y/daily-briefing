@@ -2,7 +2,8 @@
  * The new briefing page: one story per matter, whatever app it arrived in.
  *
  *   Bottom line, then the week (press a day for its details)
- *   Your turn        Background, Development, Assessment, Action items, and a
+ *   Your turn        each story closed, with what it comes down to in a line or two.
+ *                    Open: Background, Development, Assessment, Action items, and a
  *                    fold with the whole trail: what was asked, where people
  *                    stand, how it got here
  *   Mail             how many new messages each bucket holds, and the mail page
@@ -25,8 +26,9 @@ import { kitCss, kitParts } from './action-kit.mjs';
 import { gmailThreadUrl, openAs } from './home-account.mjs';
 import { linkRoutingJs } from './link-routing.mjs';
 import { buildActions, buildWeek, calendarForm, clip, dueWords, freshness, gaps, isYours, orderStories, storyOf } from './page-facts.mjs';
-import { anyTrouble, footerButtons, mailPage, mailSide, pageData, startPage, supportCard, talkPage, troubleNote, watchErrors } from './page-extras.mjs';
+import { anyTrouble, calendarPage, footerButtons, mailPage, mailSide, pageData, startPage, supportCard, talkPage, troubleNote, watchErrors } from './page-extras.mjs';
 import { version } from './person.mjs';
+import { storySynopsis } from './synopsis.mjs';
 import { clock, clockAt, localDate, localTime, longDay, monthDay, spokenWhen } from './when.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -193,21 +195,22 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
       <div class="todo"><h3>Action items${same ? ` <span>by ${esc(dueWords(s.steps[0].due, today))}</span>` : ''}</h3>
         ${s.steps.map(x => `<label>${tick({ ...x, tasks: [] })}<span><span class="what">${esc(x.text)}</span>${!same && x.due ? ` <span class="small">by ${esc(dueWords(x.due, today))}</span>` : ''}</span></label>`).join('')}${kit.button}${kit.panel}</div>` : '';
     const t = trail(item);
-    const trailId = `trail-${++folds}`;
-    const head = `<div><div class="tags"><span class="turn">${yours ? 'Your turn' : TURN[item.status] || 'Watching'}</span>${tag(item.account)}<span>${esc(due)}</span></div>
-      ${yours ? `<h2>${esc(item.title)}</h2>` : `<h3 class="title">${esc(item.title)}</h3>`}</div>`;
+    const trailId = `trail-${++folds}`, bodyId = `story-${folds}`;
+    const open = s.steps.length > 1 ? `<span>${s.steps.length} things to do</span>` : '';
+    // The title is the button, and the whole top of the story presses it.
+    const title = `<button type="button" class="story-open" aria-expanded="false" aria-controls="${bodyId}">${esc(item.title)}</button>`;
+    const head = `<div class="story-top"><div class="tags"><span class="turn">${yours ? 'Your turn' : TURN[item.status] || 'Watching'}</span>${tag(item.account)}<span>${esc(due)}</span>${open}</div>
+      ${yours ? `<h2>${title}</h2>` : `<h3 class="title">${title}</h3>`}<p class="synopsis">${esc(storySynopsis(item))}</p></div>`;
     if (yours) {
       return `<article class="story" data-yours${owner(item.account)}${threadsOf(item)} data-tasks="${names(actions.tasksByStory.get(item.id) || [])}">${head}
-      <div class="fields">${back}${dev}${read}</div>${steps}
+      <div class="story-body" id="${bodyId}" hidden><div class="fields">${back}${dev}${read}</div>${steps}
       <div class="links">${t ? `<button type="button" class="link-btn" aria-expanded="false" data-opens="${trailId}" data-more="${esc(t.label)}" data-less="Hide the trail">${esc(t.label)}</button>` : ''}${openLinks(item)}</div>
-      ${t ? `<section class="trail" id="${trailId}" aria-label="The whole trail" hidden>${t.body}</section>` : ''}</article>`;
+      ${t ? `<section class="trail" id="${trailId}" aria-label="The whole trail" hidden>${t.body}</section>` : ''}</div></article>`;
     }
-    const more = [back && 'background', read && 'assessment'].filter(Boolean).join(' and ');
-    const ids = [back && `${trailId}-a`, read && `${trailId}-b`].filter(Boolean).join(' ');
     return `<article class="story"${owner(item.account)}${threadsOf(item)}>${head}
-      ${back ? `<div id="${trailId}-a" hidden>${back}</div>` : ''}${dev}${read ? `<div id="${trailId}-b" hidden>${read}</div>` : ''}
+      <div class="story-body" id="${bodyId}" hidden>${back}${dev}${read}
       ${kit.button ? `<div class="todo">${item.action ? `<p>${esc(item.action)}</p>` : ''}${kit.button}${kit.panel}</div>` : ''}
-      <div class="links">${more ? `<button type="button" class="link-btn" aria-expanded="false" data-opens="${ids}" data-more="Show ${more}" data-less="Show less">Show ${more}</button>` : ''}${openLinks(item)}</div></article>`;
+      <div class="links">${openLinks(item)}</div></div></article>`;
   };
   // Every name of the threads a part of the page is about, so that a message sent
   // after this was written can be shown there and not only as new mail.
@@ -265,7 +268,8 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
       ${e.about ? `<p class="small">${esc(e.about)}</p>` : ''}${e.waiting ? '<p class="small">You have not answered this invite.</p>' : ''}
       ${e.clash.length ? `<p class="know"><b>Clash:</b> same time as ${esc(e.clash.join(' and '))}.</p>` : ''}${e.before?.length ? `<p class="know"><b>Before this:</b> ${esc(e.before.join('. '))}.</p>` : ''}${e.note ? `<p class="know">${esc(e.note)}</p>` : ''}
       ${e.href ? ext(e.href, e.link, 'link') : ''}</div>`).join('')}</div>` : '<p>Nothing on your Google calendars.</p>'}
-    ${d.declined.length ? `<p class="small">You said no to: ${esc(d.declined.join(', '))}.</p>` : ''}</section>`).join('');
+    ${d.declined.length ? `<p class="small">You said no to: ${esc(d.declined.join(', '))}.</p>` : ''}
+    <p class="day-do"><button type="button" class="link-btn open-event">Add an event</button><button type="button" class="link-btn">Open the calendar</button></p></section>`).join('');
 
   const missing = gaps(page, email => acct(email).name);
   const filters = [...new Map(accounts.map(a => [acct(a.email).id, acct(a.email).name]))];
@@ -286,7 +290,7 @@ ${asset('page/page.css')}</style>
 ${watchErrors}
 <header><div class="wrap">
   <div class="bar"><div><span class="name">Daily briefing</span><span class="date">${esc(longDay(today))}</span></div>
-    <div><span class="small" id="state" role="status">${meta.kind === 'update' ? 'Updated' : 'Written'} at ${esc(clockAt(Date.parse(meta.generatedAt)))}</span><span class="nav"><button type="button" class="check open-mail">Mail (<span class="mail-count">0</span>)</button><button type="button" class="check open-tasks">Tasks (<span class="open-count">${actions.total}</span>)</button><button type="button" class="check open-start" data-at="read">Settings</button><button type="button" class="check open-talk">Feedback</button></span><button type="button" id="check" hidden></button></div></div>
+    <div><span class="small" id="state" role="status">${meta.kind === 'update' ? 'Updated' : 'Written'} at ${esc(clockAt(Date.parse(meta.generatedAt)))}</span><span class="nav"><button type="button" class="check open-calendar">Calendar</button><button type="button" class="check open-mail">Mail (<span class="mail-count">0</span>)</button><button type="button" class="check open-tasks">Tasks (<span class="open-count">${actions.total}</span>)</button><button type="button" class="check open-start" data-at="read">Settings</button><button type="button" class="check open-talk">Feedback</button></span><button type="button" id="check" hidden></button></div></div>
   <div class="newer" id="newer" role="status" hidden><p>A newer briefing is ready.</p><button type="button" class="kit-btn" id="show-newer">Show it now</button></div>
   <div class="note"${missing.length || anyTrouble() ? '' : ' hidden'}><p id="late" hidden></p>${missing.map(m => `<p>${esc(m)}</p>`).join('')}${troubleNote()}</div>
   <div class="bottom-line"><p>Bottom line</p><h1>${esc(brief.bottomLine)}</h1></div>
@@ -295,7 +299,7 @@ ${watchErrors}
 <main>
   ${filters.length > 1 ? `<div class="filters" role="group" aria-label="Show one account"><button type="button" data-show="all" aria-pressed="true">All accounts</button>${filters.map(([id, name]) => `<button type="button" data-show="${id}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>` : ''}
   <div class="columns">
-    <div class="stories">${mine.map(i => story(i, true)).join('') || '<p class="rule empty">No story is waiting on you today.</p>'}${mine.length ? '<p class="rule empty" id="none-here" hidden>No story is waiting on you in this account.</p>' : ''}</div>
+    <div class="stories">${ordered.length ? '<p class="story-tools"><button type="button" class="link-btn" id="stories-all">Open all</button></p>' : ''}${mine.map(i => story(i, true)).join('') || '<p class="rule empty">No story is waiting on you today.</p>'}${mine.length ? '<p class="rule empty" id="none-here" hidden>No story is waiting on you in this account.</p>' : ''}</div>
     <aside>
       <section class="rule" id="new-mail" hidden><h2>New since this was written</h2><div class="know-list" id="new-list"></div><p class="small">Not weighed in the briefing. Where a story covers it, the message is shown there too.</p></section>
       ${actionList}${mailSide()}
@@ -305,12 +309,12 @@ ${watchErrors}
   ${theirs.length ? `<section class="rule others" data-holds=".story"><h2>Waiting on others</h2><div class="grid">${theirs.map(i => story(i, false)).join('')}</div></section>` : ''}
   </div>
   ${supportCard()}
-  <footer>${esc(freshness(page))} Nothing is sent or scheduled for you. Version ${version}.${footerButtons()}</footer>
+  <footer>${esc(freshness(page))} By itself this page only reads. Your calendar changes only when you save something in it. Version ${version}.${footerButtons()}</footer>
 </main>
-${taskPage}${mailPage()}${startPage()}${talkPage()}
-${pageData(page, personal)}
+${taskPage}${mailPage()}${calendarPage()}${startPage()}${talkPage()}
+${pageData(page, personal, week)}
 <script>${asset('page/page.js')}</script>
-${['choices', 'mail', 'start', 'talk'].map(f => `<script>${asset(`page/${f}.js`)}</script>`).join('\n')}
+${['choices', 'mail', 'cal-live', 'calendar', 'start', 'talk'].map(f => `<script>${asset(`page/${f}.js`)}</script>`).join('\n')}
 <script>${linkRoutingJs(personal).replaceAll('</', '<\\/')}</script>
 </body>
 </html>`;

@@ -21,4 +21,5 @@ repository, and say it in your own words. "My briefing didn't come." "Send it at
 
 The scheduled task itself is at https://claude.ai/code/routines
 
-It only reads. It never sends mail, writes drafts or changes the calendar.
+By itself it only reads. It never sends mail, writes drafts or changes the calendar. NAME can
+change the calendar on the page, and only by pressing Save, Delete or an answer there.

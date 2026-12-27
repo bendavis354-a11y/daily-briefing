@@ -62,6 +62,31 @@ then `declare_capabilities` with `{"db": {}}` added to what is declared, and the
 `base_version`. That adds a private store to {{NAME}}'s own page and changes nobody's access. Later versions
 keep it. Then {{NAME}} reloads the page and makes the choices once more.
 
+## "My calendar page does not work"
+
+On the page, **Calendar** shows {{NAME}}'s Google Calendar and changes it when they press Save, Delete
+or an answer there. The page does that itself, through the calendar connector. Find out what it says
+there, then:
+
+1. "Has to be connected again" or "is not connected": {{NAME}} opens
+   https://claude.ai/customize/connectors , presses Connect for Google Calendar, with {{EMAIL}}, and
+   allows what Google asks, changing events included.
+2. "May not use your calendar yet" or "cannot be reached": look at `read_declaration` for `page.slug`. If
+   it has no `mcp`, call `declare_capabilities` with the live version as `base_version` and everything
+   that is declared, with this added. `server` is the name the calendar connector has in {{NAME}}'s
+   account:
+   ```json
+   { "mcp": { "servers": [{ "server": "Google Calendar", "tools": ["list_calendars", "list_events", "create_event", "update_event", "delete_event", "respond_to_event"] }] } }
+   ```
+   What you leave out is taken away, so keep `db`. Then {{NAME}} reloads the page, opens **Calendar**,
+   presses the button there, and chooses **Allow** when Claude asks.
+3. An event is missing on an iPhone or a Mac: **Settings**, then **Calendar**, on the page has the
+   steps. Apple Calendar shows the events only if the Google account is added there. Events that are in
+   iCloud alone cannot be shown on the page.
+
+If {{NAME}} asks you to add, change or answer an event, say that you may not from here, and that the
+calendar page does it in two presses. Never try the calendar out yourself.
+
 ## The lock
 
 `.claude/guard.mjs` stops every tool that could send mail or change the calendar. It works

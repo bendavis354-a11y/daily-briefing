@@ -53,7 +53,7 @@ if (!brief.bottomLine || typeof brief.bottomLine !== 'string') fail('missing "bo
 if (brief.bottomLine.length > 320) fail('"bottomLine" over 320 chars — this is a BLUF, tighten it');
 for (const [i, it] of (brief.items || []).entries()) {
   if (it.kept) continue;
-  for (const [f, cap] of [['background', 220], ['development', 220], ['assessment', 220], ['action', 90]]) {
+  for (const [f, cap] of [['synopsis', 240], ['background', 220], ['development', 220], ['assessment', 220], ['action', 90]]) {
     if (it[f] && it[f].length > cap) console.warn(`WARN items[${i}].${f} is ${it[f].length} chars (cap ~${cap}) — tighten`);
   }
 }
@@ -61,6 +61,8 @@ if (brief.keyPoints && (!Array.isArray(brief.keyPoints) || brief.keyPoints.lengt
 if (!Array.isArray(brief.items) || (!brief.items.length && brief.quiet !== true)) fail('"items" must be a non-empty array (3–6 priority items). If nothing at all needs {{NAME}}, say so in "bottomLine" and add "quiet": true');
 if (brief.items.length > 6) fail(`${brief.items.length} items — cap is 6; demote the extras to otherDevelopments`);
 
+const plain = brief.items.filter(it => !it.kept && it.development && !it.synopsis);
+if (plain.length) console.warn(`WARN ${plain.map(it => `"${it.id}"`).join(', ')}: no "synopsis", the line a closed story shows. Without it the page takes the development.`);
 const STATUSES = ['action_required', 'awaiting_reply', 'monitoring', 'new', 'resolved'];
 brief.items.forEach((item, i) => {
   const at = `items[${i}]`;

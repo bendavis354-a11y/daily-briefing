@@ -102,7 +102,12 @@ export async function practise(person, { keep = '' } = {}) {
     const sortFile = path.join(tmp, 'sorted.json'), toSort = [...out.sort.matchAll(/^(s\w+) \| /gm)].map(m => m[1]);
     fs.writeFileSync(sortFile, JSON.stringify({ gardn: toSort }));
     try { node('sort-mail', sortFile); out.sortRefused = ''; } catch (err) { out.sortRefused = String(err.stderr); }
-    fs.writeFileSync(sortFile, JSON.stringify({ garden: toSort }));
+    // The line a closed conversation shows. A price nobody wrote must be refused.
+    const told = words => out.sort.match(new RegExp(`^## (s\\w+) .*${words}`, 'm'))[1];
+    const lines = price => ({ garden: toSort, lines: { [told('Fence quote')]: `Joan asks $${price} for the fence and needs a yes or no by Friday.`, [told('Seed order')]: 'You asked Tomas for ten pounds of clover.' } });
+    fs.writeFileSync(sortFile, JSON.stringify(lines('1,350')));
+    try { node('sort-mail', sortFile); out.lineRefused = ''; } catch (err) { out.lineRefused = String(err.stderr); }
+    fs.writeFileSync(sortFile, JSON.stringify(lines('1,250')));
     out.sorted = node('sort-mail', sortFile);
     const refs = () => Object.values(JSON.parse(fs.readFileSync(path.join(tmp, 'refs.json'), 'utf8')).refs);
     const named = words => refs().find(r => `${r.title || ''} ${r.text || ''}`.includes(words)).ref;
@@ -131,6 +136,7 @@ export async function practise(person, { keep = '' } = {}) {
     received([{ threads: [thread('t1', ...fence, message('m4', 't1', me, 'joan@farm.example', 'Re: Fence quote', 'Yes, go ahead.', now - 60000)), thread('t2', ...seeds)] }, calendar], {});
     node('save-connector-results', '--fresh');
     out.updateLog = node('run-full-briefing', '--update');
+    out.updateSort = fs.readFileSync(path.join(tmp, 'sort.md'), 'utf8');
     out.update = fs.existsSync(path.join(tmp, 'update.md')) ? fs.readFileSync(path.join(tmp, 'update.md'), 'utf8') : '';
     fs.writeFileSync(briefFile, JSON.stringify({ bottomLine: 'The fence is ordered.', items: [{ id: 'fence', status: 'awaiting_reply', development: `${person.name} told Joan to go ahead.`, sources: { development: [named('Yes, go ahead')] }, action: '', steps: [] }] }));
     node('merge-narrative', briefFile);

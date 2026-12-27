@@ -32,7 +32,9 @@ export function fillUp(brief, { last, watch = [], changed = {} }, writtenAt) {
   const bases = new Map((before.items || []).filter(i => rewritten.has(i.id)).map(i => [i.id, i]));
   const items = (brief.items || []).map(i => {
     const base = bases.get(i.id) || {};
-    return { ...Object.fromEntries(FIELDS.filter(f => base[f] !== undefined).map(f => [f, base[f]])), ...i, writtenAt };
+    // The line of the closed story was about what is now rewritten, so it goes unless a new one is given.
+    const same = ['development', 'action', 'status'].every(f => i[f] === undefined);
+    return { ...Object.fromEntries((same ? [...FIELDS, 'synopsis'] : FIELDS).filter(f => base[f] !== undefined).map(f => [f, base[f]])), ...i, writtenAt };
   });
   const given = new Map((brief.items || []).map(i => [i.id, new Set(Object.keys(i))]));
   for (const item of before.items || []) {

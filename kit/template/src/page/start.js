@@ -6,7 +6,7 @@
   var byId = function (id) { return document.getElementById(id); };
   var all = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
   var el = function (tag, cls, text) { var x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
-  var page = byId('start-page'), saved = byId('start-saved'), tabs = ['read', 'buckets', 'matters', 'help'], tab = 'read', touched = false;
+  var page = byId('start-page'), saved = byId('start-saved'), tabs = ['read', 'buckets', 'matters', 'calendar', 'help'], tab = 'read', touched = false;
 
   function show(name) {
     tab = name;

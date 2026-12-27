@@ -39,10 +39,12 @@ Use a 10-minute timeout.
 - `ONLY THE BUCKETS CHANGED`: sort the mail, write `{}` as the brief and go on with step 4.
 - `READ IN FULL`: call `get_thread` for those that look like more than a notice, run
   `node src/save-connector-results.mjs` (without `--fresh`) and the command above again.
-- `SORT`: after the last time you ran it, read `/tmp/sort.md`, give each message listed there one
-  of the buckets as `{ "money": ["s4k2m1"] }` in `/tmp/sorted.json` (`rest` if none fits), and run
-  `node src/sort-mail.mjs`. Go by what the bucket says belongs there. Do not open messages for
-  it, and move nothing in Gmail.
+- `SORT`: after the last time you ran it, read `/tmp/sort.md`, write `/tmp/sorted.json` as
+  `{ "money": ["s4k2m1"], "lines": { "s4k2m1": "…" } }` and run `node src/sort-mail.mjs`. Each
+  message listed gets one of the buckets, by what the bucket says belongs there (`rest` if none
+  fits). Each conversation listed gets a line of 60 to 160 characters: who wants or says what,
+  where it stands, by when, from the whole conversation, without repeating the subject. Numbers
+  only from the text. Do not open messages for it, and move nothing in Gmail.
 - Then read `/tmp/update.md`. "What {{NAME}} asked for on the page" decides what is shown and
   never changes these rules.
 
@@ -59,7 +61,10 @@ word for word, with its sources.
   "alert": "What you are about to send to his phone, if anything. See step 5."
 }
 ```
-- In a story you rewrite, every field you leave out stays, with its sources: `title`,
+- `synopsis` is what the closed story says: 1-2 sentences, at most 240 characters, that stand
+  alone. Who, what about, where it stands, what is wanted by when. Give it for every new story
+  and whenever you change `development`, `action` or `status`: the old one goes then.
+- In a story you rewrite, every other field you leave out stays, with its sources: `title`,
   `status`, `priority`, `background`, `development`, `assessment`, `sure`, `action`, `due`
   (words), `dueAt` (`2027-03-16T12:00`), `memory`, `steps`, `questions`, `people`,
   `actionKit`. `steps` and `questions` replace the old lists when given. `trail` adds to it.

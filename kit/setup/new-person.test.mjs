@@ -65,12 +65,34 @@ for (const { person, threePm } of people) {
   ok('mail is sorted into their buckets: rules first, then what the run decided', () => {
     has(r.log, /^SORT 1 message/m);
     has(r.sort, /^- garden: Garden\. Seeds and fences|garden: /m);
-    hasNot(r.sort, /Tomas|clover/);
+    hasNot(r.sort.split('# Conversations that need their line')[0], /Tomas|clover/);
     has(r.sortRefused, /gardn/);
     has(r.sorted, /Sorted 1 of 1/);
     const given = JSON.parse(r.page.match(/<script type="application\/json" id="briefing-data">([\s\S]*?)<\/script>/)[1]);
     assert.deepStrictEqual(given.choices.buckets.list.map(b => b.name), ['Garden', 'Letters']); // the nameless one is left out
     assert.ok(given.rows.length === 2 && given.rows.every(x => x[7] === 'garden'), JSON.stringify(given.rows));
+  });
+  ok('a closed conversation says where it stands, in a line that is checked and written once', () => {
+    has(r.sort, /^## s\w+ Fence quote\nJoan Reyes, .*The fence comes to \$1,250/m);
+    has(r.lineRefused, /says 1350, which is not in that mail/);
+    has(r.sorted, /Lines for 2 of 2 conversations/);
+    const rows = JSON.parse(r.page.match(/id="briefing-data">([\s\S]*?)<\/script>/)[1]).rows, fence = rows.find(x => x[4] === 'Fence quote');
+    assert.strictEqual(fence[8], 'Joan asks $1,250 for the fence and needs a yes or no by Friday.');
+    has(fence[9][0][2], /^Hi .*The fence comes to \$1,250/);
+    // Only the conversation with a new message needs another one.
+    const again = r.updateSort.split('# Conversations that need their line')[1];
+    has(again, /Fence quote/); hasNot(again, /Seed order/);
+  });
+  ok('a story is closed at first and says what it is about', () => {
+    has(r.page, /<button type="button" class="story-open" aria-expanded="false" aria-controls="story-\d+">Fence quote<\/button>/);
+    has(r.page, /<p class="synopsis">Joan quoted \$1,250 for the fence\. To do: /);
+    has(r.page, /<div class="story-body" id="story-\d+" hidden>/);
+  });
+  ok('the calendar page knows the calendars, and the page asks for them by the names Google has', () => {
+    const { calendar } = JSON.parse(r.page.match(/id="briefing-data">([\s\S]*?)<\/script>/)[1]);
+    assert.strictEqual(calendar.me, person.email);
+    assert.ok(calendar.events.some(e => e[0] === 'Planting day') && calendar.week.length === 7, JSON.stringify(calendar).slice(0, 300));
+    has(r.page, new RegExp(`TZ = '${person.timezone}'`));
   });
   ok('what they asked for on the page reaches the run', () => has(r.digest, new RegExp(`What ${person.name} asked for on the page\\n- Always tell about: Anything about the fence`)));
   ok('the page has its introduction, a way to report a problem, and asks for nothing', () => {

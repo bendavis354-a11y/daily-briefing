@@ -105,14 +105,24 @@ same.
 
 ### Sort the mail
 When it prints `SORT`, read `/tmp/sort.md` (in parts if it is long). It lists {{NAME}}'s
-buckets, in their own words, and one line for each message that no rule or habit places.
-Give every one a bucket and write `/tmp/sorted.json`:
+buckets, in their own words, one line for each message that no rule or habit places, and the
+conversations that need their line. Write `/tmp/sorted.json`:
 ```json
-{ "people": ["s1ab2c", "s9xyz0"], "money": ["s4k2m1"] }
+{ "people": ["s1ab2c", "s9xyz0"], "money": ["s4k2m1"],
+  "lines": { "s1ab2c": "Joan quotes $1,250 for the fence and needs a yes or no by Friday." } }
 ```
-Use the words before the colon in the list of buckets, and `rest` for what fits nowhere. Go
-by what the bucket says belongs there, not by its name alone. Decide from the line you see;
-do not open messages for this. Then:
+- **A bucket for every message listed.** Use the words before the colon in the list of buckets,
+  and `rest` for what fits nowhere. Go by what the bucket says belongs there, not by its name
+  alone.
+- **A line for every conversation listed.** It stands beside the subject while the conversation
+  is closed on the page, where Gmail shows the first words. Say what it comes down to, from the
+  whole conversation: who wants or says what, where it stands, by when. One sentence, 60 to 160
+  characters. Never repeat the subject, never start with "This email", never quote a greeting.
+  If {{NAME}} wrote last, say what they are waiting for: "You sent the form on Monday; Lena has
+  not answered yet." A notice needs only its fact: "Your order of two shovels arrives Tuesday."
+  Every number, name and date comes from the text. The script refuses a number that is not there.
+
+Decide from what you see in the file; do not open messages for this. Then:
 ```bash
 node src/sort-mail.mjs
 ```
@@ -163,6 +173,7 @@ THEN write `/tmp/brief.json`:
     {
       "id": "stable-slug-eg-seed-order",
       "title": "Concise item title (not the email subject line)",
+      "synopsis": "What the closed story says. 1-2 sentences, at most 240 characters. See below.",
       "account": "which mailbox this belongs to",
       "priority": 1-5 (5 = highest; the page orders items by it, descending),
       "status": "action_required | awaiting_reply | monitoring | new | resolved",
@@ -218,6 +229,10 @@ Style: neutral, declarative, TERSE — a briefing, not prose. Hard brevity rules
   `development` 1 sentence; `assessment` ≤ 1 sentence and only if it adds
   something `development` doesn't; `action` imperative, ≤ 10 words.
 - `otherDevelopments` text ≤ 12 words each.
+- `synopsis` is all {{NAME}} sees of a story until they open it, so it must stand alone: who,
+  what about, where it stands, and what is wanted of them by when. Give the context a preview in
+  Gmail lacks: "Joan can start on the fence next week at $1,250, the lowest of your three
+  offers. She needs a yes or no by Friday." Do not repeat the title. Every item has one.
 - Write dates as "Jan 4" or "Mon Jan 4", never 4/1 or 1/4, in `memory` too.
 - Cut filler ("currently", "in order to", "it appears that"). Sentence
   fragments are acceptable. Every word must earn its place.

@@ -7,7 +7,7 @@
  *
  * It plays whole mornings with invented mail: busy, empty, odd and broken ones, in several
  * places of the world. It then opens each page in a browser as a phone and a computer would,
- * reads it for nonsense, and presses the buttons. One line for each thing it finds, with
+ * reads it for nonsense, presses the buttons, and keeps an invented calendar on it. One line for each thing it finds, with
  * the way to repeat it. Without a browser it checks the rest and says so.
  */
 import fs from 'node:fs';
@@ -18,6 +18,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { days, inbox, oddDays, oddMail } from './invented.mjs';
 import { freshStart, workshop } from './practice.mjs';
+import { tryCalendar } from './try-calendar.mjs';
 
 const args = process.argv.slice(2), keepAt = args.indexOf('--keep'), keep = keepAt >= 0 ? path.resolve(args.splice(keepAt, 2)[1]) : '';
 const SELF = fileURLToPath(import.meta.url);
@@ -30,6 +31,10 @@ const onlyAt = args.indexOf('--only'), only = onlyAt >= 0 ? Number(args.splice(o
 const maria = { name: 'Maria', email: 'maria@gmail.com', timezone: 'America/Chicago' };
 const BUCKETS = [{ id: 'people', name: 'Family & friends', about: 'People I know' }, { id: 'work', name: 'Work', about: 'Colleagues' }, { id: 'money', name: 'Money', about: 'Bills' }, { id: 'orders', name: 'Orders', about: 'Things I bought' }, { id: 'news', name: 'News and offers', about: 'Newsletters' }];
 const searches = threads => { const out = []; for (let i = 0; i < Math.max(threads.length, 1); i += 50) out.push({ threads: threads.slice(i, i + 50).map(({ kind, ...t }) => t) }); return out; };
+/** One on each side of the page, the second without the line it should have. */
+const STORIES = [
+  { id: 'fence', title: 'The fence: yes or no', synopsis: 'Joan can start next week. She needs a yes or no by Friday.', status: 'action_required', priority: 5, development: 'Joan can start next week.', background: 'You asked three firms.', action: 'Tell Joan yes or no', memory: 'Waiting.' },
+  { id: 'seed', title: 'Clover </script><b>seed', status: 'awaiting_reply', priority: 2, development: 'You asked Tomas for clover', memory: 'Ordered.' }];
 const calendar = (me, events) => ({ summary: me, events });
 
 const MORNINGS = [
@@ -43,7 +48,7 @@ const MORNINGS = [
 
 /** One morning from the first script to the page, then the next run on top of it. */
 function play(m) {
-  const shop = workshop(m.who, { maker: m.maker }), pages = [];
+  const shop = workshop(m.who, { maker: m.maker }), pages = [], told = new Set();
   const step = (name, fn) => { try { return fn(); } catch (err) { find(m.name, `${name} stopped: ${String(err.stderr || err.message).split('\n').filter(l => /Error|at .*\.mjs|NOTED|not |must/i.test(l)).slice(0, 4).join(' | ')}`); throw Object.assign(new Error('stopped'), { told: true }); } };
   try {
     const mail = m.mail(), events = m.events();
@@ -56,14 +61,19 @@ function play(m) {
       if (bad) find(m.name, `the gathering says: ${bad[0]}`);
       const sort = shop.read('sort.md'), toSort = [...sort.matchAll(/^(s\w+) \| /gm)].map(x => x[1]);
       if (update && toSort.length) find(m.name, `${toSort.length} messages had to be sorted a second time`);
-      if (toSort.length) {
+      const toTell = [...sort.matchAll(/^## (s\w+) /gm)].map(x => x[1]);
+      const twice = toTell.filter(k => told.has(k)); toTell.forEach(k => told.add(k));
+      if (twice.length) find(m.name, `${twice.length} conversations needed their line a second time`);
+      if (toSort.length || toTell.length) {
         // Sorted as the mail was invented where the buckets are the usual ones, else into the first.
         const ids = [...sort.matchAll(/^- ([\w-]+): /gm)].map(x => x[1]), kindOf = new Map(mail.map(t => [t.messages[0]?.subject, t.kind])), answer = {};
         for (const l of sort.split('\n')) { const x = l.match(/^(s\w+) \| .*? \| (.*?) \| /), kind = x && kindOf.get(x[2]); if (x) (answer[ids.includes(kind) ? kind : ids[0]] ||= []).push(x[1]); }
+        answer.lines = Object.fromEntries(toTell.map((k, i) => [k, `Line for <b>${'conversation '.repeat(i % 9 + 1)}</b>`]));
         fs.writeFileSync(path.join(shop.tmp, 'sorted.json'), JSON.stringify(answer));
-        step('sorting', () => shop.node('sort-mail', path.join(shop.tmp, 'sorted.json')));
+        const took = step('sorting', () => shop.node('sort-mail', path.join(shop.tmp, 'sorted.json')));
+        if (/^PROBLEM|\bcorrect\b/m.test(took)) find(m.name, `the sorting refused: ${took}`);
       }
-      fs.writeFileSync(path.join(shop.tmp, 'brief.json'), JSON.stringify(update ? {} : { bottomLine: 'A practice day.', keyPoints: [], items: [], quiet: true, otherDevelopments: [] }));
+      fs.writeFileSync(path.join(shop.tmp, 'brief.json'), JSON.stringify(update ? {} : { bottomLine: 'A practice day.', keyPoints: [], items: STORIES, otherDevelopments: [] }));
       step('taking in the brief', () => shop.node('merge-narrative', path.join(shop.tmp, 'brief.json')));
       step('building the page', () => shop.run('npm', ['run', '--silent', 'build']));
       pages.push(shop.page());
@@ -84,15 +94,17 @@ function play(m) {
 
 /** A stand-in for the page's private store. */
 const STORE = docs => {
+  // The real page asks `use` for each by its name. window.CALENDAR is the invented one, if there is one.
   const heard = {}, snap = p => ({ exists: docs[p] != null, data: () => Object.freeze(JSON.parse(JSON.stringify(docs[p]))), metadata: { fromCache: false } });
   window.STORE = docs;
-  window.claude = { use: async () => ({ doc: p => ({
+  window.claude = { use: async name => (name === 'mcp' ? window.CALENDAR || null : { doc: p => ({
     get: async () => snap(p), set: async d => { docs[p] = JSON.parse(JSON.stringify(d)); (heard[p] || []).forEach(f => f(snap(p))); },
     onSnapshot: f => { (heard[p] ||= []).push(f); setTimeout(() => f(snap(p)), 5); return () => {}; }
   }) }) };
 };
 
-async function look(browser, name, html, n) {
+async function look(browser, m, html, n) {
+  const name = m.name;
   const file = path.join(keep || fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'briefing-scan-')), `${name.replace(/\W+/g, '-')}-${n}.html`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, html);
@@ -106,7 +118,7 @@ async function look(browser, name, html, n) {
       const check = async part => {
         const r = await page.evaluate(() => {
           const top = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body, wide = document.documentElement.scrollWidth - innerWidth;
-          const out = [...document.querySelectorAll('body *')].find(x => { const b = x.getBoundingClientRect(); return b.width && b.right > innerWidth + 1 && !x.closest('.week'); });
+          const out = [...document.querySelectorAll('body *')].find(x => { const b = x.getBoundingClientRect(); return b.width && b.right > innerWidth + 1 && !x.closest('.week, .cal-week'); });
           return { text: top.innerText, wide: Math.max(wide, top.scrollWidth - top.clientWidth), out: out && `${out.tagName} ${out.className} “${out.textContent.trim().slice(0, 30)}”`, hacked: window.HACKED };
         });
         const nonsense = r.text.match(/.{0,40}(?:\bundefined\b|\bNaN\b|\[object |Invalid Date|\{\{).{0,40}/);
@@ -119,7 +131,7 @@ async function look(browser, name, html, n) {
       await page.goto(`file://${file}`);
       await page.waitForTimeout(150);
       if (await page.locator('#start-page').evaluate(d => d.open)) {
-        for (const part of ['how it works', 'the buckets', 'what matters', 'help']) { await check(`the introduction, ${part}`); await press('the introduction', () => page.click('#start-next')); }
+        for (const part of ['how it works', 'the buckets', 'what matters', 'the calendar', 'help']) { await check(`the introduction, ${part}`); await press('the introduction', () => page.click('#start-next')); }
         if (!await page.evaluate(() => window.STORE['choices/page']?.welcomed)) find(where, 'the introduction would come again');
       }
       await check('the briefing');
@@ -130,12 +142,24 @@ async function look(browser, name, html, n) {
         await page.reload(); await page.waitForTimeout(120);
         // The stand-in forgets on a reload, and the page then goes by what the run knew.
       });
+      await press('opening and closing the stories', async () => {
+        const bodies = page.locator('.story-body:visible'), all = page.locator('#stories-all');
+        if (await page.locator('.story').count() !== 2) throw new Error('the stories are not there');
+        if (await bodies.count()) throw new Error('they are not closed at first');
+        if (!(await page.locator('.synopsis').allInnerTexts()).every(t => t.length > 20)) throw new Error('a closed story does not say what it is about');
+        await page.locator('.story-top').first().click(); if (await bodies.count() !== 1) throw new Error('it does not open');
+        await check('an open story');
+        await all.click(); if (await bodies.count() !== 2) throw new Error('not all open');
+        if (!await page.evaluate(() => localStorage.getItem('briefing.stories.open.v1'))) throw new Error('all open is not remembered');
+        await all.click(); if (await bodies.count()) throw new Error('not all close');
+      });
       await press('the mail page', () => page.click('.nav .open-mail'));
       await press('the whole week', () => page.selectOption('#mail-since', 'week'));
       await check('the mail page');
       const rows = await page.locator('.mail-row').count();
       if (rows) {
         await press('moving a message', async () => {
+          await open('.mail-line').click(); // on a phone the buckets show once it is open
           const pick = open('.mail-row select'), other = await pick.evaluate(s => [...s.options].find(o => !o.selected && o.value !== 'rest')?.value);
           if (!other) return;
           await pick.selectOption(other);
@@ -143,6 +167,13 @@ async function look(browser, name, html, n) {
           await check('the mail page after a move');
           const always = page.locator('.mail-offer button', { hasText: 'Always' });
           if (await always.count()) { await always.click(); await page.waitForFunction(b => window.STORE['choices/buckets']?.list.find(x => x.id === b)?.from.length, other); }
+        });
+        await press('reading a message', async () => {
+          const row = open('.mail-row'), line = row.locator('.mail-line');
+          if ((await line.innerText()).length < 4) throw new Error('the closed message says nothing');
+          if (await row.locator('.mail-open').isVisible()) await line.click();
+          await line.click(); if (!await row.locator('.mail-open').isVisible()) throw new Error('it does not open');
+          await check('an open message'); await line.click(); if (await row.locator('.mail-open').isVisible()) throw new Error('it does not close');
         });
         await press('searching', async () => { await page.fill('#mail-find', 'zzzz'); if (await page.locator('.mail-row').count()) throw new Error('it finds what is not there'); await page.fill('#mail-find', ''); });
       }
@@ -155,6 +186,12 @@ async function look(browser, name, html, n) {
       });
       await check('the settings');
       await press('going back twice', async () => { await page.keyboard.press('Escape'); await page.waitForTimeout(80); if (!await page.locator('#mail-page').evaluate(d => d.open)) throw new Error('the mail page did not come back'); await page.keyboard.press('Escape'); });
+      await press('the calendar as the morning knew it', async () => {
+        await page.click('.nav .open-calendar'); await check('the calendar page');
+        for (const look of ['week', 'list']) { await page.click(`[data-look="${look}"]`); await check(`the calendar, ${look}`); }
+        await page.click('#cal-state .kit-btn'); await page.waitForFunction(() => /cannot be reached from this page yet/.test(document.getElementById('cal-state').innerText)); await check('the calendar without a connection');
+        await page.keyboard.press('Escape');
+      });
       await press('the task page', async () => { await page.click('.nav .open-tasks'); await check('the task page'); await page.keyboard.press('Escape'); });
       await press('feedback', async () => {
         await page.click('.nav .open-talk'); await page.fill('#talk-text', 'It is all green & "strange"');
@@ -165,6 +202,8 @@ async function look(browser, name, html, n) {
       if (await page.locator('dialog[open]').count()) find(where, 'a page stays open that should have closed');
       await ctx.close();
     }
+    // The first page of each morning is enough: the calendar is the same on the second.
+    if (n === 1) for (const [device, width] of [['phone', 375], ['computer', 1200]]) await tryCalendar({ browser, url: `file://${file}`, where: `${name}, the calendar on a ${device}`, find, store: STORE, me: m.who.email, events: m.events(), zone: m.who.timezone, width });
     // Without the store, and in a browser that keeps nothing, it must still be readable.
     const bare = await (await browser.newContext({ viewport: { width: 375, height: 800 } })).newPage();
     bare.on('pageerror', e => find(`${name}, without a store`, `the page stopped: ${e.stack}`));
@@ -179,7 +218,7 @@ if (only >= 0) {
   let browser = null;
   try { browser = await createRequire(import.meta.url)('playwright').chromium.launch(); } catch { console.log('NOTE   No browser here, so the pages are built but not opened.'); }
   const m = MORNINGS[only], pages = play(m);
-  for (const [i, html] of pages.entries()) if (browser && found.length < 20) try { await look(browser, m.name, html, i + 1); } catch (err) { find(m.name, `the look at the page stopped: ${err.stack}`); }
+  for (const [i, html] of pages.entries()) if (browser && found.length < 20) try { await look(browser, m, html, i + 1); } catch (err) { find(m.name, `the look at the page stopped: ${err.stack}`); }
   await browser?.close();
   if (!found.length) console.log(`OK     ${m.name}${pages.length > 1 ? ', and the run after it' : ''}`);
   process.exit(found.length ? 1 : 0);

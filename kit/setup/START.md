@@ -28,6 +28,8 @@ This is my permission for all of the following:
   `claude/briefing` branch;
 - publish one **private** page in my Claude account, with a small private store of its own for
   what I choose on it;
+- let that page show my Google Calendar and change it **when I press Save, Delete or an answer
+  there myself**. Claude asks me for this once, on the page. You and the morning runs never do it;
 - create one scheduled task that writes the briefing each morning, and run it once as a test;
 - fetch improvements automatically. My friend sends out new versions of the briefing from the
   public GitHub project `OWNER/daily-briefing-kit`. Before each run, my copy may take
@@ -37,7 +39,7 @@ This is my permission for all of the following:
 Never do these, now or in any later run:
 
 - send, draft, delete, move or label an email;
-- create, change or answer a calendar event;
+- create, change or answer a calendar event yourself. Only I do that, on my page;
 - make the repository public, share the page, or put anything from my mail anywhere else;
 - change any other repository, page or scheduled task of mine.
 
@@ -168,11 +170,19 @@ Its Step 5 is different this once, because there is no page yet:
 2. Publish `dist/stories.plain.html` with `publish_files` as `index.html`, title
    `Daily briefing`, icon `calendar`, and no `slug`. Check with `get_artifact` that only I can
    open it.
-3. Give the page its store: `read_declaration` with the slug, then `declare_capabilities` with that
-   version as `base_version` and `{"db": {}}`. Then write my buckets there with `db_write`, exactly as
-   the script printed them, and read them back with `db_list`, collection `choices`. If a page of mine
-   cannot have a store, carry on: the briefing works with these buckets, and I change them by asking.
-   Write its slug and address into `person.json`, under `page`.
+3. Give the page its store and its calendar: `read_declaration` with the slug, then
+   `declare_capabilities` with that version as `base_version` and this, with the name the calendar
+   connector has in my account:
+
+   ```json
+   {"db": {}, "mcp": {"servers": [{"server": "Google Calendar", "tools": ["list_calendars", "list_events", "create_event", "update_event", "delete_event", "respond_to_event"]}]}}
+   ```
+
+   Then write my buckets into the store with `db_write`, exactly as the script printed them, and read
+   them back with `db_list`, collection `choices`. If one of the two is refused, declare the other
+   alone and carry on. Without a store I change the buckets by asking. Without the calendar the page
+   shows it as it was in the morning. Do not try the calendar out yourself: that is mine to press.
+   Write the page's slug and address into `person.json`, under `page`.
 4. Commit everything and push it to `main`. I allow this for the setup only. First check with
    `git status` that no `state.enc`, `briefing.json` or `dist/` is included.
 5. Save the memory: `node src/run-state-update.mjs`, then `node src/save-memory.mjs`. It will
@@ -265,6 +275,10 @@ In a few short lines:
 
 - the link to my page, and that I should bookmark it. The page is only for me. The first time, it
   shows me around and lets me change my buckets and say what matters to me;
+- that **Calendar** at the top of the page shows my whole calendar, and that what I change there
+  changes in Google Calendar. The first time, Claude asks whether the page may use it: I choose
+  Allow. If I have an iPhone or a Mac, **Settings**, then **Calendar**, says how the same events
+  show up there;
 - when it is rewritten, and that each run uses some of my Claude plan;
 - **if anything is wrong or should change:** open https://claude.ai/code , choose
   `daily-briefing`, and say it in my own words, like "my briefing didn't come", "send it at 7"
@@ -273,6 +287,7 @@ In a few short lines:
 - that ticks I put on the page stay on the device where I put them, while buckets and wishes are
   kept for all of them;
 - that **Feedback** at the top of the page is for anything that is wrong or could be better;
-- that it only reads: it never sends, answers or schedules anything;
+- that by itself it only reads: it never sends, answers or schedules anything. Only my own presses
+  on the calendar page change something;
 - to keep the `daily-briefing` repository private and otherwise leave it alone. It holds the
   briefing's memory.

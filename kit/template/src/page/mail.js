@@ -1,12 +1,12 @@
 // The mail page at #mail: every message of the last week in {{NAME}}'s buckets, to filter,
-// search and move. Moving one here changes nothing in Gmail; the next briefing learns from it.
+// search, open and move. Closed, each shows one line about where it stands. Moving one here changes nothing in Gmail; the next briefing learns from it.
 (function () {
   'use strict';
   var B = window.briefing, C = B.choices, given = C.given, REST = 'rest', MORE = 60;
   var byId = function (id) { return document.getElementById(id); };
   var el = function (tag, cls, text) { var x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
-  var rows = given.rows.map(function (r) { return { k: r[0], t: r[1], n: r[2], e: r[3], s: r[4], at: r[5], w: r[6], b: r[7] }; });
-  var bucket = '', shown = MORE, offer = null;
+  var rows = given.rows.map(function (r) { return { k: r[0], t: r[1], n: r[2], e: r[3], s: r[4], at: r[5], w: r[6], b: r[7], g: r[8] || '', p: r[9] || [] }; });
+  var bucket = '', shown = MORE, offer = null, opened = {};
   var find = byId('mail-find'), since = byId('mail-since'), only = byId('mail-only');
 
   function buckets() { return (C.get('buckets').list || []).concat([{ id: REST, name: 'Everything else', from: [] }]); }
@@ -37,7 +37,7 @@
     if (bucket && !list.some(function (b) { return b.id === bucket; })) bucket = '';
     var words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
     var here = rows.filter(function (r) {
-      var says = (r.n + ' ' + r.e + ' ' + r.s).toLowerCase();
+      var says = r.says = r.says || [r.n, r.e, r.s, r.g].concat(r.p.map(function (m) { return (m[0] || '') + ' ' + m[2]; })).join(' ').toLowerCase();
       return (since.value === 'week' || isNew(r)) && (!only.checked || r.w) && words.every(function (w) { return says.indexOf(w) >= 0; });
     });
     here.forEach(function (r) { n[r.in] = (n[r.in] || 0) + 1; });
@@ -81,21 +81,37 @@
   }
 
   function line(r, list) {
-    var li = el('li', 'mail-row'), main = el('div'), top = el('p', 'mail-from');
+    var li = el('li', 'mail-row' + (r.w ? ' wants' : '')), main = el('div'), top = el('p', 'mail-from');
     top.appendChild(el('b', '', r.n || r.e));
     top.appendChild(el('span', 'small', B.timeWords(r.at)));
     if (r.w) top.appendChild(el('span', 'turn waits', 'Wants an answer'));
     main.appendChild(top);
-    if (r.t) {
-      var a = el('a', '', r.s); a.href = given.thread.replace('THREAD', encodeURIComponent(r.t)); a.target = '_blank'; a.rel = 'noopener';
-      main.appendChild(a);
-    } else main.appendChild(el('span', '', r.s));
-    li.appendChild(main);
+    // Closed: the subject and what it comes down to. Open: the last messages themselves.
+    var is = !!opened[r.k], id = 'mail-' + r.k, go = el('button', 'mail-line'); go.type = 'button';
+    go.setAttribute('aria-expanded', String(is)); go.setAttribute('aria-controls', id);
+    go.appendChild(el('b', '', r.s)); if (r.g) go.appendChild(el('span', '', ' ' + r.g));
+    main.appendChild(go); li.appendChild(main);
+    var body = el('div', 'mail-open'); body.id = id; body.hidden = !is;
+    var fill = function () {
+      if (body.firstChild) return;
+      r.p.forEach(function (m) {
+        var p = el('div', 'mail-said' + (m[0] ? '' : ' me')), by = el('p', 'small'); by.appendChild(el('b', '', m[0] || 'You'));
+        if (m[1]) by.appendChild(document.createTextNode(', ' + B.dayWords(m[1]) + ' ' + B.timeWords(m[1])));
+        p.appendChild(by); p.appendChild(el('p', '', m[2])); body.appendChild(p);
+      });
+      if (r.t) { var a = el('a', 'link', r.p.length ? 'Open in Gmail to read all of it or answer' : 'Open in Gmail'); a.href = given.thread.replace('THREAD', encodeURIComponent(r.t)); a.target = '_blank'; a.rel = 'noopener'; body.appendChild(a); }
+      else if (!r.p.length) body.appendChild(el('p', 'small', 'There is nothing more here.'));
+    };
+    if (is) { fill(); li.classList.add('is-open'); }
+    go.addEventListener('click', function () {
+      is = !is; if (is) opened[r.k] = 1; else delete opened[r.k];
+      fill(); body.hidden = !is; go.setAttribute('aria-expanded', String(is)); li.classList.toggle('is-open', is);
+    });
 
     var label = el('label', 'mail-to'), pick = el('select'); label.appendChild(el('span', 'hush', 'Bucket for “' + r.s + '”')); label.appendChild(pick);
     list.forEach(function (b) { var o = el('option', '', b.name); o.value = b.id; o.selected = b.id === r.in; pick.appendChild(o); });
     pick.addEventListener('change', function () { move(r, pick.value); });
-    li.appendChild(label);
+    li.appendChild(label); li.appendChild(body);
 
     if (offer && offer.k === r.k) {
       var bar = el('div', 'mail-offer'); bar.setAttribute('role', 'status');
@@ -136,6 +152,8 @@
     }).then(function () { if (bucket && bucket !== to) B.say(offer.said); }).catch(lost);
   }
 
+  // Who looks for a word means the whole week, and the choice beside it says so.
+  find.addEventListener('input', function () { if (find.value.trim()) since.value = 'week'; });
   [find, since, only].forEach(function (x) { x.addEventListener('input', function () { shown = MORE; offer = null; draw(); }); });
   byId('mail-more').addEventListener('click', function () { shown += MORE * 2; draw(); });
   B.page('mail', byId('mail-page'), function () { shown = MORE; draw(); });

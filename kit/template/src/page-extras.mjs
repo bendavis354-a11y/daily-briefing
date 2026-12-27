@@ -1,7 +1,8 @@
 /**
  * The parts of the page around the briefing: the sorted mail (#mail), the introduction and
- * settings (#start), feedback (#feedback) and the quiet question for support. What they do
- * in the browser is in page/choices.js, mail.js, start.js and talk.js.
+ * settings (#start), feedback (#feedback), the calendar (#calendar) and the quiet question for
+ * support. What they do in the browser is in page/choices.js, mail.js, cal-live.js,
+ * calendar.js, start.js and talk.js.
  */
 import { gmailThreadUrl, openAs } from './home-account.mjs';
 import { maker } from './maker.mjs';
@@ -49,16 +50,46 @@ export const mailPage = () => `
       <label class="tickbox"><input type="checkbox" id="mail-only"><span>Only what wants an answer</span></label>
     </div>`)}
   <div class="wrap task-body">
-    <p class="small"><span id="mail-about"></span> Moving a message here changes nothing in Gmail. <button type="button" class="link-btn open-start" data-at="buckets">Change the buckets</button></p>
+    <p class="small"><span id="mail-about"></span> Press a message to read it. Moving one here changes nothing in Gmail. <button type="button" class="link-btn open-start" data-at="buckets">Change the buckets</button></p>
     <ul id="mail-list"></ul>
     <p id="mail-none" hidden></p>
     <button type="button" class="check" id="mail-more" hidden>Show more</button>
   </div>
 </dialog>`;
 
+const pickFrom = (attr, label, list) => `<div class="pick" role="group" aria-label="${label}">${list.map(([id, t], i) => `<button type="button" data-${attr}="${id}" aria-pressed="${!i}">${t}</button>`).join('')}</div>`;
+const when = (id, label) => `<div class="event-span"><label><span>${label}</span><input type="date" id="event-${id}" min="1970-01-01" max="2200-12-31"></label><label><span class="hush">${label} at</span><input type="time" id="event-t${id === 'from' ? 0 : 1}"></label></div>`;
+
+export const calendarPage = () => `
+<dialog id="calendar-page" aria-labelledby="calendar-page-title">
+  ${top('calendar-page', 'Calendar', `<div class="cal-bar"><div class="cal-move"><button type="button" class="check" id="cal-back" aria-label="Earlier">‹</button><button type="button" class="check" id="cal-now">Today</button><button type="button" class="check" id="cal-next" aria-label="Later">›</button><b id="cal-name" role="status"></b></div>
+    ${pickFrom('look', 'How to show it', [['month', 'Month'], ['week', 'Week'], ['list', 'List']])}</div>`)}
+  <div class="wrap task-body cal-body">
+    <div class="cal-state" id="cal-state" role="status"></div>
+    <div class="cal-tools"><div class="cal-which" id="cal-which" role="group" aria-label="Which calendars"></div><button type="button" class="kit-btn" id="cal-new">Add an event</button></div>
+    <div id="cal-view"></div>
+    <p class="small">Do you use the calendar of your iPhone or Mac? <button type="button" class="link-btn open-start" data-at="calendar">Have the same events there</button></p>
+  </div>
+</dialog>
+<dialog id="event-page" class="sheet" aria-labelledby="event-name"><form id="event-form" novalidate>
+  <h2 id="event-name" tabindex="-1"></h2>
+  <fieldset id="event-fields">
+    <label class="big"><span>Title</span><input type="text" id="event-title" maxlength="300" autocomplete="off"></label>
+    <label class="tickbox"><input type="checkbox" id="event-allday"><span>All day</span></label>
+    ${when('from', 'Starts')}${when('to', 'Ends')}
+    <div id="event-new-only"><label class="big"><span>Calendar</span><select id="event-cal"></select></label>
+      <label class="big"><span>Repeats</span><select id="event-repeat"><option value="">Does not repeat</option><option value="day">Every day</option><option value="week">Every week</option><option value="two">Every two weeks</option><option value="month">Every month</option><option value="year">Every year</option></select></label></div>
+    <label class="big"><span>Place</span><input type="text" id="event-place" maxlength="1000" autocomplete="off"></label>
+    <label class="big"><span>Notes</span><textarea id="event-notes" rows="3" maxlength="8000"></textarea></label>
+  </fieldset>
+  <div id="event-about"></div>
+  <p class="saved" id="event-said" role="status"></p>
+  <div class="sheet-do"><button type="submit" class="kit-btn" id="event-save">Save</button><button type="button" class="plain" id="event-close">Cancel</button><button type="button" class="link-btn" id="event-delete">Delete</button></div>
+</form></dialog>`;
+
 export const startPage = () => `
 <dialog id="start-page" aria-labelledby="start-page-title">
-  ${top('start-page', 'Settings', `<div class="pick" role="group" aria-label="Which part">${[['read', 'How it works'], ['buckets', 'Buckets'], ['matters', 'What matters'], ['help', 'Help']].map(([id, t], i) => `<button type="button" data-step-tab="${id}" aria-pressed="${!i}">${t}</button>`).join('')}</div>`)}
+  ${top('start-page', 'Settings', `<div class="pick" role="group" aria-label="Which part">${[['read', 'How it works'], ['buckets', 'Buckets'], ['matters', 'What matters'], ['calendar', 'Calendar'], ['help', 'Help']].map(([id, t], i) => `<button type="button" data-step-tab="${id}" aria-pressed="${!i}">${t}</button>`).join('')}</div>`)}
   <div class="wrap task-body start-body">
     <div data-step-body="read">
       <h3>Hello {{NAME}}. This page is written for you.</h3>
@@ -68,8 +99,9 @@ export const startPage = () => `
         <dt>Your turn</dt><dd>What is waiting on you, with who said what. Each source is a link to the message itself.</dd>
         <dt>Tasks</dt><dd>Everything still open. Tick what you have done. When your mail or calendar shows it, it is ticked for you.</dd>
         <dt>Mail</dt><dd>Every message, sorted into buckets that you choose. That is the next step.</dd>
+        <dt>Calendar</dt><dd>Your whole calendar. Add, move and delete things there, and your phone shows it too.</dd>
       </dl>
-      <p><b>It only reads.</b> It sends nothing, and it changes nothing in your mail or calendar. The page is private: it is in your own Claude account.</p>
+      <p><b>By itself it only reads.</b> It sends nothing, and it changes nothing in your mail. Your calendar changes only when you press Save or Delete in it yourself. The page is private: it is in your own Claude account.</p>
     </div>
     <div data-step-body="buckets" hidden>
       <h3>Your buckets</h3>
@@ -83,6 +115,20 @@ export const startPage = () => `
       <p>Both are optional. Your briefing goes by them from the next time on.</p>
       <label class="big"><span>Always tell me about</span><textarea id="wish-always" rows="4" maxlength="1500" placeholder="Anything from the school. Deadlines for the grant. My brother Tom."></textarea></label>
       <label class="big"><span>This can wait or stay out</span><textarea id="wish-never" rows="4" maxlength="1500" placeholder="Sales offers. Social networks."></textarea></label>
+    </div>
+    <div data-step-body="calendar" hidden>
+      <h3>One calendar, on every device</h3>
+      <p>The calendar on this page is your Google Calendar. What you change here changes there, and the other way round.</p>
+      <p><button type="button" class="plain open-calendar">Open the calendar</button></p>
+      <h3>The same events in Apple Calendar</h3>
+      <p>Do this once. After that, a change in either place shows up in the other, usually within a few minutes. If it does not, open the Calendar app and give it a moment.</p>
+      <dl>
+        <dt>On an iPhone or iPad</dt><dd>Open Settings, then Apps, Calendar, Calendar Accounts, Add Account, Google. Sign in with {{EMAIL}} and leave Calendars switched on. On an older phone it is Settings, Calendar, Accounts.</dd>
+        <dt>Put new events there too</dt><dd>In Settings, Apps, Calendar, press Default Calendar and choose the one under Google. Then what you add on the phone shows up here.</dd>
+        <dt>On a Mac</dt><dd>Open Calendar. In the menu at the top press Calendar, then Add Account, Google. Then in Calendar, Settings, General, choose the Google one as Default Calendar.</dd>
+        <dt>Events you have only in iCloud</dt><dd>This page cannot see those. You can move them once: on a Mac, pick the calendar, press File, Export. Then open calendar.google.com on the computer, press the gear, Settings, Import &amp; export, and choose that file.</dd>
+        <dt>A family calendar in iCloud</dt><dd>That one stays with Apple, and this page cannot show it. A Google calendar that you share with your family does show here.</dd>
+      </dl>
     </div>
     <div data-step-body="help" hidden>
       <h3>If something is not right</h3>
@@ -120,12 +166,29 @@ export const supportCard = () => (maker.support ? `
 
 export const footerButtons = () => `<p class="foot"><button type="button" class="link-btn open-start" data-at="read">How it works</button><button type="button" class="link-btn open-talk" data-at="problem">Report a problem</button><button type="button" class="link-btn open-talk" data-at="idea">Feedback</button>${maker.support ? `<a class="link" href="${esc(maker.support)}" target="_blank" rel="noopener">Support this work</a>` : ''}</p>`;
 
+/** The calendar as the run knew it: what is shown until the page has the real one. */
+function calendarFacts({ sections }, week, me) {
+  const events = [];
+  for (const e of [...(sections.weekSchedule || []), ...(sections.upcoming || [])]) {
+    if (e.start && !events.some(x => x.start === e.start && x.title === e.title)) events.push(e);
+  }
+  const small = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v && !(Array.isArray(v) && !v.length)));
+  return {
+    me, events: events.slice(0, 600).map(e => [String(e.title).replace(/ \(declined\)$/, '').slice(0, 300), e.start, e.end, e.allDay ? 1 : 0, String(e.location || '').slice(0, 300), e.calendarId || me, e.htmlLink || '', e.benResponse || '']),
+    calendars: [...new Map(events.map(e => [e.calendarId || me, e.calendarName || e.calendarId || me]))].map(([id, name]) => [id, id === me ? 'My calendar' : name]),
+    week: week.map(d => ({ date: d.date, name: d.name, title: d.title, entries: d.entries.map(({ account, ...e }) => small(e)) }))
+  };
+}
+
 /** What the page's own code needs, as data. "<" is written so that no mail can end the script. */
-export function pageData(briefing, personal) {
+export function pageData(briefing, personal, week = []) {
   const { mail = { buckets: [], rows: [] } } = briefing.sections;
+  // The newest conversations can be opened here; a page has room for only so many words.
+  let room = 1500000;
+  const words = p => { const size = JSON.stringify(p || []).length; return p?.length && (room -= size) > 0 ? p : 0; };
   const data = {
-    rows: mail.rows.map(r => [r.k, r.t, r.n, r.e, r.s, r.at, r.w ? 1 : 0, r.b]),
-    since: briefing.since || 0, choices: briefing.choices || { buckets: { list: mail.buckets } },
+    rows: mail.rows.map(r => [r.k, r.t, r.n, r.e, r.s, r.at, r.w ? 1 : 0, r.b, r.g || r.f || '', words(r.p)]),
+    calendar: calendarFacts(briefing, week, personal), since: briefing.since || 0, choices: briefing.choices || { buckets: { list: mail.buckets } },
     thread: gmailThreadUrl(personal, 'THREAD'), compose: openAs(personal, 'https://mail.google.com/mail/?view=cm&fs=1').replace(/^https:\/\/accounts\..*$/, 'https://mail.google.com/mail/?view=cm&fs=1'),
     version, maker, trouble: lines()
   };

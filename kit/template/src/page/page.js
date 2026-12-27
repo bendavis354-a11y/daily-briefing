@@ -285,6 +285,23 @@
     });
   });
 
+  // ── the stories: closed to what they come down to, or open ──────────────────
+  // Whoever likes them all open finds them open again tomorrow.
+  var WIDE_OPEN = 'briefing.stories.open.v1', tops = all('.story-open'), allButton = byId('stories-all');
+  function isOpen(b) { return b.getAttribute('aria-expanded') === 'true'; }
+  function openStory(b, on) { b.setAttribute('aria-expanded', String(on)); byId(b.getAttribute('aria-controls')).hidden = !on; b.closest('.story').classList.toggle('is-open', on); }
+  function nameAll() { if (allButton) allButton.textContent = tops.length && tops.every(isOpen) ? 'Close all' : 'Open all'; }
+  tops.forEach(function (b) { b.addEventListener('click', function () { openStory(b, !isOpen(b)); nameAll(); }); });
+  if (allButton) {
+    allButton.addEventListener('click', function () {
+      var on = !tops.every(isOpen);
+      tops.forEach(function (b) { openStory(b, on); }); nameAll();
+      try { if (on) localStorage.setItem(WIDE_OPEN, '1'); else localStorage.removeItem(WIDE_OPEN); } catch (e) {}
+    });
+    try { if (localStorage.getItem(WIDE_OPEN)) tops.forEach(function (b) { openStory(b, true); }); } catch (e) {}
+    nameAll();
+  }
+
   all('.filters button').forEach(function (b) {
     b.addEventListener('click', function () {
       var want = b.getAttribute('data-show');

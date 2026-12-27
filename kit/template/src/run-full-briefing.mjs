@@ -899,8 +899,8 @@ if (updating) {
   console.log('READ /tmp/threads.md BEFORE WRITING THE BRIEF: {{NAME}}\'s answers from every account, the storyline check, texts, the week\'s calendar, and full thread timelines.');
 }
 
-if (mail.open.length) console.log(`SORT ${mail.open.length} messages into the buckets: read ${SORT_FILE}, write /tmp/sorted.json, run src/sort-mail.mjs`);
-else console.log('SORT: every message has its bucket.');
+if (mail.open.length || mail.tell.length) console.log(`SORT ${mail.open.length} messages into the buckets and write a line for ${mail.tell.length} conversations: read ${SORT_FILE}, write /tmp/sorted.json, run src/sort-mail.mjs`);
+else console.log('SORT: every message has its bucket and its line.');
 if (choices.state === 'unread' || choices.state === 'off') console.warn(`WARN the choices made on the page were ${choices.state === 'off' ? 'not kept: the page has no store. See "The page does not keep choices" in prompts/help.md' : 'not read, so the ones from last time count'}`);
 
 // Observed {{NAME}}-replies (correspondent + latency) for the habit profile.
@@ -951,6 +951,8 @@ const briefing = {
     urgent,
     tomorrowSchedule: scheduleEvents,
     weekSchedule: weekEvents,
+    // For the calendar page, until it shows the calendar live.
+    upcoming,
     invitations: invitations.filter(e => e.benResponse === 'needsAction'),
     calendarProposals,
     suggestedReplies: trimmedReplies,

@@ -43,6 +43,18 @@ keeps that in its own store (`choices/buckets`, `moves`, `wishes`, `page`), whic
 their Claude can open. Each run reads it with `db_list`, sorts what is new (`src/buckets.mjs`,
 `src/sort-mail.mjs`) and remembers who always goes where. Nothing is moved in Gmail.
 
+In the same step the run writes one line for each conversation that is new or has a new message
+(`src/synopsis.mjs`). The page shows it while the conversation is closed. Stories have a `synopsis` for the
+same purpose.
+
+## The calendar
+
+The calendar page (`src/page/cal-live.js`, `src/page/calendar.js`) reads and changes the person's Google
+Calendar itself, through the connector that the page declares (`mcp`, next to `db`), and only when they
+press for it. The runs stay locked to reading. There is no connector for Apple Calendar: the Google
+account is added to the iPhone or Mac instead, as the page's Settings explain. `setup/practice-calendar.mjs`
+is an invented calendar for the scan and for demos, and `setup/try-calendar.mjs` uses it as a person would.
+
 ## When something goes wrong
 
 1. A script that crashes notes where and what kind of error, never what it was reading
