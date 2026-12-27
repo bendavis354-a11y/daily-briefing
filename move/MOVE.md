@@ -15,12 +15,16 @@ Never ask me for a password, a key or a code.
   to its `main` branch while you set it up. After that, changes go through a pull request
   that I merge.
 - Publish one private page in my Claude account: the setup page.
+- Create one scheduled task, "Briefing bugs". It looks for bugs every day, reads what people
+  report, mends it on a branch, and gives me a green button. It never merges by itself.
 
 Do not change anything in the project the kit comes from. Do not touch any other repository,
 page or scheduled task of mine. You do not need my mail or calendar for this.
 
 If this was started before, look at what is there and carry on from it. Never make a second
-repository or page.
+repository, page or task. **If I already have a `daily-briefing-kit` with a `setup/release.json`,**
+the move is done and I want the newest version in it: do step 1, then "Bring in the newest version"
+at the end, then steps 5 to 7.
 
 ## 1. Check the session
 
@@ -51,25 +55,25 @@ Then attach it with `add_repo` (access `push`). Check that it is public and that
 
 ```bash
 mkdir pickup && cd pickup && git init -q
-git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing 49bb0b015e34511a347472f00295ab3065d1355e
+git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing 948f28257e3503754729589d5e853f895a558c3d
 git checkout -q FETCH_HEAD
 ```
 
 If that is refused, attach that project with `add_repo` (access `read`) and fetch it again. If
 that fails too, ask me to open
-https://github.com/bendavis354-a11y/daily-briefing/archive/49bb0b015e34511a347472f00295ab3065d1355e.zip ,
+https://github.com/bendavis354-a11y/daily-briefing/archive/948f28257e3503754729589d5e853f895a558c3d.zip ,
 which downloads one file, and to drop that file into this conversation.
 
 Copy everything inside its `kit` folder, hidden files included, to the top of my new
 repository. Leave the rest behind, and its history too. Then, in my repository:
 
 1. In `setup/project.json`, put my repository as `"repository": "MY_ACCOUNT/daily-briefing-kit"`.
-2. `npm install`, then `npm run page`, then `npm test`. Everything must pass.
+2. `npm install`, then `npm run page`, then `npm test` and `npm run scan`. Everything must pass.
 3. Check that nothing names the old account: searching for `bendavis` must find nothing, and
    `setup/START.md` must name my repository.
 4. Commit it all on `main`.
 5. `node setup/release.mjs "The first version."` and commit `setup/release.json`.
-6. Push `main`.
+6. Push `main`. If your own rules refuse that, tell me so and ask me to allow it this once.
 
 Now check it as a new person's Claude would, from an empty folder and without signing in:
 fetch `main` of my repository from its public address, read `setup/release.json`, and fetch
@@ -83,7 +87,32 @@ Publish `dist/setup-page.html` with `publish_files` as `index.html`, title
 `Daily briefing setup`, icon `guide`. Look at it first. Keep it private: I share it myself. Put
 its address in `setup/project.json` as `"page"`, commit and push.
 
-## 5. Tell me how it works now
+## 5. Ask me about support and feedback
+
+Ask me these three things together. All are optional, and I can give them later:
+
+1. **A link for donations.** People then see a small, friendly question at the bottom of their
+   briefing: not in the first two weeks, then at most every two months, never again if they say so. If
+   I have no such page yet, tell me how to make one: open https://ko-fi.com , sign up, connect my own
+   PayPal or Stripe, and turn on monthly support. The money goes straight to me. Then I copy the
+   address of my page, like `https://ko-fi.com/myname`, and give it to you.
+2. **The name to sign that question with.**
+3. **A mail address for private feedback.** Say that anyone can read it in the public project, so
+   it should not be one I want to keep to myself. Without it, feedback goes to the public list.
+
+Put them in `setup/project.json` as `support`, `maker` and `contact`, on a branch. Run `npm test`, show
+me a picture of the question from an invented briefing, and send it out as
+`.claude/skills/send-to-everyone/SKILL.md` says. Nobody has a briefing yet, so send it to everyone at
+once. If I answer later, do it then.
+
+## 6. Switch on the bug finder
+
+Create the task as `.claude/skills/find-and-fix/SKILL.md` describes under "The scheduled run", with
+my time zone. Ask me for it if you do not know it. Start it once with `fire_trigger`, and check with
+`send_later` after 10 minutes that it finished without waiting for a permission. Then give me the
+clicks from there that make it start as soon as someone reports a problem.
+
+## 7. Tell me how it works now
 
 In a few short lines:
 
@@ -95,6 +124,27 @@ In a few short lines:
 - **to change something:** open https://claude.ai/code , choose `daily-briefing-kit`, and say
   what I want in plain words. You make it and give me a green button to press. "Send it to me
   first" lets me try it. "Send it to everyone" and "take it back" do what they say;
+- **when something breaks for someone:** they press "Report it" on their page. You find it, mend it,
+  and I get a message with a green button. Pressing it mends it for everyone by their next briefing;
+- **to see feedback:** ask you "what do people say?";
 - **to keep it safe:** turn on two-step login at https://github.com/settings/security before I
   share the page. Whoever gets into that account could change everybody's briefing;
 - the old project can be left alone. Nothing here needs it any more.
+
+## Bring in the newest version
+
+Only if I moved the kit earlier. In a new folder outside my repository:
+
+```bash
+mkdir newest && cd newest && git init -q
+git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing 49bb0b015e34511a347472f00295ab3065d1355e
+git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing 948f28257e3503754729589d5e853f895a558c3d
+git diff --binary 49bb0b015e34511a347472f00295ab3065d1355e 948f28257e3503754729589d5e853f895a558c3d -- kit ':!kit/setup/START.md' ':!kit/setup/project.json' > ../newest.patch
+```
+
+Then in my repository, on a new branch: `git apply --3way -p2 /full/path/to/newest.patch`. It keeps
+what I changed myself. If both changed the same place, keep what mine was meant to do. Add
+`"maker": ""`, `"support": ""` and `"contact": ""` to `setup/project.json` and leave the rest of it as it
+is. Then `npm install`, `npm run page`, `npm test` and `npm run scan` must all pass. Send it as
+`.claude/skills/send-to-everyone/SKILL.md` says, to me first if someone else already has a briefing.
+If `setup/scan.mjs` is there already, my kit has this version: leave it alone.

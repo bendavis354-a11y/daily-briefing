@@ -9,7 +9,11 @@ Do this on your own computer. Nothing is installed on it.
    In the folder menu below the message box, choose **No repository**. It may be called
    **Start from scratch**. Then send the message.
 4. Claude asks you for one click: a green button that makes the new home on GitHub. The rest
-   it does itself, and then it tells you how to use it.
+   it does itself. Then it asks for your donation link, which can wait, and tells you how to
+   use everything.
+
+**Did you already do this earlier?** Do step 3 again. Claude sees it and only brings in the
+newest version.
 
 **Is the message box empty?** Open [the text](MOVE.md?plain=1), press the small
 **Copy raw file** button at its top right, and paste it into Claude.
