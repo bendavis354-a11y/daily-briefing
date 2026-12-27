@@ -86,6 +86,9 @@ export function buildUpdate({ last, conversations = [], texts = [], upcoming = [
       const others = latest.filter(m => !m.fromMe);
       if (others.length) changed[item.id] = others.map(m => `${displayName(m.from)}, ${spokenWhen(m.internalDate, now.getTime())}`);
       if (latest.length) news++;
+      const s = item.story || {};
+      stories.push(...[item.background && `background: ${item.background}`, item.sure && `sure: ${item.sure}`, item.actionKit && `actionKit: ${item.actionKit.kind}${item.actionKit.checklist?.length ? ` (${item.actionKit.checklist.join('; ')})` : ''}`,
+        ...(s.questions || []).filter(q => q.open).map(q => `open question: ${q.text}`)].filter(Boolean));
       stories.push(latest.length ? 'NEW:' : 'SINCE IT WAS WRITTEN (weighed last time):', ...fresh.flatMap(([c, m]) => [`key: ${c.conversationKey}`, ...show(c, m)]));
     }
     stories.push('');
@@ -118,6 +121,6 @@ export function buildUpdate({ last, conversations = [], texts = [], upcoming = [
   }
   if (calendar.length) out.push('## Calendar changes', '', ...calendar.map(c => `- ${c}`), '');
   if (done.length) out.push('## Actions that now look done', '', 'The page ticks these, or asks about them, by itself.', '', ...done.map(a => `- ${a.done.sure ? 'DONE' : 'LOOKS DONE'} (${a.done.how}): ${a.text} [${a.id}]`), '');
-  if (alerts.length) out.push('## Already sent to his phone', '', ...alerts.slice(-5).map(a => `- ${spokenWhen(Date.parse(a.at), now.getTime())}: ${a.text}`), '');
+  out.push('## Already sent to his phone', '', ...(alerts.length ? alerts.slice(-5).map(a => `- ${spokenWhen(Date.parse(a.at), now.getTime())}: ${a.text}`) : ['Nothing yet.']), '');
   return { text: out.join('\n'), news, changed };
 }

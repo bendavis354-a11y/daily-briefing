@@ -163,7 +163,7 @@ if (fs.existsSync(refsPath)) {
   const { errors, warnings } = resolveStories(brief, { ...JSON.parse(fs.readFileSync(refsPath, 'utf8')), upcoming: gathered.events }, known);
   errors.push(...askedAgain(brief, briefing.sections?.finished));
   for (const w of warnings) console.warn(`WARN ${w}`);
-  if (kept) restore(brief, kept);
+  if (kept && !errors.length) restore(brief, kept);
   if (errors.length) fail(`the evidence does not check out:\n  ${errors.join('\n  ')}`);
 }
 

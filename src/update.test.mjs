@@ -69,6 +69,18 @@ check('what the update does not mention stays, with its sources and its own time
   assert.strictEqual(brief.otherDevelopments[0].text, day.briefing.brief.otherDevelopments[0].text);
   assert.match(day.updated, /Updated at 6:40 PM/);
 });
+check('a rewrite may name only what changes in a story', () => {
+  const brief = rehearse({ update: ref => ({ items: [{ id: 'seed-fund', development: 'The grant caps transfers at $10,000.', sources: { development: [ref('grant caps transfers')] }, trail: [{ from: ref('grant caps transfers'), text: 'found the rule.' }] }] }) }).updatedBriefing.brief;
+  const was = day.briefing.brief.items.find(i => i.id === 'seed-fund'), is = brief.items.find(i => i.id === 'seed-fund');
+  assert.deepStrictEqual([is.title, is.background, is.action, is.memory], [was.title, was.background, was.action, was.memory]);
+  assert.deepStrictEqual(is.story.sources.background, was.story.sources.background);
+  assert.match(is.story.sources.development[0].label, /Martin Hale, today 6:20 PM/);
+  assert.deepStrictEqual(is.story.steps.map(s => s.id), was.story.steps.map(s => s.id));
+  assert.deepStrictEqual(is.actionKit, was.actionKit);
+  assert.deepStrictEqual(is.story.due, was.story.due);
+  assert.strictEqual(is.story.trail.length, was.story.trail.length + 1);
+  assert.strictEqual(is.story.trail.at(-2).text, 'found the rule.', 'in its place in time, before Thursday\u2019s call');
+});
 check('finished actions left on the page are ticked there and not listed twice', () => {
   const signs = JSON.parse(day.updated.match(/data-signs="([^"]*)"/)[1].replaceAll('&quot;', '"').replaceAll('&#39;', "'"));
   assert.ok(signs.some(s => s.id === 'step:greenhouse-plastic:choose-plastic' && s.sure));
