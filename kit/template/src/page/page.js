@@ -124,15 +124,18 @@
     var id = idsOf(row.querySelector('.tick'))[0], moved = put()[id];
     return moved && Date.parse(moved.at) >= askedAt(row.querySelector('.tick')) ? moved.aside : row.hasAttribute('data-aside');
   }
+  // One bucket can be chosen for the briefing. filter.js notes on each part which buckets its mail is in.
+  var bucket = '';
+  function isIn(el, id) { return !id || (el.buckets || []).indexOf(id) >= 0; }
   function count() {
-    var shown = document.querySelector('.filters [aria-pressed="true"]'), want = shown ? shown.getAttribute('data-show') : 'all';
-    var rows = all('#task-list .row'), n = { open: 0, done: 0, aside: 0 }, here = 0;
-    rows.forEach(function (r) {
-      var is = r.querySelector('.tick').checked ? 'done' : isAside(r) ? 'aside' : 'open';
-      n[is]++;
-      if (is === 'open' && (want === 'all' || r.getAttribute('data-acct') === want)) here++;
+    var n = { open: 0, done: 0, aside: 0 }, here = 0, chosen = byId('task-bucket').value;
+    all('#task-list .row').forEach(function (r) {
+      var is = stateOf(r);
+      if (isIn(r, chosen)) n[is]++;
+      if (is === 'open' && isIn(r, bucket)) here++;
     });
     all('.open-count').forEach(function (el) { el.textContent = here; });
+    byId('side-none').hidden = here > 0;
     Object.keys(n).forEach(function (k) { document.querySelector('[data-tab="' + k + '"] .n').textContent = n[k]; });
   }
   all('.tick').forEach(function (box) {
@@ -157,7 +160,7 @@
   var PUT = 'briefing.tasks.aside.v1';
   function put() { try { return JSON.parse(localStorage.getItem(PUT)) || {}; } catch (e) { return {}; } }
   var page = byId('task-page'), list = byId('task-list'), tab = 'open';
-  var picks = { find: byId('task-find'), sort: byId('task-sort'), kind: byId('task-kind'), acct: byId('task-acct') };
+  var picks = { find: byId('task-find'), sort: byId('task-sort'), kind: byId('task-kind'), bucket: byId('task-bucket') };
   var KINDS = { story: 'From the stories', email: 'Email', text: 'Texts', event: 'Calendar' };
   var NOTES = {
     open: '', done: 'What you ticked, and what was ticked for you.',
@@ -178,7 +181,7 @@
     all('.head', list).forEach(function (h) { h.remove(); });
     all('.row', list).sort(ORDER[sort]).forEach(function (row) {
       var says = row.textContent.toLowerCase();
-      var fits = stateOf(row) === tab && (!picks.kind.value || text(row, 'kind') === picks.kind.value) && (!picks.acct || !picks.acct.value || text(row, 'acct') === picks.acct.value) &&
+      var fits = stateOf(row) === tab && (!picks.kind.value || text(row, 'kind') === picks.kind.value) && isIn(row, picks.bucket.value) &&
         words.every(function (w) { return says.indexOf(w) >= 0; });
       row.hidden = !fits;
       if (fits) {
@@ -193,7 +196,7 @@
       }
       list.appendChild(row);
     });
-    var narrowed = words.length || picks.kind.value || (picks.acct && picks.acct.value);
+    var narrowed = words.length || picks.kind.value || picks.bucket.value;
     var none = byId('task-none'), proven = byId('task-proven');
     proven.hidden = tab !== 'done' || !!narrowed || !proven.children.length;
     none.hidden = shown > 0 || !proven.hidden;
@@ -208,23 +211,41 @@
       arrange();
     });
   });
-  Object.keys(picks).forEach(function (k) { if (picks[k]) picks[k].addEventListener('input', arrange); });
+  Object.keys(picks).forEach(function (k) { picks[k].addEventListener('input', function () { arrange(); count(); }); });
   all('.move', list).forEach(function (b) {
     b.addEventListener('click', function () {
       var row = b.closest('.row'), map = put(), next = row.nextElementSibling;
       map[idsOf(row.querySelector('.tick'))[0]] = { aside: !isAside(row), at: new Date().toISOString() };
       try { localStorage.setItem(PUT, JSON.stringify(map)); } catch (e) {}
-      arrange(); hideAside(); count();
+      arrange(); fillSide(); count();
       var to = next && !next.hidden && next.querySelector('.move');
       (to || picks.find).focus({ preventScroll: true });
     });
   });
-  /** What he set aside leaves the side column too. */
-  function hideAside() {
-    all('#task-list .row').forEach(function (row) {
-      var id = row.querySelector('.tick').getAttribute('data-task-id');
-      all('aside .row').forEach(function (r) { if (r.querySelector('.tick').getAttribute('data-task-id') === id) r.hidden = isAside(row); });
+  /** The side column: the first six of the chosen bucket, without what was set aside. */
+  function fillSide() {
+    var idOf = function (r) { return r.querySelector('.tick').getAttribute('data-task-id'); }, away = {}, room = 6;
+    all('#task-list .row').forEach(function (r) { if (isAside(r)) away[idOf(r)] = 1; });
+    all('aside .group').forEach(function (g) {
+      var rows = all('.row', g);
+      rows.forEach(function (r) { r.hidden = !(isIn(r, bucket) && !away[idOf(r)] && room-- > 0); });
+      g.classList.toggle('off', rows.every(function (r) { return r.hidden; }));
     });
+  }
+  /** Show only what belongs to one bucket, or everything. The task page starts from the same one. */
+  function narrow(id) {
+    if (id !== bucket) picks.bucket.value = id;
+    bucket = id;
+    all('main [data-in]').forEach(function (el) { el.classList.toggle('off', !isIn(el, bucket)); });
+    // A heading with nothing left under it goes too.
+    all('main [data-holds]:not(.group)').forEach(function (el) {
+      el.classList.toggle('off', !!bucket && !all(el.getAttribute('data-holds'), el).some(function (x) { return !x.classList.contains('off') && !x.hidden; }));
+    });
+    var here = function (sel) { return all(sel).some(function (x) { return !x.classList.contains('off'); }); };
+    if (byId('none-here')) byId('none-here').hidden = !bucket || here('.stories .story');
+    if (allButton) allButton.hidden = !here('.story');
+    fillSide(); count();
+    if (page.open) arrange();
   }
   // Each full page is a dialog at its own address: #tasks, #mail, #start, #feedback.
   var pages = {}, trail = [];
@@ -255,9 +276,9 @@
     all('.open-' + name).forEach(function (b) { b.addEventListener('click', function () { openPage(name); }); });
     if (here() === name) follow();
   }
-  /** What the scripts after this one use: choices.js, mail.js, start.js and talk.js. */
+  /** What the scripts after this one use: choices.js, mail.js, filter.js, start.js and talk.js. */
   window.briefing = {
-    page: addPage, open: openPage, show: showPage,
+    narrow: narrow, page: addPage, open: openPage, show: showPage,
     say: function (text, label, fn) { window.toast(text, label, fn); },
     timeWords: function (at) { return new Date(at).toLocaleTimeString('en-US', { timeZone: '{{TIME_ZONE}}', hour: 'numeric', minute: '2-digit' }); },
     dayWords: function (at) {
@@ -267,9 +288,9 @@
   };
   addPage('tasks', page, arrange);
   window.addEventListener('hashchange', follow);
-  hideAside();
+  fillSide();
 
-  // ── the week, the folded parts and the account buttons ──────────────────────
+  // ── the week and the folded parts ───────────────────────────────────────────
   function pick(date) {
     all('.day').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-day') === date)); });
     all('.day-panel').forEach(function (p) { p.hidden = p.getAttribute('data-day') !== date; });
@@ -301,21 +322,6 @@
     try { if (localStorage.getItem(WIDE_OPEN)) tops.forEach(function (b) { openStory(b, true); }); } catch (e) {}
     nameAll();
   }
-
-  all('.filters button').forEach(function (b) {
-    b.addEventListener('click', function () {
-      var want = b.getAttribute('data-show');
-      all('.filters button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
-      all('main [data-acct]').forEach(function (el) { el.classList.toggle('off', want !== 'all' && el.getAttribute('data-acct') !== want); });
-      // A heading with nothing left under it goes too.
-      all('[data-holds]').forEach(function (el) {
-        el.classList.toggle('off', want !== 'all' && !all(el.getAttribute('data-holds'), el).some(function (x) { return !x.classList.contains('off'); }));
-      });
-      var none = byId('none-here');
-      if (none) none.hidden = want === 'all' || all('.stories .story').some(function (x) { return !x.classList.contains('off'); });
-      count();
-    });
-  });
 
   all('.proposal input').forEach(function (input) {
     input.addEventListener('change', function () {

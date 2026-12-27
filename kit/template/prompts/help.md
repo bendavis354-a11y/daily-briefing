@@ -51,6 +51,10 @@ path, the whole changed `list`, and `ifVersion` from what you read. Each bucket 
 `name`, `about` (what belongs there) and `from` (addresses or `@domains` it always takes). "Sort my
 mail again", or not wanting to wait for tomorrow: `fire_trigger` with the text `FULL`.
 
+A story or a task is under the bucket its mail is in, and under each of them if it has mail in several.
+If one shows up in the wrong bucket, {{NAME}} moves the message on the mail page, and the story follows at
+once. What does not come from mail, such as an invitation in the calendar, shows only under "All".
+
 What always matters and what can wait is in the same store, under `choices/wishes`, as `always`
 and `never`. Nothing is ever moved or labelled in Gmail itself. If {{NAME}} wants that, say that the
 briefing only reads, which is what keeps it safe.

@@ -1,7 +1,7 @@
 /**
- * The parts of the page around the briefing: the sorted mail (#mail), the introduction and
+ * The parts of the page around the briefing: the buttons for one bucket, the sorted mail (#mail), the introduction and
  * settings (#start), feedback (#feedback), the calendar (#calendar) and the quiet question for
- * support. What they do in the browser is in page/choices.js, mail.js, cal-live.js,
+ * support. What they do in the browser is in page/choices.js, mail.js, filter.js, cal-live.js,
  * calendar.js, start.js and talk.js.
  */
 import { gmailThreadUrl, openAs } from './home-account.mjs';
@@ -34,9 +34,12 @@ export function troubleNote() {
 }
 export const anyTrouble = () => noted().length > 0;
 
+/** Shows only what belongs to one bucket. page/filter.js puts the buckets in, by the names they have now. */
+export const bucketFilter = () => `<div id="filter-box" hidden><div class="filters" id="filters" role="group" aria-label="Show one bucket"></div><p class="small" id="filter-says" role="status"></p></div>`;
+
 export const mailSide = () => `
       <section class="rule" id="mail-box"><h2>Mail, <span class="mail-count">0</span> new</h2>
-        <p class="small">Sorted into your buckets. Press one to see its mail.</p>
+        <p class="small" id="mail-hint">Sorted into your buckets. Press one to see its mail.</p>
         <ul id="mail-side"></ul>
         <button type="button" class="big-btn open-mail">Open all mail</button>
         <button type="button" class="link-btn open-start" data-at="buckets">Change the buckets</button></section>`;
@@ -99,6 +102,7 @@ export const startPage = () => `
         <dt>Your turn</dt><dd>What is waiting on you, with who said what. Each source is a link to the message itself.</dd>
         <dt>Tasks</dt><dd>Everything still open. Tick what you have done. When your mail or calendar shows it, it is ticked for you.</dd>
         <dt>Mail</dt><dd>Every message, sorted into buckets that you choose. That is the next step.</dd>
+        <dt>One bucket at a time</dt><dd>Press a bucket above the stories, and the page shows only what belongs to it. Press “All” to see everything again.</dd>
         <dt>Calendar</dt><dd>Your whole calendar. Add, move and delete things there, and your phone shows it too.</dd>
       </dl>
       <p><b>By itself it only reads.</b> It sends nothing, and it changes nothing in your mail. Your calendar changes only when you press Save or Delete in it yourself. The page is private: it is in your own Claude account.</p>
@@ -181,13 +185,14 @@ function calendarFacts({ sections }, week, me) {
 }
 
 /** What the page's own code needs, as data. "<" is written so that no mail can end the script. */
-export function pageData(briefing, personal, week = []) {
+export function pageData(briefing, personal, week = [], older = []) {
   const { mail = { buckets: [], rows: [] } } = briefing.sections;
   // The newest conversations can be opened here; a page has room for only so many words.
   let room = 1500000;
   const words = p => { const size = JSON.stringify(p || []).length; return p?.length && (room -= size) > 0 ? p : 0; };
   const data = {
     rows: mail.rows.map(r => [r.k, r.t, r.n, r.e, r.s, r.at, r.w ? 1 : 0, r.b, r.g || r.f || '', words(r.p)]),
+    older, // mail that a story or a task is about and that is not in the list: name, thread, sender, bucket
     calendar: calendarFacts(briefing, week, personal), since: briefing.since || 0, choices: briefing.choices || { buckets: { list: mail.buckets } },
     thread: gmailThreadUrl(personal, 'THREAD'), compose: openAs(personal, 'https://mail.google.com/mail/?view=cm&fs=1').replace(/^https:\/\/accounts\..*$/, 'https://mail.google.com/mail/?view=cm&fs=1'),
     version, maker, trouble: lines()

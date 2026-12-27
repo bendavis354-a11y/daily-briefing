@@ -15,7 +15,7 @@ const briefing = JSON.parse(fs.readFileSync(facts, 'utf8')), update = JSON.parse
 if (!update.mail) fail('run src/run-full-briefing.mjs first');
 const { problems, left, untold } = applySorted(update.mail, answer);
 if (problems.length) fail(`correct this and run it again:\n  ${problems.slice(0, 12).join('\n  ')}`);
-briefing.sections.mail = { buckets: update.mail.buckets, rows: update.mail.rows };
+Object.assign(briefing.sections.mail, { buckets: update.mail.buckets, rows: update.mail.rows });
 fs.writeFileSync(facts, JSON.stringify(briefing, null, 2));
 fs.writeFileSync(stage, JSON.stringify(update, null, 2));
 console.log(`Sorted ${update.mail.open.length - left} of ${update.mail.open.length}.${left ? ` The other ${left} stay where a first guess put them; add them to ${file} if they belong elsewhere (see ${SORT_FILE}).` : ''}`);

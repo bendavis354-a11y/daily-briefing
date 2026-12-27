@@ -46,6 +46,13 @@ const MORNINGS = [
   { name: 'no buckets at all', who: maria, mail: () => inbox(maria.email, { seed: seed + 3, perDay: 20 }), events: () => days(maria.email), choices: { buckets: { list: [] } } }
 ];
 
+/** The stories, each about one of the invented conversations if there is one: the first unanswered, the second answered. */
+function about(shop, mail) {
+  const links = JSON.parse(shop.read('thread-links.json')), nameOf = t => t && links.find(l => l.threadIds.includes(t.id))?.names[0];
+  const talks = mail.filter(t => ['people', 'work'].includes(t.kind)), keys = [talks.find(t => t.messages.length === 1), talks.find(t => t.messages.length === 2)].map(nameOf);
+  return STORIES.map((s, i) => ({ ...s, conversationKeys: keys[i] ? [keys[i]] : [] }));
+}
+
 /** One morning from the first script to the page, then the next run on top of it. */
 function play(m) {
   const shop = workshop(m.who, { maker: m.maker }), pages = [], told = new Set();
@@ -73,7 +80,7 @@ function play(m) {
         const took = step('sorting', () => shop.node('sort-mail', path.join(shop.tmp, 'sorted.json')));
         if (/^PROBLEM|\bcorrect\b/m.test(took)) find(m.name, `the sorting refused: ${took}`);
       }
-      fs.writeFileSync(path.join(shop.tmp, 'brief.json'), JSON.stringify(update ? {} : { bottomLine: 'A practice day.', keyPoints: [], items: STORIES, otherDevelopments: [] }));
+      fs.writeFileSync(path.join(shop.tmp, 'brief.json'), JSON.stringify(update ? {} : { bottomLine: 'A practice day.', keyPoints: [], items: about(shop, mail), otherDevelopments: [] }));
       step('taking in the brief', () => shop.node('merge-narrative', path.join(shop.tmp, 'brief.json')));
       step('building the page', () => shop.run('npm', ['run', '--silent', 'build']));
       pages.push(shop.page());
@@ -118,7 +125,7 @@ async function look(browser, m, html, n) {
       const check = async part => {
         const r = await page.evaluate(() => {
           const top = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body, wide = document.documentElement.scrollWidth - innerWidth;
-          const out = [...document.querySelectorAll('body *')].find(x => { const b = x.getBoundingClientRect(); return b.width && b.right > innerWidth + 1 && !x.closest('.week, .cal-week'); });
+          const out = [...document.querySelectorAll('body *')].find(x => { const b = x.getBoundingClientRect(); return b.width && b.right > innerWidth + 1 && !x.closest('.week, .cal-week, .filters'); });
           return { text: top.innerText, wide: Math.max(wide, top.scrollWidth - top.clientWidth), out: out && `${out.tagName} ${out.className} “${out.textContent.trim().slice(0, 30)}”`, hacked: window.HACKED };
         });
         const nonsense = r.text.match(/.{0,40}(?:\bundefined\b|\bNaN\b|\[object |Invalid Date|\{\{).{0,40}/);
@@ -152,6 +159,50 @@ async function look(browser, m, html, n) {
         await all.click(); if (await bodies.count() !== 2) throw new Error('not all open');
         if (!await page.evaluate(() => localStorage.getItem('briefing.stories.open.v1'))) throw new Error('all open is not remembered');
         await all.click(); if (await bodies.count()) throw new Error('not all close');
+      });
+      await press('one bucket at a time', async () => {
+        const seen = () => page.evaluate(() => {
+          const shown = x => x.getClientRects().length > 0, of = s => [...document.querySelectorAll(s)];
+          return { chosen: document.querySelector('#filters [aria-pressed="true"]')?.dataset.bucket, says: document.querySelector('#filter-says').textContent,
+            wrong: of('main [data-in]').filter(x => shown(x) && !x.buckets.includes(document.querySelector('#filters [aria-pressed="true"]').dataset.bucket)).length,
+            parts: of('main [data-in]').filter(shown).length, stories: of('main .story').filter(shown).length, side: of('aside .group .row').filter(shown).length,
+            open: Number(document.querySelector('.open-count').textContent), bare: of('aside .group h3').filter(h => shown(h) && ![...h.parentNode.querySelectorAll('.row')].some(shown)).length };
+        });
+        if (await page.locator('#filter-box').isHidden()) { if (await page.locator('#filters button').count() > 2) throw new Error('the buttons are not there'); return; }
+        const before = await seen(), ids = await page.locator('#filters button').evaluateAll(l => l.map(b => b.dataset.bucket)), open = {};
+        if (before.chosen !== '') throw new Error('it does not start with all of it');
+        for (const [i, id] of ids.entries()) {
+          await page.locator('#filters button').nth(i).click();
+          const now = await seen();
+          open[id] = now.open;
+          if (now.chosen !== id) throw new Error('the button does not stay pressed');
+          if (id && now.wrong) throw new Error(`${now.wrong} parts of another bucket stay`);
+          if (now.bare) throw new Error('a heading stands alone');
+          if (now.side !== Math.min(6, now.open)) throw new Error(`${now.side} tasks beside the stories, and ${now.open} are open`);
+          if (id && !now.says) throw new Error('it does not say what is shown');
+          if (i < 4) await check(`the bucket ${i}`);
+        }
+        const places = await page.evaluate(() => [...document.querySelectorAll('.story')].map(s => s.buckets));
+        if (places.some(p => !p.length) && m.mail().some(t => t.kind === 'work')) throw new Error('a story is in no bucket');
+        // The task page starts from the same bucket, and all of it comes back.
+        const some = ids.find(id => id && open[id]);
+        if (some) {
+          await page.locator('#filters button').nth(ids.indexOf(some)).click(); await page.click('.nav .open-tasks');
+          if (await page.locator('#task-list .row:visible').count() !== open[some]) throw new Error('the task page shows other tasks');
+          await page.keyboard.press('Escape'); await page.waitForTimeout(60);
+        }
+        await page.locator('#filters button').first().click();
+        const after = await seen();
+        if (after.parts !== before.parts || after.says) throw new Error(`not everything comes back: ${after.parts} of ${before.parts}`);
+      });
+      await press('a story follows its mail to another bucket', async () => {
+        const story = page.locator('.story[data-in^="s"]').first(); if (!await story.count()) return;
+        const k = (await story.getAttribute('data-in')).split(' ')[0], was = await story.evaluate(s => s.buckets[0]);
+        const to = await page.locator('#filters button').evaluateAll((l, was) => l.map(b => b.dataset.bucket).find(id => id && id !== was), was); if (!to) return;
+        const t = JSON.parse(html.match(/id="briefing-data">([\s\S]*?)<\/script>/)[1]).rows.find(r => r[0] === k)?.[1]; if (!t) return;
+        await page.evaluate(([t, to]) => window.briefing.choices.change('moves', d => ({ map: { ...d.map, [t]: { to, at: new Date().toISOString() } } })), [t, to]);
+        if (!await story.evaluate((s, to) => s.buckets.includes(to) && s.querySelector('.in-bucket').textContent, to)) throw new Error('it stays where it was');
+        await page.evaluate(t => window.briefing.choices.change('moves', d => { delete d.map[t]; return d; }), t);
       });
       await press('the mail page', () => page.click('.nav .open-mail'));
       await press('the whole week', () => page.selectOption('#mail-since', 'week'));

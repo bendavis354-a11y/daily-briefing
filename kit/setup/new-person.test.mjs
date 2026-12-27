@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { copyFor, maker } from './new-person.mjs';
 import { startText } from './page.mjs';
 import { essentials, practise } from './practice.mjs';
+import { applySorted, mailFinder, remember, sortMail } from '../template/src/buckets.mjs';
 import { describe, scrub } from '../template/src/trouble.mjs';
 
 process.removeAllListeners('uncaughtExceptionMonitor'); // a failed check here is nobody's trouble
@@ -88,6 +89,14 @@ for (const { person, threePm } of people) {
     has(r.page, /<p class="synopsis">Joan quoted \$1,250 for the fence\. To do: /);
     has(r.page, /<div class="story-body" id="story-\d+" hidden>/);
   });
+  ok('each part of the page knows the mail it is about, so that one bucket can be shown alone', () => {
+    const { rows, older } = JSON.parse(r.page.match(/id="briefing-data">([\s\S]*?)<\/script>/)[1]);
+    const fence = rows.find(x => x[4] === 'Fence quote')[0];
+    has(r.page, new RegExp(`<article class="story" data-yours[^>]* data-in="${fence}"`));
+    has(r.page, new RegExp(`<li class="row" data-in="${fence}" data-kind="story"`));
+    assert.deepStrictEqual(older, []);
+    has(r.updated, new RegExp(`<article class="story"[^>]* data-in="${fence}"`));
+  });
   ok('the calendar page knows the calendars, and the page asks for them by the names Google has', () => {
     const { calendar } = JSON.parse(r.page.match(/id="briefing-data">([\s\S]*?)<\/script>/)[1]);
     assert.strictEqual(calendar.me, person.email);
@@ -108,6 +117,25 @@ for (const { person, threePm } of people) {
     hasNot(all, /\{\{|undefined/i);
   });
 }
+ok('mail that left the list keeps its bucket, for the stories that are still about it', () => {
+  // As offers they need no line of their own, which a template without a time zone could not write.
+  const DAY = 86400000, now = Date.now(), me = 'maria@gmail.com';
+  const talk = (id, days, ...said) => { const messages = said.map(([from, to]) => ({ from, to, fromMe: from === me, subject: id, body: 'Hello', internalDate: now - days * DAY, labelIds: ['CATEGORY_PROMOTIONS'] })); return { conversationKey: `gthread:${me}:${id}`, aliases: [`gthread:${me}:${id}`, `also-${id}`], messages, latestMessage: messages.at(-1) }; };
+  const choices = { buckets: [{ id: 'work', name: 'Work', about: '', from: ['@farm.example'] }, { id: 'home', name: 'Home', about: '', from: [] }], moves: {}, docs: {} };
+  const week = talk('week', 1, ['Ann <ann@home.example>', me]), old = talk('old', 9, ['Bo <bo@home.example>', me]), rule = talk('rule', 9, ['Joan <joan@farm.example>', me]), mine = talk('mine', 9, [me, 'Ann <ann@home.example>']);
+  const threadOf = c => c.conversationKey.split(':').at(-1), args = { conversations: [week], read: [week, old, rule, mine], choices, threadOf, now };
+  const sorted = sortMail({ ...args, conversations: [week, talk('gone', 1, ['Cy <cy@home.example>', me])] }), first = { ...sorted, open: sorted.open.map(x => x.k) };
+  assert.deepStrictEqual(applySorted(first, { home: first.open }).problems, []);
+  const memory = remember(first);
+  memory.rows.find(x => x.t === 'gone').at -= 9 * DAY;
+  const second = sortMail({ ...args, memory }), finder = mailFinder({ ...second, past: second.memory.past });
+  assert.deepStrictEqual(second.rows.map(x => x.t), ['week']);
+  assert.strictEqual(second.memory.past[finder.about([`gthread:${me}:gone`])[0]], 'home');
+  assert.deepStrictEqual(finder.about(['also-week']), [second.rows[0].k]);
+  for (const id of ['old', 'rule', 'mine', 'never-read']) finder.about([`also-${id}`, `gthread:${me}:${id}`]);
+  assert.deepStrictEqual(finder.about(['a text or an event', '']), []);
+  assert.deepStrictEqual(finder.older().map(x => [x[1], x[3]]), [['gone', 'home'], ['old', 'rest'], ['rule', 'work'], ['mine', 'home'], ['never-read', 'rest']]);
+});
 ok('a note about a crash says where, and nothing of what was being read', () => {
   for (const [words, gone] of [["Cannot read properties of undefined (reading 'Joan Reyes')", /Joan/], ['maria@gmail.com is not a function', /maria/], ['Invalid time value 1354819', /135/], ['"Dinner at Ana\u00f1a" is not iterable', /Dinner|Ana/]]) hasNot(scrub(words), gone);
   has(scrub("Cannot read properties of undefined (reading 'length')"), /reading 'length'/);

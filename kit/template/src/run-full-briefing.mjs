@@ -864,7 +864,7 @@ const choices = readChoices(assistantState.sorting);
 const sectionOf = new Map(Object.entries({ urgent, business, personal, financial, waiting, newsletter, spam }).flatMap(([name, list]) => list.map(i => [i.conversationKey, { name, waits: i.status === 'waiting_on_ben' && !i.quiet && !isSetAside(i, setAside) }])));
 const mail = sortMail({
   conversations: activeConvos.filter(c => sectionOf.get(c.conversationKey)?.name !== 'spam'),
-  choices, memory: assistantState.sorting,
+  read: conversations, choices, memory: assistantState.sorting,
   sectionOf: c => sectionOf.get(c.conversationKey)?.name,
   needsAnswer: c => sectionOf.get(c.conversationKey)?.waits,
   threadOf: c => linksFor.get(c)?.viewThreadId
@@ -970,7 +970,7 @@ const briefing = {
     newsletter,
     spam,
     imessage: imessageSection,
-    mail: { buckets: mail.buckets, rows: mail.rows }
+    mail: { buckets: mail.buckets, rows: mail.rows, older: mail.older, named: mail.named, past: mail.memory.past }
   },
   // What the page was told so far, for as long as its own store has not answered.
   choices: { ...choices.docs, buckets: { list: mail.buckets } },

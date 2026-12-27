@@ -6,7 +6,9 @@
   var byId = function (id) { return document.getElementById(id); };
   var el = function (tag, cls, text) { var x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
   var rows = given.rows.map(function (r) { return { k: r[0], t: r[1], n: r[2], e: r[3], s: r[4], at: r[5], w: r[6], b: r[7], g: r[8] || '', p: r[9] || [] }; });
-  var bucket = '', shown = MORE, offer = null, opened = {};
+  // Mail that a story or a task is about and that is not in the list.
+  var older = (given.older || []).map(function (r) { return { k: r[0], t: r[1], e: r[2], b: r[3] }; });
+  var bucket = '', main = '', shown = MORE, offer = null, opened = {};
   var find = byId('mail-find'), since = byId('mail-since'), only = byId('mail-only');
 
   function buckets() { return (C.get('buckets').list || []).concat([{ id: REST, name: 'Everything else', from: [] }]); }
@@ -43,11 +45,21 @@
     here.forEach(function (r) { n[r.in] = (n[r.in] || 0) + 1; });
     rows.filter(isNew).forEach(function (r) { fresh[r.in] = (fresh[r.in] || 0) + 1; });
 
-    // The short list on the briefing itself.
-    var total = rows.filter(isNew).length;
+    // The short list on the briefing itself: the buckets, or what is new in the one chosen there.
+    var total = main ? fresh[main] || 0 : rows.filter(isNew).length;
     Array.prototype.forEach.call(document.querySelectorAll('.mail-count'), function (x) { x.textContent = total; });
     var side = byId('mail-side'); side.textContent = '';
-    list.forEach(function (b) {
+    byId('mail-hint').textContent = main ? (total ? 'What wants an answer comes first. Press one to read it.' : 'Nothing new here since the last briefing.') : 'Sorted into your buckets. Press one to see its mail.';
+    if (main) rows.filter(function (r) { return isNew(r) && r.in === main; }).sort(function (a, b) { return b.w - a.w || b.at - a.at; }).slice(0, 5).forEach(function (r) {
+      var go = el('button', 'mail-line'); go.type = 'button';
+      go.appendChild(el('b', '', r.n || r.e)); go.appendChild(el('span', '', ' ' + (r.g || r.s)));
+      go.addEventListener('click', function () {
+        bucket = main; since.value = 'new'; only.checked = false; find.value = ''; opened = {}; opened[r.k] = 1; B.open('mail');
+        var at = byId('mail-' + r.k); if (at) at.parentNode.scrollIntoView({ block: 'center' });
+      });
+      side.appendChild(el('li')).appendChild(go);
+    });
+    else list.forEach(function (b) {
       if (!fresh[b.id]) return;
       var li = el('li'), go = el('button', 'bucket-line'); go.type = 'button';
       go.appendChild(el('span', '', b.name)); go.appendChild(el('b', '', fresh[b.id]));
@@ -151,6 +163,17 @@
       return { list: d.list, at: new Date().toISOString() };
     }).then(function () { if (bucket && bucket !== to) B.say(offer.said); }).catch(lost);
   }
+
+  /** For the briefing: the buckets, which of them some mail is in now, and one chosen for all of it. */
+  B.mail = {
+    buckets: buckets,
+    places: function () {
+      var list = buckets(), moves = moved(), of = {};
+      older.concat(rows).forEach(function (r) { of[r.k] = placeOf(r, list, moves); });
+      return of;
+    },
+    choose: function (id) { main = bucket = id; shown = MORE; draw(); }
+  };
 
   // Who looks for a word means the whole week, and the choice beside it says so.
   find.addEventListener('input', function () { if (find.value.trim()) since.value = 'week'; });

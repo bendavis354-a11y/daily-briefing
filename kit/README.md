@@ -40,7 +40,9 @@ npm run scan
 
 A person sorts their mail into buckets on the page, and says there what matters to them. The page
 keeps that in its own store (`choices/buckets`, `moves`, `wishes`, `page`), which only they and
-their Claude can open. Each run reads it with `db_list`, sorts what is new (`src/buckets.mjs`,
+their Claude can open. The buttons above the stories show one bucket at a time (`src/page/filter.js`):
+each story, task and plan carries the short names of the mail it is about (`data-in`, from `mailFinder`),
+and the page looks up which bucket that mail is in now. Each run reads it with `db_list`, sorts what is new (`src/buckets.mjs`,
 `src/sort-mail.mjs`) and remembers who always goes where. Nothing is moved in Gmail.
 
 In the same step the run writes one line for each conversation that is new or has a new message

@@ -83,7 +83,7 @@ ${always ? `- Always tell about: ${always}\n` : ''}${never ? `- Can wait or stay
 `;
 }
 
-const refOf = key => `s${BigInt(`0x${crypto.createHash('sha1').update(key).digest('hex').slice(0, 14)}`).toString(36).slice(0, 7)}`;
+export const refOf = key => `s${BigInt(`0x${crypto.createHash('sha1').update(key).digest('hex').slice(0, 14)}`).toString(36).slice(0, 7)}`;
 const markOf = buckets => crypto.createHash('sha1').update(JSON.stringify(buckets.map(b => [b.id, b.name, b.about]))).digest('hex').slice(0, 12);
 /** "@seed.example" takes everyone there, and "billing@" at any address below it too. */
 export const takes = (rule, address) => (rule.startsWith('@') ? address.endsWith(rule) || address.endsWith(`.${rule.slice(1)}`) : rule === address);
@@ -93,11 +93,13 @@ const GUESS = { newsletter: 'news', financial: 'money', business: 'work', person
 
 /**
  * @param conversations what was read this time; `sectionOf` says where the scan put each one
+ * @param read          everything that was read, with what is too old for the list: a story can still be about it
  * @param memory        state.sorting of the last run
- * @returns { buckets, rows, open, tell, memory } rows for the page; `open` are those to sort, `tell`
- *          those that need a line. In a row, `g` is that line, `f` the first words, `p` the messages
+ * @returns { buckets, rows, open, tell, older, named, memory } rows for the page; `open` are those to sort,
+ *          `tell` those that need a line. In a row, `g` is that line, `f` the first words, `p` the messages.
+ *          `older` is what is read and not listed, `named` finds either by any name of its conversation
  */
-export function sortMail({ conversations, choices, memory = {}, sectionOf = () => '', needsAnswer = () => false, threadOf, now = Date.now() }) {
+export function sortMail({ conversations, read = conversations, choices, memory = {}, sectionOf = () => '', needsAnswer = () => false, threadOf, now = Date.now() }) {
   const { buckets, moves } = choices, ids = new Set(buckets.map(b => b.id));
   const mark = markOf(buckets), same = memory.mark === mark;
   const senders = same ? { ...memory.senders } : {};
@@ -105,6 +107,9 @@ export function sortMail({ conversations, choices, memory = {}, sectionOf = () =
   for (const m of Object.values(moves)) if (m.from && senders[m.from] && senders[m.from].b !== m.to) delete senders[m.from];
 
   const before = new Map((memory.rows || []).filter(r => now - r.at < KEEP_DAYS * DAY).map(r => [r.k, { ...r, w: 0, open: false }]));
+  // Where a conversation was when it left the list, unless its sender says that anyway.
+  const past = same ? { ...memory.past } : {};
+  for (const r of memory.rows || []) if (!before.has(r.k) && (r.by === 'label' || r.by === 'you' || (same && r.by === 'claude'))) past[r.k] = r.b;
   const texts = new Map(), name = from => oneLine(displayName(from) || addressesIn(from).at(-1), 60), tell = [];
   for (const c of conversations) {
     const m = [...c.messages].reverse().find(x => !x.fromMe && !x.isAside) || c.messages.find(x => !x.fromMe);
@@ -121,17 +126,24 @@ export function sortMail({ conversations, choices, memory = {}, sectionOf = () =
   }
 
   const open = [];
+  const has = b => ids.has(b) || b === REST.id;
+  /** Moved by hand, or by a rule or a label: [bucket, by whom]. */
+  const settled = (r, labels) => {
+    const moved = moves[r.t || r.k];
+    if (moved && has(moved.to)) return [moved.to, 'you'];
+    const always = buckets.map(b => [b.id, b.from.filter(f => takes(f, r.e)).sort((x, y) => y.length - x.length)[0]]).filter(x => x[1]).sort((x, y) => y[1].length - x[1].length || y[1].indexOf('@') - x[1].indexOf('@'))[0];
+    if (always) return [always[0], 'rule'];
+    const label = buckets.find(b => b.label && labels.includes(b.label));
+    return label && [label.id, 'label'];
+  };
   const rows = [...before.values()].filter(r => now - r.at < KEEP_DAYS * DAY || r.w).sort((a, b) => b.at - a.at).slice(0, MOST_ROWS);
   for (const r of rows) {
     const about = texts.get(r.k) || { words: '', labels: [], section: '', bulk: false };
     const put = (b, by) => { r.b = b; r.by = by; };
-    const moved = moves[r.t || r.k];
-    const always = buckets.map(b => [b.id, b.from.filter(f => takes(f, r.e)).sort((x, y) => y.length - x.length)[0]]).filter(x => x[1]).sort((x, y) => y[1].length - x[1].length || y[1].indexOf('@') - x[1].indexOf('@'))[0];
-    const label = buckets.find(b => b.label && about.labels.includes(b.label));
-    if (moved && (ids.has(moved.to) || moved.to === REST.id)) put(moved.to, 'you');
-    else if (always) put(always[0], 'rule');
-    else if (label) put(label.id, 'label');
-    else if (same && (r.by === 'claude' || r.by === 'habit') && (ids.has(r.b) || r.b === REST.id)) continue;
+    const sure = settled(r, about.labels);
+    if (sure) put(...sure);
+    else if (same && (r.by === 'claude' || r.by === 'habit') && has(r.b)) continue;
+    else if (has(past[r.k])) put(past[r.k], 'claude');
     else if (senders[r.e]?.n >= (about.bulk ? 1 : 3) && ids.has(senders[r.e].b)) put(senders[r.e].b, 'habit');
     else {
       put(ids.has(GUESS[about.section]) ? GUESS[about.section] : REST.id, 'guess');
@@ -139,8 +151,17 @@ export function sortMail({ conversations, choices, memory = {}, sectionOf = () =
     }
   }
   const shown = new Set(rows.map(r => r.k));
+  // What a story, a task or a plan can be about without being in the list: older mail, and what only {{NAME}} wrote.
+  const named = {}, older = [];
+  for (const c of read) {
+    const t = threadOf(c) || '', k = refOf(t || c.conversationKey), m = c.messages.findLast(x => !x.fromMe && !x.isAside), last = m || c.messages.at(-1);
+    for (const name of [c.conversationKey, ...(c.aliases || [])]) named[name] ??= k;
+    if (shown.has(k) || !last) continue;
+    const e = (addressesIn(m ? m.from : last.to).at(m ? -1 : 0) || '').toLowerCase(), sure = settled({ t, k, e }, last.labelIds || []);
+    older.push({ k, t, e, b: sure ? sure[0] : has(past[k]) ? past[k] : '', or: ids.has(senders[e]?.b) ? senders[e].b : ids.has(GUESS[sectionOf(c)]) ? GUESS[sectionOf(c)] : REST.id });
+  }
   const once = [...new Map(tell.map(x => [x.k, x])).values()];
-  return { buckets, rows, open, tell: once.filter(x => shown.has(x.k)).sort((a, b) => b.first - a.first || b.last - a.last).slice(0, MOST_TO_TELL), memory: { mark, senders, docs: choices.docs } };
+  return { buckets, rows, open, tell: once.filter(x => shown.has(x.k)).sort((a, b) => b.first - a.first || b.last - a.last).slice(0, MOST_TO_TELL), older, named, memory: { mark, senders, past: Object.fromEntries(Object.entries(past).slice(-1500)), docs: choices.docs } };
 }
 
 /** What the agent sorts and describes: the buckets, what was moved by hand lately, one line for each message, and the conversations that need their line. */
@@ -186,6 +207,28 @@ export function applySorted(mail, answer) {
     }
   }
   return { problems, left: [...open.values()].filter(done => !done).length, untold: tell.size };
+}
+
+/**
+ * Which mail the parts of the page are about, so that the page can show one bucket at a time.
+ * `about(names)` gives the short names; `older` then holds, for the page, those that are not in the list.
+ */
+export function mailFinder({ rows = [], older = [], named = {}, past = {} } = {}) {
+  const listed = new Set(rows.map(r => r.k)), known = new Map(older.map(r => [r.k, r])), used = new Map();
+  // Where nothing says where it belongs, it goes with what else that person sent.
+  const place = r => r.b || rows.find(x => x.e && x.e === r.e)?.b || r.or || REST.id;
+  const about = names => {
+    const found = new Map();
+    for (const name of names) {
+      const t = String(name).startsWith('gthread:') ? name.split(':').at(-1) : '', k = named[name] || (t && refOf(t));
+      if (k && !found.has(k)) found.set(k, listed.has(k) || known.has(k) ? null : { k, t, e: '', b: past[k] || '' });
+    }
+    // Mail nobody read this time counts only if nothing better is known.
+    const sure = [...found].filter(([, guess]) => !guess || guess.b), all = sure.length ? sure : [...found].slice(0, 1);
+    for (const [k, guess] of all) if (!listed.has(k)) used.set(k, known.get(k) || guess);
+    return all.map(([k]) => k);
+  };
+  return { about, older: () => [...used.values()].map(r => [r.k, r.t, r.e, place(r)]) };
 }
 
 /** What the next run should know: who always ends up where, and the rows of the last week. */

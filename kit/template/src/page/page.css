@@ -50,7 +50,11 @@ h1 { max-width: 960px; font-size: clamp(27px, 3.2vw, 40px); line-height: 1.18; f
 .event .link { font-size: 15px; }
 
 main { max-width: 1168px; margin: 0 auto; padding: 28px var(--pad) 56px; box-sizing: content-box; }
-.filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+#filter-box { margin-bottom: 26px; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.filters + p:not(:empty) { margin-top: 10px; }
+/* On a phone the buckets are one row to swipe, so that the stories stay near the top. */
+@media (max-width: 599px) { .filters { flex-wrap: nowrap; overflow-x: auto; margin: 0 calc(-1 * var(--pad)); padding: 4px var(--pad); scrollbar-width: none; } .filters button { flex: none; } }
 .filters button { min-height: 44px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--line); background: #fff; color: var(--ink); font-size: 15px; font-weight: 600; }
 .filters button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 /* On a phone: stories, the full list, then what waits on others. On a wide
@@ -81,7 +85,7 @@ aside { display: flex; flex-direction: column; gap: 40px; min-width: 0; }
 .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 15px; color: var(--muted); }
 .turn { padding: 3px 10px; border-radius: 4px; font-weight: 700; background: var(--sage); color: var(--ink); }
 .story[data-yours]:not(.settled) .turn { background: var(--gold); }
-.acct { font-weight: 600; }
+.acct, .in-bucket { font-weight: 600; }
 .acct.hs { color: #56663A; } .acct.bd { color: #7D5410; } .acct.me { color: #3E6079; }
 .story h2 { margin-top: 6px; font-size: 24px; line-height: 1.22; font-weight: 700; letter-spacing: -.01em; text-wrap: balance; }
 .fields { display: flex; flex-direction: column; gap: 12px; }
@@ -185,6 +189,7 @@ dialog::backdrop { background: var(--cream); }
 .nav { display: flex; flex-wrap: wrap; gap: 8px; }
 .bucket-line { display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; min-height: 44px; padding: 6px 0; border: 0; border-bottom: 1px solid var(--hair); background: none; color: var(--ink); font-weight: 600; text-align: left; }
 .bucket-line:hover { color: var(--link); }
+#mail-side .mail-line { width: 100%; padding: 10px 0; border-bottom: 1px solid var(--hair); }
 .bucket-line b { font-variant-numeric: tabular-nums; }
 .tools .tickbox { display: flex; align-items: center; gap: 10px; min-height: 44px; align-self: end; cursor: pointer; }
 .tools .tickbox input { width: 21px; height: 21px; margin: 0; }
