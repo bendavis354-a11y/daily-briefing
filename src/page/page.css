@@ -112,6 +112,10 @@ input[type="checkbox"] { flex: none; width: 21px; height: 21px; margin: 1px 0 0;
 .row label { display: block; font-weight: 600; line-height: 1.35; cursor: pointer; }
 .row label .small { font-weight: 400; white-space: nowrap; }
 .row .src { margin-top: 3px; }
+.sign { margin-top: 2px; font-size: 15px; line-height: 1.35; color: var(--muted); }
+.sign .link-btn { min-height: 32px; margin-right: 14px; font-size: 15px; }
+.sign.ask-done { padding: 4px 10px; border-left: 3px solid var(--gold); color: var(--ink); }
+.todo .sign { margin: -6px 0 8px 33px; }
 .know-list { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
 .know-list .acct { font-size: 15px; }
 .fold { display: flex; flex-direction: column; gap: 8px; font-size: 15px; padding-bottom: 6px; }
@@ -154,4 +158,4 @@ footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--hair);
 #toast { position: fixed; left: 50%; bottom: 20px; z-index: 9; width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 6px; background: var(--ink); color: #fff; font-size: 16px; opacity: 0; transform: translate(-50%, 12px); pointer-events: none; transition: opacity .2s, transform .2s; }
 #toast.is-on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 #toast button { min-height: 44px; border: 0; background: none; color: inherit; text-decoration: underline; }
-@media print { .check, .filters, .link-btn, .week, .kit, .kit-open, #link-pref { display: none; } }
+@media print { .sign .link-btn, .check, .filters, .link-btn, .week, .kit, .kit-open, #link-pref { display: none; } }

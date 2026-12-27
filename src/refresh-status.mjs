@@ -18,6 +18,10 @@
  * (see groupConversations), so a reply sent from a Workspace address also
  * settles the personal copy of the same thread.
  *
+ * It also looks for signs that an action the brief asked for has been done, using
+ * the watch list the brief left in memory (proof.mjs): the same mailboxes, the
+ * calendars they can see, and the texts the Mac last sent.
+ *
  * Writes `status.enc` to the deploy branch, in the same BAS1 container as
  * state.enc, under the same key — so the password Ben has already typed opens
  * it with no second prompt.
@@ -25,14 +29,20 @@
  * Commits only when the facts actually changed. Run this often and most
  * runs are a no-op; committing each one would add tens of thousands of commits
  * a year to a repo whose whole job is to hold three small files.
+ *
+ * Usage: node src/refresh-status.mjs [--dry-run <file>]   a dry run publishes
+ * nothing and writes the facts, unencrypted, to <file>; keep that out of the repo.
  */
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { scanConfiguredMailboxes } from './gmail-api.mjs';
-import { loadAccounts } from './accounts.mjs';
+import { loadAccounts, oauthAccounts } from './accounts.mjs';
+import { readUpcoming } from './calendar-api.mjs';
+import { loadImessageExport } from './imessage-store.mjs';
+import { checkWatch, gatherEvidence, needsCalendar } from './proof.mjs';
 import { dedupeMessages, groupConversations, reconcileThreadStatus } from './continuity.mjs';
-import { encryptState, decryptState, STATE_BRANCH } from './state-store.mjs';
+import { encryptState, decryptState, loadDurableState, STATE_BRANCH } from './state-store.mjs';
 
 export const STATUS_FILE = 'status.enc';
 const WT = '/tmp/briefing-status-wt';
@@ -44,7 +54,7 @@ const git = (args, opts = {}) => execFileSync('git', args, { stdio: 'pipe', ...o
  * that arrived since the brief was written. The page decides what is new,
  * because it is the only side that knows what it is already showing.
  */
-export function buildStatusPayload(conversations, now = new Date()) {
+export function buildStatusPayload(conversations, now = new Date(), { done = [], texts = [] } = {}) {
   const threads = conversations.map(c => {
     const latest = c.latestMessage || {};
     return {
@@ -63,13 +73,25 @@ export function buildStatusPayload(conversations, now = new Date()) {
   });
   threads.sort((a, b) => String(a.key).localeCompare(String(b.key)));
 
+  // When he last wrote in each chat. Kept apart from the mail threads: a text is
+  // not new mail, and the classic page reads only those.
+  const chats = {};
+  for (const m of texts) {
+    const at = m.is_from_me && Date.parse(m.date);
+    const key = `imsg:${m.chat_id || m.handle || 'unknown'}`;
+    if (at && at > Date.parse(chats[key] || 0)) chats[key] = new Date(at).toISOString();
+  }
+  // A calendar proof carries the time it was noticed, which is new every run, so
+  // the hash leaves the times out.
+  const proven = [...done].sort((a, b) => a.id.localeCompare(b.id)).map(d => ({ ...d, at: new Date(d.at).toISOString() }));
+
   // Hash the facts, not the envelope: generatedAt changes every run and the
   // ciphertext changes with every salt, so neither can answer "did anything
   // actually change?".
   const contentHash = crypto.createHash('sha256')
-    .update(JSON.stringify(threads)).digest('hex').slice(0, 32);
+    .update(JSON.stringify([threads, chats, proven.map(({ at, ...d }) => d)])).digest('hex').slice(0, 32);
 
-  return { version: 1, generatedAt: now.toISOString(), contentHash, threads };
+  return { version: 1, generatedAt: now.toISOString(), contentHash, threads, chats, done: proven };
 }
 
 /** The contentHash of what is already published, or null. */
@@ -95,22 +117,52 @@ function publish(payload) {
   try { git(['worktree', 'remove', '--force', WT]); } catch {}
 }
 
+/**
+ * What the last brief asked for that now looks done. Extra, so whatever goes wrong
+ * here is reported and the mail facts are published without it.
+ */
+async function findDone({ conversations, texts, accounts, benEmails, now }) {
+  try {
+    const { watch = [] } = loadDurableState();
+    if (!watch.length) return [];
+    const calendar = needsCalendar(watch)
+      ? await readUpcoming({ accounts: oauthAccounts(accounts), clientId: process.env.GOOGLE_OAUTH_CLIENT_ID, clientSecret: process.env.GOOGLE_OAUTH_CLIENT_SECRET, benEmails, now })
+      : {};
+    const done = checkWatch(watch, gatherEvidence({ conversations, texts, ...calendar, now }));
+    console.log(`Watching ${watch.length} actions: ${done.filter(d => d.sure).length} done, ${done.filter(d => !d.sure).length} to confirm`);
+    return done;
+  } catch (err) {
+    console.warn(`WARN could not look for finished actions: ${err.message}`);
+    return [];
+  }
+}
+
 async function main() {
+  const dryRun = process.argv.indexOf('--dry-run') > 0 && process.argv[process.argv.indexOf('--dry-run') + 1];
   const now = new Date();
   const accounts = loadAccounts();
   const benEmails = accounts.map(a => a.email.toLowerCase());
   if (!benEmails.length) throw new Error('GMAIL_ACCOUNTS_JSON is empty');
 
-  const results = await scanConfiguredMailboxes();
+  const results = await scanConfiguredMailboxes({ bodies: true });
   const messages = results.flatMap(r => r.messages);
   console.log(`Scanned ${messages.length} messages from ${results.length} mailbox(es)`);
 
   const conversations = reconcileThreadStatus(
     groupConversations(dedupeMessages(messages), benEmails)
   );
-  const payload = buildStatusPayload(conversations, now);
+  const sent = loadImessageExport({ now });
+  const texts = sent.status === 'fresh' ? sent.data.messages || [] : [];
+  const done = await findDone({ conversations, texts, accounts, benEmails, now });
+  const payload = buildStatusPayload(conversations, now, { done, texts });
   const waiting = payload.threads.filter(t => t.status === 'waiting_on_ben').length;
   console.log(`${payload.threads.length} threads, ${waiting} awaiting Ben, hash=${payload.contentHash}`);
+
+  if (dryRun) {
+    fs.writeFileSync(dryRun, JSON.stringify(payload, null, 2));
+    console.log(`Dry run: nothing published, facts written to ${dryRun}`);
+    return;
+  }
 
   const prior = publishedHash(process.cwd());
   if (prior === payload.contentHash) {

@@ -70,7 +70,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
 
   // ── to-dos ─────────────────────────────────────────────────────────────────
   const actions = buildActions(page, personal);
-  const tick = (r, id = '') => `<input type="checkbox" class="tick"${id ? ` id="${id}"` : ''} data-task-id="${esc(encodeURIComponent(r.id))}" data-asked="${r.asked || 0}"` +
+  const tick = (r, id = '') => `<input type="checkbox" class="tick"${id ? ` id="${id}"` : ''} data-task-id="${esc(encodeURIComponent(r.id))}" data-asked="${r.event ? 0 : r.asked || 0}"` +
     `${r.tasks?.length ? ` data-tasks="${names(r.tasks)}"` : ''}${r.byReply && r.thread ? ` data-thread="${names([r.thread, ...r.aliases])}"` : ''}>`;
   let boxes = 0;
   const row = (r, group = '') => {
@@ -83,7 +83,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
   const actionList = `
     <section class="rule">
       <h2>All action items, <span id="open-count">${actions.total}</span> open</h2>
-      <p class="small">Tick one when it is done. Answering the email or text usually ticks it for you.</p>
+      <p class="small">When your mail, texts or calendar show one is done, it is ticked for you, with the reason. Tick the rest yourself.</p>
       ${actions.groups.map(g => `<div class="group" data-holds=".row"><h3>${esc(g.name)}</h3><ul>${g.rows.map(r => row(r, g.name)).join('')}</ul>
         ${g.more.length ? fold(`Show ${g.more.length} more`, `<ul>${g.more.map(r => row(r)).join('')}</ul>`, { less: `Hide ${g.more.length === 1 ? 'it' : 'them'}`, wrap: '' }) : ''}</div>`).join('')}
       ${actions.aside.length ? fold(`${plural(actions.aside.length, 'message')} that need${actions.aside.length === 1 ? 's' : ''} nothing`,

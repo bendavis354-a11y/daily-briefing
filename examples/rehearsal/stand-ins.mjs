@@ -1,8 +1,9 @@
 /** Loaded before the real scripts: fixes the clock and answers Google's addresses with the made-up day. */
-import { NOW, calendars, mail } from './day.mjs';
+import { NOW, calendars, laterCalendars, mail } from './day.mjs';
 
 const RealDate = Date;
-const shift = RealDate.parse(NOW) - RealDate.now();
+const start = process.env.REHEARSAL_NOW || NOW;
+const shift = RealDate.parse(start) - RealDate.now();
 globalThis.Date = class extends RealDate {
   constructor(...a) { super(...(a.length ? a : [RealDate.now() + shift])); }
   static now() { return RealDate.now() + shift; }
@@ -23,14 +24,14 @@ globalThis.fetch = async (input, options = {}) => {
   const url = new URL(input);
   const box = String(options.headers?.authorization || '').replace('Bearer ', '');
   if (url.hostname === 'oauth2.googleapis.com') return json({ access_token: options.body.get('refresh_token') });
-  const mine = mail.filter(m => m.box === box);
+  const mine = mail.filter(m => m.box === box && m.at <= Date.now());
   const id = url.pathname.split('/').at(-1);
   if (url.pathname.endsWith('/messages')) return json({ messages: (url.searchParams.get('q').startsWith('rfc822') ? [] : mine).map(m => ({ id: m.id, threadId: m.threadId })) });
   if (url.pathname.includes('/threads/')) return json({ messages: mine.filter(m => m.threadId === id).map(api) });
   if (url.pathname.endsWith('/calendarList')) return json({ items: [{ id: box, summary: box }] });
   if (url.pathname.endsWith('/events')) {
     const from = RealDate.parse(url.searchParams.get('timeMin')), to = RealDate.parse(url.searchParams.get('timeMax'));
-    return json({ items: (calendars[box] || []).filter(e => RealDate.parse(e.end.dateTime || e.end.date) > from && RealDate.parse(e.start.dateTime || e.start.date) < to) });
+    return json({ items: ((start === NOW ? calendars : laterCalendars)[box] || []).filter(e => RealDate.parse(e.end.dateTime || e.end.date) > from && RealDate.parse(e.start.dateTime || e.start.date) < to) });
   }
   throw new Error(`The rehearsal has no stand-in for ${url.hostname}${url.pathname}`);
 };

@@ -17,7 +17,8 @@ import { buildDigest, answerIndex, lookupIds, unescapeHtml } from './thread-dige
 import { buildRefs, displayName, eventKey, groupTexts, guestNames, hasWords, isShortcode, isTapback } from './refs.mjs';
 import { EVENTS_FILE, SOURCES_FILE, isImported, sourceIndex } from './action-kit.mjs';
 import { findProposal } from './scheduling.mjs';
-import { listCalendars, listEvents, loadConnectorEvents } from './calendar-api.mjs';
+import { benResponseTo, listCalendars, listEvents, loadConnectorEvents } from './calendar-api.mjs';
+import { checkWatch, gatherEvidence } from './proof.mjs';
 
 // ── STEP 1: Dates ─────────────────────────────────────────────────────────────
 const TZ = 'America/New_York';
@@ -186,6 +187,7 @@ const weekEvents = [];
 const seenCalIds = new Set();
 const invitations = []; // next 30 days, with his answer
 const upcoming = []; // everything in the next 30 days, for the actions the brief proposes
+const calendarsRead = new Set(); // only these can show that an event has gone
 
 for (const account of accounts) {
   // Connector accounts have no usable OAuth token; their calendar is supplied by
@@ -230,6 +232,7 @@ for (const account of accounts) {
           if (!upcoming.some(x => x.title === e.title && x.start === e.start)) upcoming.push({ ...e, readOnly: isImported(cal.id) });
           if (e.benResponse && !invitations.some(x => x.title === e.title && x.start === e.start)) invitations.push(e);
         }
+        calendarsRead.add(cal.id);
       } catch (_) {}
     }
 
@@ -255,6 +258,7 @@ for (const account of accounts) {
 const connectorEvents = loadConnectorEvents();
 for (const { event, calendar } of connectorEvents) {
   const e = buildEvent(event, calendar);
+  calendarsRead.add(calendar.id);
   const missingFrom = list => !list.some(x => eventKey(x) === eventKey(e));
   const from = String(e.start || '').slice(0, 10), until = String(e.end || e.start || '').slice(0, 10);
   const lastDay = e.allDay && until > from ? localDate(new Date(Date.parse(`${until}T12:00:00Z`) - 86400000), TZ) : from;
@@ -271,13 +275,8 @@ scheduleEvents.sort((a, b) => String(a.start || '').localeCompare(String(b.start
 weekEvents.sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
 console.log(`Calendar: ${scheduleEvents.length} events on ${scheduleISO}, ${weekEvents.length} this week`);
 
-/**
- * What Ben told the organiser. He is often invited at two addresses and answers
- * at one, so a yes anywhere is a yes, and only a no with no yes is a no.
- */
 function benResponse(ev) {
-  const mine = (ev.attendees || []).filter(a => benEmails.includes(String(a.email).toLowerCase())).map(a => a.responseStatus);
-  return ['accepted', 'tentative', 'declined', 'needsAction'].find(r => mine.includes(r)) || '';
+  return benResponseTo(ev, benEmails);
 }
 
 // A declined meeting stays listed, so its absence is never a puzzle, but says so.
@@ -811,6 +810,23 @@ const merged = carryForwardTasks(todos, assistantState.openTasks || []);
 // its item. extractReplyObservations below deliberately sees only the email
 // list: the habit profile is built from addressed correspondence.
 applyReplyCompletions(merged, [...conversations, ...imessageConversations], now);
+
+// The actions the last brief asked for, against everything read tonight. This is
+// the only look at his personal mail and calendar, which the refresh cannot open.
+const watched = assistantState.watch || [];
+const proven = new Map(checkWatch(watched, gatherEvidence({
+  conversations, texts: imessageStatus === 'fresh' ? imessageData.messages || [] : [], events: upcoming, calendars: [...calendarsRead], now
+})).map(d => [d.id, d]));
+const lastActions = watched.map(w => ({ id: w.id, text: w.text, account: w.account, tasks: w.tasks || [], done: proven.get(w.id) || null }));
+for (const a of lastActions.filter(x => x.done?.sure)) {
+  for (const t of merged) {
+    if (!a.tasks.includes(t.id) || t.status === 'completed') continue;
+    // A question asked after the proof is a new one.
+    if (Date.parse(t.askedAt || '') > a.done.at) continue;
+    Object.assign(t, { status: 'completed', completedAt: isoOf(a.done.at), completedBy: 'proof', detectedAt: now.toISOString() });
+  }
+}
+console.log(`Actions from the last brief: ${lastActions.length} watched, ${lastActions.filter(a => a.done?.sure).length} done, ${lastActions.filter(a => a.done && !a.done.sure).length} to confirm`);
 const convoByKey = conversationIndex(conversations);
 for (const t of merged) {
   const convo = convoByKey.get(t.conversationKey);
@@ -835,10 +851,10 @@ const freshTexts = imessageStatus === 'fresh' ? imessageData.messages || [] : []
 const cite = buildRefs({ conversations, texts: freshTexts, events: weekEvents, tasks: todos, benEmails });
 const lastBriefAt = Math.max(0, ...(assistantState.recentRuns || []).map(r => Date.parse(r.completedAt) || 0));
 fs.writeFileSync('/tmp/threads.md', buildDigest(conversations, {
-  storylines: assistantState.storylines, lastBriefAt, now, invitations,
+  storylines: assistantState.storylines, lastBriefAt, now, invitations, lastActions,
   cite: { ...cite, chats: groupTexts(freshTexts), events: weekEvents, tasks: todos }
 }));
-fs.writeFileSync('/tmp/refs.json', JSON.stringify({ now: now.toISOString(), refs: cite.refs, threads: cite.threads }));
+fs.writeFileSync('/tmp/refs.json', JSON.stringify({ now: now.toISOString(), refs: cite.refs, threads: cite.threads, mine: benEmails }));
 fs.writeFileSync('/tmp/ben-answers.json', JSON.stringify(answerIndex(conversations)));
 // What merge-narrative checks a proposed action against: the event it corrects,
 // the page it opens, the number it rings.
@@ -897,6 +913,8 @@ const briefing = {
     calendarProposals,
     suggestedReplies: trimmedReplies,
     todos,
+    // Asked for by the last brief and now shown to be done, each with what shows it.
+    finished: lastActions.filter(a => a.done?.sure).map(({ done, ...a }) => ({ ...a, how: done.how, at: done.calendar ? '' : isoOf(done.at) })),
     business,
     personal,
     financial,

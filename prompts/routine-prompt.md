@@ -110,6 +110,8 @@ each thread as one timeline. Then read `briefing.json` and
   in `threads.md`; only `needsAction` means unanswered. Never present a meeting
   marked declined as one he is attending.
 - "POSSIBLY ANSWERED" is a hint, not proof. Say so if you use it.
+- "Actions the last brief asked for" lists what is DONE. Do not ask for those again.
+  "No sign yet" is not proof that he has not done it: he may have phoned.
 
 BEFORE WRITING (do not output this part):
 - Select the 3–6 items that actually matter. Rank by stakes + momentum + what
@@ -244,6 +246,8 @@ Beside `items`:
   the message that asked. `byReply` true if answering that thread finishes it.
   Reuse the ids listed under the storyline ("action ids used last time"), or a box
   he ticked comes back.
+- `doneWhen`, on a step or an entry in `otherActions`: what would show it is done.
+  The page then ticks the box for him and says why. See "Ticking actions for him".
 - `questions`: what others asked him in this matter, in their exact words. The
   merge step checks the words are in the message. Leave out courtesies.
 - `people`: only when three or more people hold views on a decision. The view must
@@ -259,6 +263,32 @@ Beside `items`:
   bears on it. The page finds clashes and unanswered invitations by itself.
 - Only Google calendars are read here, and he may keep others. Never write that
   he is free.
+
+#### Ticking actions for him
+`byReply` covers an action that answering its own thread finishes. For any other,
+add `doneWhen`: a list, any one of which is enough.
+```json
+"doneWhen": [
+  { "from": "e12", "says": ["payment received", "thank you for your payment"], "amount": "$1,250.00" },
+  { "to": "e7", "about": ["tractor"] },
+  { "calendar": "changed" },
+  { "calendar": "answered", "event": "c4" },
+  { "calendar": "moved", "event": { "title": "...", "start": "..." } }
+]
+```
+- `from`: a message arrives from the person or firm in the email or text you cite (or
+  an address or domain from the mail). `says` holds phrases only a confirmation would
+  use, two words or more. `amount` must appear too, so a part payment does not count.
+- `to`: he writes to that person, in any thread, using one of the `about` words. Use
+  it when sending the message is the action: "Tell the board where the meeting is".
+- `calendar`: `changed` when the correction or new event in the item's `actionKit`
+  shows. `answered` when he has replied to an invitation. `moved` when an event is no
+  longer at its time; for a clash, list both events. Take the title and start from
+  `/tmp/calendar-events.json`.
+- Add `"maybe": true` when the sign would not settle the matter, such as any email
+  from someone he must agree a price with. The page then asks "Looks done?".
+- A wrong tick hides a deadline. If nothing in the mail, texts or calendar could show
+  that it is done (a call, a signature on paper), leave `doneWhen` out.
 
 Then merge (it validates and reports exactly what to fix if invalid):
 ```bash

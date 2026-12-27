@@ -1,8 +1,10 @@
 /**
  * One made-up day. Every person, address, message and number here is invented.
- * It is written at 5:02 PM on Monday, March 15, 2027.
+ * It is written at 5:02 PM on Monday, March 15, 2027. What Ben does after that is
+ * here too, for the check later that evening and the run the next day.
  */
 export const NOW = '2027-03-15T21:02:00Z';
+export const EVENING = '2027-03-15T22:40:00Z', NEXT_DAY = '2027-03-16T21:02:00Z';
 export const HS = 'ben@heartspring.example';
 export const BD = 'ben@biodynamics.example';
 export const ME = 'ben.sample@gmail.com';
@@ -31,8 +33,10 @@ export const mail = [
     ['2027-03-10T10:30', LENA, 'Quote coming Friday.'],
     ['2027-03-10T18:10', 'me', 'Friday is fine.'],
     ['2027-03-11T09:00', LENA, 'Still on track.'],
-    ['2027-03-12T14:10', LENA, 'Here is the quote: $2,340 for the 4-year plastic, or $1,450 for the 1-year. Do you want the 4-year plastic or the 1-year? Can you confirm by noon Tuesday so I can hold the price? My number is (207) 555-0142.']
+    ['2027-03-12T14:10', LENA, 'Here is the quote: $2,340 for the 4-year plastic, or $1,450 for the 1-year. Do you want the 4-year plastic or the 1-year? Can you confirm by noon Tuesday so I can hold the price? My number is (207) 555-0142.'],
+    ['2027-03-15T17:30', 'me', 'The 4-year plastic, please, at $2,340.']
   ]),
+  ...thread('lab', HS, 'Hello from Heart Spring', [['2027-03-15T18:05', 'me', 'Thank you for the quick work. I will call you this week.', { to: 'Nadia Frost <nadia@soillab.example>' }]]),
   ...thread('fund', BD, 'Seed fund for next year', [
     ['2027-03-09T09:00', MARTIN, 'I would like us to move $12,000 left from last year into the seed fund. The board votes Thursday.', { to: BOARD }],
     ['2027-03-09T20:10', PRIYA, 'Will read tonight.', { to: BOARD }],
@@ -58,6 +62,11 @@ export const mail = [
 const text = (id, chat, name, when, words, mine = false) => ({
   id, chat_id: chat, chat_name: '', handle: mine ? '' : chat, sender_name: mine ? '' : name, is_from_me: mine, date: new Date(at(when)).toISOString(), text: words
 });
+/** Sent after the briefing was written. */
+const laterTexts = [
+  text(8, '+15550100002', '', '2027-03-15T17:25', 'Yes, going with the 4-year.', true),
+  text(9, '+15550100003', '', '2027-03-15T17:40', '5 pounds, please.', true)
+];
 export const texts = {
   exportedAt: new Date(at('2027-03-15T16:40')).toISOString(),
   messages: [
@@ -70,6 +79,8 @@ export const texts = {
     text(7, '22395', '22395', '2027-03-15T09:00', 'Your code is 000000')
   ]
 };
+
+export const eveningTexts = { exportedAt: new Date(at('2027-03-15T18:30')).toISOString(), messages: [...texts.messages, ...laterTexts] };
 
 const guest = (email, displayName, responseStatus = 'accepted') => ({ email, displayName, responseStatus });
 const event = (id, summary, start, end, more = {}) => ({
@@ -85,6 +96,13 @@ export const calendars = {
     event('talk', 'Pruning webinar', '2027-03-19T12:00', '2027-03-19T13:00', { attendees: [guest(ME, '', 'declined')] }),
     event('market', 'Winter market', '2027-03-20T08:00', '2027-03-20T12:00', { location: 'Town hall' })
   ]
+};
+
+/** By then he has moved the end of the board call and said yes to the supper. */
+export const laterCalendars = {
+  ...calendars,
+  [BD]: calendars[BD].map(e => ({ ...e, end: { dateTime: '2027-03-18T20:30:00-04:00' } })),
+  [ME]: calendars[ME].map(e => e.id === 'supper' ? { ...e, attendees: [guest(ME, '', 'accepted'), ...e.attendees.slice(1)] } : e)
 };
 
 /** Yesterday's memory: one text to-do he has since answered, and one old email he has not. */
@@ -116,7 +134,7 @@ export function brief(ref) {
         actionKit: { kind: 'call', phone: { name: 'Lena', number: '(207) 555-0142' }, facts: [{ label: '4-year', value: '$2,340' }, { label: '1-year', value: '$1,450' }], checklist: ['Which plastic, 4-year or 1-year', 'When it can be delivered'] },
         conversationKeys: ['<plastic-1@mail.example>'], sources: { development: [quote, rosa], assessment: [plan] },
         steps: [
-          { id: 'choose-plastic', text: 'Choose 4-year or 1-year plastic with Rosa', dueAt: '2027-03-16T09:00', from: rosa },
+          { id: 'choose-plastic', text: 'Choose 4-year or 1-year plastic with Rosa', dueAt: '2027-03-16T09:00', from: rosa, doneWhen: [{ to: rosa, about: ['4-year', '1-year'] }] },
           { id: 'answer-lena', text: 'Tell Lena yes or no on the quote', from: quote, byReply: true }
         ],
         questions: [
@@ -134,7 +152,7 @@ export function brief(ref) {
         background: 'Martin wants to move $12,000 left from last year into the seed fund. The board votes Thursday at 7 PM.', development: 'Martin shared the budget this morning and asked which grant rule you meant.',
         assessment: 'Likely to pass. Your grant rule question is the only open objection.', sure: 'Fairly sure. Tomas has not said yes or no.', action: 'Tell Martin which grant rule you meant',
         actionKit: { kind: 'calendar_change', label: 'Fix the call time', event: { title: 'Board call and seed fund vote', start: '2027-03-18T19:00:00-04:00' }, change: { end: '2027-03-18T20:30:00-04:00' } }, conversationKeys: ['<fund-1@mail.example>'],
-        sources: { background: [board], development: [budget] }, steps: [{ id: 'grant-rule', text: 'Tell Martin which grant rule you meant', from: budget, byReply: true }],
+        sources: { background: [board], development: [budget] }, steps: [{ id: 'grant-rule', text: 'Tell Martin which grant rule you meant', from: budget, byReply: true }, { id: 'call-end', text: 'Make the call end at 8:30 in your calendar', from: budget, doneWhen: [{ calendar: 'changed' }] }],
         questions: [{ text: 'Ben, which grant rule did you mean?', from: budget }, { text: 'Any concerns to me by 6 on Wednesday, please.', from: budget }, { text: 'Does Thursday at 7 work for the call?', from: ref('Does Thursday at 7'), answered: ref('Thursday at 7 works') }],
         people: [
           { name: 'Martin', view: 'for it, at $12,000.', from: ref('move $12,000') }, { name: 'Joan', view: 'for it.', from: ref('I am for this') },
@@ -159,7 +177,8 @@ export function brief(ref) {
     otherActions: [
       { id: 'clover', text: 'Tell Elise how much clover seed', from: ref('How much clover'), task: ref('Reply to iMessage from Elise'), dueAt: '2027-03-16T15:30' },
       { id: 'ari-dinner', text: 'Pick a night for dinner with Ari', from: ref('Dinner Wednesday'), task: ref('Reply to iMessage from Ari'), dueAt: '2027-03-17' },
-      { id: 'supper-invite', text: 'Answer Dana’s invite for Thursday', from: invite, dueAt: '2027-03-17', account: ME }
+      { id: 'supper-invite', text: 'Answer Dana’s invite for Thursday', from: invite, dueAt: '2027-03-17', account: ME, doneWhen: [{ calendar: 'answered', event: invite }] },
+      { id: 'lime', text: 'Settle the lime rate with Nadia', from: ref('Your results are ready'), doneWhen: [{ to: ref('Your results are ready'), about: ['lime'] }] }
     ],
     setAside: [{ ref: hall, why: 'Dana was sharing news, not asking.' }],
     eventNotes: [{ event: plan, note: 'Settle the plastic here. Lena’s price runs out two hours after you hang up.' }, { event: seed, note: 'Elise asked how much clover seed you want. Answer before you go.' }],

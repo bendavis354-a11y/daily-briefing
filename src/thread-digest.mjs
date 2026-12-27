@@ -44,7 +44,7 @@ export function lookupIds(tasks, storylines, now = new Date()) {
 const isBulk = c => c.status === 'fyi' || (!c.benAnswer &&
   (c.latestMessage?.labelIds || []).some(l => ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL', 'CATEGORY_UPDATES', 'CATEGORY_FORUMS'].includes(l)));
 
-export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, now = new Date(), invitations = [], cite = null } = {}) {
+export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, now = new Date(), invitations = [], lastActions = [], cite = null } = {}) {
   const index = conversationIndex(conversations);
   // The short name the brief cites a message by (see refs.mjs): "[e12] ".
   const tag = source => { const ref = cite?.tagOf(source); return ref ? `[${ref}] ` : ''; };
@@ -59,6 +59,12 @@ export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, n
     out.push(`- ${tag(m)}${fmt(m.internalDate)}, from ${m.sourceAccount}, to ${oneLine(m.to, 90)} — "${m.subject}"`, `  key: ${c.conversationKey}`, `  > ${oneLine(textOf(m), 500)}`);
   }
   if (!answers.length) out.push('None found.');
+
+  if (lastActions.length) {
+    out.push('', '## Actions the last brief asked for', '',
+      'DONE is shown by the mail, texts or calendar: say so if it matters, and do not ask for it again. LOOKS DONE is a sign to check. Anything else may still have been done by phone or in person.', '');
+    for (const a of lastActions) out.push(`- ${a.done ? `${a.done.sure ? 'DONE' : 'LOOKS DONE'} (${a.done.how}${a.done.calendar ? '' : `, ${fmt(a.done.at)}`})` : 'no sign yet'}: ${a.text} [${a.id}]`);
+  }
 
   out.push('', '## His answers to invitations, next 30 days', '',
     'He answers these in the calendar, so no email shows it. Do not call one unanswered or unconfirmed unless it says needsAction.', '');

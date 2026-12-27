@@ -62,6 +62,45 @@ export async function listEvents({ accessToken, calendarId, timeMinISO, timeMaxI
 }
 
 /**
+ * What Ben told the organiser. He is often invited at two addresses and answers
+ * at one, so a yes anywhere is a yes, and only a no with no yes is a no.
+ */
+export function benResponseTo(ev, benEmails) {
+  const mine = (ev.attendees || []).filter(a => benEmails.includes(String(a.email).toLowerCase())).map(a => a.responseStatus);
+  return ['accepted', 'tentative', 'declined', 'needsAction'].find(r => mine.includes(r)) || '';
+}
+
+/**
+ * The next 30 days on every calendar these accounts can see, in the little detail
+ * proof.mjs needs. `read` names the calendars that answered, so one that failed is
+ * never mistaken for one the event has left.
+ */
+export async function readUpcoming({ accounts, clientId, clientSecret, benEmails, now = new Date() }) {
+  const events = [], read = new Set();
+  for (const account of accounts) {
+    try {
+      const accessToken = await getAccessToken({ clientId, clientSecret, refreshToken: process.env[account.refreshTokenEnv] });
+      for (const cal of await listCalendars({ accessToken })) {
+        if (read.has(cal.id)) continue;
+        try {
+          const found = await listEvents({ accessToken, calendarId: cal.id, timeMinISO: now.toISOString(), timeMaxISO: new Date(now.getTime() + 30 * 86400000).toISOString() });
+          read.add(cal.id);
+          events.push(...found.map(ev => ({
+            title: ev.summary || '(no title)', start: ev.start?.dateTime || ev.start?.date || '', end: ev.end?.dateTime || ev.end?.date || '',
+            location: ev.location || '', calendarId: cal.id, benResponse: benResponseTo(ev, benEmails)
+          })));
+        } catch (err) {
+          console.warn(`Calendar "${cal.summary || cal.id}" not read: ${err.message.slice(0, 120)}`);
+        }
+      }
+    } catch (err) {
+      console.warn(`Calendars of ${account.email} not read: ${err.message.slice(0, 120)}`);
+    }
+  }
+  return { events, calendars: [...read] };
+}
+
+/**
  * Calendars the agent read through the Calendar connector, saved exactly as it
  * returned them: { summary, events: [...] }, one or more .json files in a folder.
  * The connector gives events in the same shape as the API above.

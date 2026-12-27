@@ -105,13 +105,31 @@ published as `classic.html`. All use the same password.
 - `src/render-stories.mjs` and `src/page/` draw the page. If it fails to build,
   the classic page is published at `index.html` instead.
 
+### Ticking actions for him
+
+When the brief is written, each action can say what would show it is done: he writes to
+someone, a confirmation arrives, the calendar changes. `src/proof.mjs` checks that
+request, and the memory keeps the list until the next brief.
+
+- `src/refresh-status.mjs` looks for those signs in the work mailboxes, their
+  calendars and the latest texts, each time the Mac uploads. The page looks for new
+  facts when it opens and every ten minutes while it is in view.
+- The daily run looks again, and only it can read his personal mail and calendar.
+- A clear sign ticks the box and says why, with Undo. A weaker one asks "Looks done?".
+  Nothing seen means nothing: a phone call leaves no trace here.
+- Ticks and undos are kept in the browser, so each device has its own.
+
+To see what a refresh would find, without publishing it:
+`node src/refresh-status.mjs --dry-run /tmp/facts.json`
+
 To see it on an invented day, without any mail, password or network:
 
 ```bash
 npm run rehearse
 ```
 
-It writes `dist/rehearsal.html`. It runs copies of the real scripts in a temporary
+It writes `dist/rehearsal.html`, where Ben has since dealt with some of the actions.
+It runs copies of the real scripts in a temporary
 folder that has no connection to the live briefing.
 
 ## Running it by hand
