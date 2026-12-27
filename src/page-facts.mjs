@@ -4,8 +4,10 @@
  *
  * The list is complete by construction. An action item, an unanswered invitation
  * or a thread waiting on Ben that no story covers still gets its own row, so the
- * analysis step can group and reword things but cannot lose them.
+ * analysis step can group and reword things but cannot lose them. A message that asks
+ * him nothing (asks.mjs) gets its row under "Set aside", with the reason.
  */
+import { quietReason } from './asks.mjs';
 import { eventKey } from './refs.mjs';
 import { openAs, gmailThreadUrl } from './home-account.mjs';
 import { addDays, clock, clockAt, daysBetween, dayWord, localDate, localTime, longDay, spokenWhen, weekday, weekdayShort } from './when.mjs';
@@ -148,9 +150,10 @@ export function buildWeek(briefing, personal = '') {
 
 // ── everything still open ────────────────────────────────────────────────────
 export function buildActions(briefing, personal = '') {
-  const { sections = {}, metadata: meta, brief } = briefing;
+  const { sections = {}, metadata: meta, brief, accounts = [] } = briefing;
   const now = ms(meta.generatedAt);
   const today = meta.date;
+  const mine = accounts.map(a => a.email);
   const rows = [];
   const coveredTasks = new Set(), coveredThreads = new Set(), coveredEvents = new Set();
   const cover = threads => { for (const t of threads) for (const k of [t.key, ...t.aliases]) coveredThreads.add(k); };
@@ -170,7 +173,7 @@ export function buildActions(briefing, personal = '') {
     cover(s.threads);
     s.events.forEach(k => coveredEvents.add(k));
     byStory.set(item.id, tasks);
-    for (const step of s.steps) rows.push({ ...step, tasks: [], story: item.id, account: item.account || step.account || '' });
+    for (const step of s.steps) rows.push({ ...step, tasks: [], story: item.id, about: item.title, account: item.account || step.account || '' });
   }
   for (const step of brief?.extraSteps || []) {
     const tasks = [...new Set([...step.tasks, ...open.filter(t => answers(step, t)).map(t => t.id)])];
@@ -201,6 +204,7 @@ export function buildActions(briefing, personal = '') {
     const target = t.viewThreadId ? t : thread || t;
     const wrote = thread?.possibleAnswer ? ' You may have answered in another email.' : '';
     return {
+      who, said: thread?.ask ? clip(thread.ask, 160) : '',
       text: subject ? `${/^Review:/.test(t.text || '') ? 'Look over' : 'Answer'}${who && !/^Review:/.test(t.text || '') ? ` ${who}` : ''}: ${clip(subject, 90)}` : t.text,
       source: { kind: 'email', label: `Email${who ? ` from ${who}` : ''}${at ? `, ${spokenWhen(at, now, { allDay: true })}` : ''}.${wrote}`.replace(/\.$/, ''), href: gmailThreadUrl(target.viewThreadAccount || t.account, target.viewThreadId) }
     };
@@ -212,9 +216,9 @@ export function buildActions(briefing, personal = '') {
     const text = t.origin === 'imessage';
     const from = text && (t.text.match(/^Reply to iMessage from (.+)$/) || [])[1];
     const look = text
-      ? { text: from ? `Answer ${from}’s text` : t.text, source: { kind: 'text', label: [t.context ? `“${clip(t.context, 110)}”` : '', at ? spokenWhen(at, now, { allDay: true }) : ''].filter(Boolean).join(' '), href: '' } }
+      ? { who: from || '', text: from ? `Answer ${from}’s text` : t.text, source: { kind: 'text', label: [t.context ? `“${clip(t.context, 110)}”` : '', at ? spokenWhen(at, now, { allDay: true }) : ''].filter(Boolean).join(' '), href: '' } }
       : mail(t, thread);
-    loose.push({ id: t.id, ...look, due: null, tasks: [], story: '', byReply: true, thread: t.conversationKey || '', aliases: t.aliases || thread?.aliases || [], asked: at, high: t.priority === 'high', account: t.account || (text ? personal : ''), at });
+    loose.push({ id: t.id, ...look, due: null, tasks: [], story: '', byReply: true, thread: t.conversationKey || '', aliases: [...(t.aliases || thread?.aliases || []), ...(from ? [`imsg:name:${from}`] : [])], quiet: quietReason(t, thread, now, mine), asked: at, high: t.priority === 'high', account: t.account || (text ? personal : ''), at });
     if (t.conversationKey) cover([{ key: t.conversationKey, aliases: t.aliases || thread?.aliases || [] }]);
   }
   // Mail reported under "Good to know" is on the page already.
@@ -226,17 +230,17 @@ export function buildActions(briefing, personal = '') {
     if (i.status !== 'waiting_on_ben' || names.some(k => coveredThreads.has(k)) || (subject.length >= 8 && subjects.has(subject))) continue;
     subjects.add(subject);
     cover([{ key: i.conversationKey, aliases: i.aliases || [] }]);
-    loose.push({ id: `todo-${i.conversationKey}`, ...mail(i, i), due: null, tasks: [], story: '', byReply: true, thread: i.conversationKey, aliases: i.aliases || [], asked: ms(i.askedAt || i.date), high: false, account: i.account, at: ms(i.askedAt || i.date) });
+    loose.push({ id: `todo-${i.conversationKey}`, ...mail(i, i), due: null, tasks: [], story: '', byReply: true, thread: i.conversationKey, aliases: i.aliases || [], quiet: quietReason(i, i, now, mine), asked: ms(i.askedAt || i.date), high: false, account: i.account, at: ms(i.askedAt || i.date) });
   }
   const aboutRow = (x, r) => x.task === r.id || (x.thread && [r.thread, ...r.aliases].includes(x.thread));
   const why = r => (brief?.asideTasks || []).find(x => aboutRow(x, r) && (!x.at || r.asked <= ms(x.at)))?.why ||
-    (sections.setAside || []).find(x => aboutRow(x, r) && r.asked <= ms(x.at))?.why;
-  const aside = loose.filter(why).map(r => ({ ...r, why: why(r) }));
+    (sections.setAside || []).find(x => aboutRow(x, r) && r.asked <= ms(x.at))?.why || r.quiet;
+  const aside = loose.filter(why).map(r => ({ ...r, why: why(r) })).sort((a, b) => b.at - a.at);
   loose.splice(0, loose.length, ...loose.filter(r => !why(r)).sort((a, b) => b.high - a.high || b.at - a.at));
 
   // Grouped by when they fall due; without a date they go under "When you can".
   const groups = new Map();
-  const put = (order, name, row) => { if (!groups.has(order)) groups.set(order, { name, rows: [], more: [] }); groups.get(order).rows.push(row); };
+  const put = (order, name, row) => { if (!groups.has(order)) groups.set(order, { name, rows: [] }); groups.get(order).rows.push(row); };
   for (const r of rows) {
     if (!r.due) { put('9', 'When you can', r); continue; }
     const n = daysBetween(today, r.due.date);
@@ -246,9 +250,7 @@ export function buildActions(briefing, personal = '') {
     else if (n < 7) put(`3${r.due.date}`, `By ${weekday(r.due.date)}`, r);
     else put('4', 'Later', r);
   }
-  const visible = Math.max(3, 6 - (groups.get('9')?.rows.length || 0));
-  loose.slice(0, visible).forEach(r => put('9', 'When you can', r));
-  if (loose.length > visible) groups.get('9').more = loose.slice(visible);
+  loose.forEach(r => put('9', 'When you can', r));
 
   const sorted = [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([, g]) => g);
   for (const g of sorted) g.rows.sort((a, b) => dueSort(a).localeCompare(dueSort(b)));

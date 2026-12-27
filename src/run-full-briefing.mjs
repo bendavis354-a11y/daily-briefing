@@ -11,9 +11,10 @@ import { scanConfiguredMailboxes, loadConnectorMessages, personalToRead } from '
 import { dedupeMessages, groupConversations, reconcileThreadStatus, isBulkSender, possibleAnswer } from './continuity.mjs';
 import { isConnectorAccount, loadAccounts } from './accounts.mjs';
 import { loadImessageExport, tokenExpiryWarning, REPAIR_COMMAND, LAGGING_AFTER_HOURS } from './imessage-store.mjs';
-import { isSetAside, carryForwardTasks, applyReplyCompletions, retainTasks, dedupeTasks, extractReplyObservations, conversationIndex } from './tasks.mjs';
+import { isSetAside, carryForwardTasks, answeredInAnotherChat, applyReplyCompletions, retainTasks, dedupeTasks, extractReplyObservations, conversationIndex } from './tasks.mjs';
 import { threadLinks, threadFiles } from './home-account.mjs';
 import { buildDigest, answerIndex, isBulk, lookupIds, unescapeHtml } from './thread-digest.mjs';
+import { askOfMail, askOfTexts } from './asks.mjs';
 import { buildRefs, displayName, eventKey, groupTexts, guestNames, hasWords, isShortcode, isTapback } from './refs.mjs';
 import { EVENTS_FILE, SOURCES_FILE, isImported, sourceIndex } from './action-kit.mjs';
 import { findProposal } from './scheduling.mjs';
@@ -406,6 +407,7 @@ for (const convo of activeConvos) {
     benAnsweredFrom: answer?.sourceAccount || '',
     benAnswer: (answer?.body || unescapeHtml(answer?.snippet)).replace(/\s+/g, ' ').slice(0, 200),
     aliases: convo.aliases,
+    ...(convo.status === 'waiting_on_ben' ? askOfMail(convo) : {}),
     possibleAnswer: elsewhere ? { at: isoOf(elsewhere.internalDate), from: elsewhere.sourceAccount, subject: elsewhere.subject } : null,
     status: convo.status
   };
@@ -697,12 +699,18 @@ if (imessageData && imessageStatus === 'fresh') {
     // lives on for up to 14 days.
     if (todoText) {
       const excerpt = String(latest.text || latest.body || '').trim();
+      const asks = askOfTexts({
+        texts: real.slice(real.findLastIndex(m => m.is_from_me) + 1).map(m => String(m.text || m.body || '')),
+        handle: latest.handle || chatKey, name: senderName, mine: benEmails
+      });
       todos.push({
         id: `todo-imsg-${chatKey}`,
         conversationKey: `imsg:${chatKey}`,
         priority,
         text: todoText,
-        context: excerpt.slice(0, 140),  // non-empty: needsReply requires words
+        // The question itself where there is one: the last words may be an aside.
+        context: (asks.ask || excerpt).slice(0, 140),  // non-empty: needsReply requires words
+        quiet: asks.quiet,
         askedAt: isoOf(Date.parse(msgDate)),
         status: 'open',
         origin: 'imessage'
@@ -819,6 +827,7 @@ const merged = carryForwardTasks(todos, assistantState.openTasks || []);
 // its item. extractReplyObservations below deliberately sees only the email
 // list: the habit profile is built from addressed correspondence.
 applyReplyCompletions(merged, [...conversations, ...imessageConversations], now);
+if (imessageStatus === 'fresh') answeredInAnotherChat(merged, imessageData.messages || [], now);
 
 // The actions the last brief asked for, against everything read tonight. This is
 // the only look at his personal mail and calendar, which the refresh cannot open.

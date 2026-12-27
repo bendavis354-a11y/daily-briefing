@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert';
 import { groupConversations } from './continuity.mjs';
-import { fetchWithTimeout, visibleText } from './gmail-api.mjs';
+import { fetchWithTimeout, listMessageIds, visibleText } from './gmail-api.mjs';
 import { answerIndex, buildDigest, contradictions, lookupIds } from './thread-digest.mjs';
 
 const NOW = new Date('2026-12-25T21:00:00Z');
@@ -55,6 +55,21 @@ const refused = replies([403, 'insufficient scope'], [200, 'ok']);
 assert.strictEqual((await fetchWithTimeout('u', {}, { waits: [1, 1], fetcher: refused.fetcher })).status, 403);
 assert.strictEqual(refused.calls.length, 1);
 check('rate limits are waited out, real refusals are not retried', () => {});
+
+// A search that Gmail cuts short says so; one that ends exactly at the limit does not.
+const realFetch = globalThis.fetch;
+try {
+  for (const [total, capped] of [[250, []], [251, [250]], [40, []]]) {
+    globalThis.fetch = async url => {
+      const from = Number(url.searchParams.get('pageToken') || 0), to = Math.min(total, from + Number(url.searchParams.get('maxResults')));
+      return Response.json({ messages: Array.from({ length: to - from }, (_, i) => ({ id: `${from + i}` })), ...(to < total && { nextPageToken: `${to}` }) });
+    };
+    const seen = [];
+    const ids = await listMessageIds({ accessToken: 'x', query: 'q', onCapped: max => seen.push(max) });
+    assert.deepStrictEqual([ids.length, seen], [Math.min(total, 250), capped], `${total} messages`);
+  }
+} finally { globalThis.fetch = realFetch; }
+passed++; console.log('  ok  a search cut short at the limit is reported');
 
 check('a balance that is outstanding, or a question of his nobody answered, is not his silence', () => {
   const answers = [{ key: '<x>', aliases: [], threadIds: [], benSpokeLast: true, at: '', account: '', text: '' }];

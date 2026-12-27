@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { getAccessToken } from './google-auth.mjs';
 import { oauthAccounts, loadAccounts } from './accounts.mjs';
+import { canonAddress } from './continuity.mjs';
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const HEADERS = [
@@ -108,6 +109,12 @@ export function personalToRead(conversations, incomplete, since, isBulk) {
   return [...ids];
 }
 
+/** The connector gives an address and, apart from it, the name that goes with it. */
+function named(from, names) {
+  const name = !from.includes('<') && (names || []).find(n => canonAddress(n.emailAddress) === canonAddress(from))?.displayName;
+  return name && !name.includes('@') ? `"${name.replace(/["<>]/g, '')}" <${from}>` : from;
+}
+
 export function normalizeConnectorMessage(m, defaultAccount = '') {
   const list = v => (Array.isArray(v) ? v.join(', ') : String(v || ''));
   const ms = m.internalDate
@@ -125,7 +132,7 @@ export function normalizeConnectorMessage(m, defaultAccount = '') {
     rfcMessageId: '',
     references: [],
     inReplyTo: '',
-    from: m.from || m.sender || '',
+    from: named(m.from || m.sender || '', m.addressDisplayNames),
     to: m.to || list(m.toRecipients),
     cc: m.cc || list(m.ccRecipients),
     subject: m.subject || '',
@@ -160,7 +167,8 @@ export async function scanMailbox({ account, clientId, clientSecret, bodies = fa
   const queries = [`newer_than:${days}d`, 'in:sent newer_than:14d'];
   if (unansweredDays) queries.push(`in:inbox newer_than:${unansweredDays}d -category:promotions -category:social`);
   for (const query of queries) {
-    for (const msg of await listMessageIds({ accessToken, query, max: 250 })) threadIds.add(msg.threadId);
+    const onCapped = max => console.warn(`WARN ${account.email}: more than ${max} messages match "${query}", and the oldest were not read. Say so in the brief`);
+    for (const msg of await listMessageIds({ accessToken, query, max: 250, onCapped })) threadIds.add(msg.threadId);
   }
 
   const older = new Set();
@@ -235,7 +243,11 @@ export async function fetchWithTimeout(url, options = {}, { waits = [5000, 15000
   }
 }
 
-export async function listMessageIds({ accessToken, query, max = 250 }) {
+/**
+ * Message ids matching a query, newest first, up to `max`. `onCapped` is called when
+ * Gmail has more than that, so a full mailbox is not mistaken for a complete reading.
+ */
+export async function listMessageIds({ accessToken, query, max = 250, onCapped = () => {} }) {
   const out = [];
   let pageToken;
 
@@ -254,6 +266,7 @@ export async function listMessageIds({ accessToken, query, max = 250 }) {
     if (!pageToken) break;
   }
 
+  if (pageToken) onCapped(max);
   return out;
 }
 

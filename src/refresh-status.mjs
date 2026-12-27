@@ -41,6 +41,7 @@ import { loadAccounts, oauthAccounts } from './accounts.mjs';
 import { readUpcoming } from './calendar-api.mjs';
 import { loadImessageExport } from './imessage-store.mjs';
 import { displayName } from './refs.mjs';
+import { wroteTo } from './tasks.mjs';
 import { unescapeHtml } from './thread-digest.mjs';
 import { checkWatch, gatherEvidence, needsCalendar } from './proof.mjs';
 import { dedupeMessages, groupConversations, reconcileThreadStatus } from './continuity.mjs';
@@ -68,7 +69,7 @@ function lastMessages(convo) {
   });
 }
 
-export function buildStatusPayload(conversations, now = new Date(), { done = [], texts = [] } = {}) {
+export function buildStatusPayload(conversations, now = new Date(), { done = [], texts = [], briefAt = '' } = {}) {
   const threads = conversations.map(c => {
     const latest = c.latestMessage || {};
     return {
@@ -96,6 +97,8 @@ export function buildStatusPayload(conversations, now = new Date(), { done = [],
     const key = `imsg:${m.chat_id || m.handle || 'unknown'}`;
     if (at && at > Date.parse(chats[key] || 0)) chats[key] = new Date(at).toISOString();
   }
+  // One person can have several chats, so his last text to each person counts too.
+  for (const [name, at] of wroteTo(texts)) chats[`imsg:name:${name}`] = new Date(at).toISOString();
   // A calendar proof carries the time it was noticed, which is new every run, so
   // the hash leaves the times out.
   const proven = [...done].sort((a, b) => a.id.localeCompare(b.id)).map(d => ({ ...d, at: new Date(d.at).toISOString() }));
@@ -104,9 +107,9 @@ export function buildStatusPayload(conversations, now = new Date(), { done = [],
   // ciphertext changes with every salt, so neither can answer "did anything
   // actually change?".
   const contentHash = crypto.createHash('sha256')
-    .update(JSON.stringify([threads, chats, proven.map(({ at, ...d }) => d)])).digest('hex').slice(0, 32);
+    .update(JSON.stringify([threads, chats, proven.map(({ at, ...d }) => d), briefAt])).digest('hex').slice(0, 32);
 
-  return { version: 1, generatedAt: now.toISOString(), contentHash, threads, chats, done: proven };
+  return { version: 1, generatedAt: now.toISOString(), contentHash, briefAt, threads, chats, done: proven };
 }
 
 /** The contentHash of what is already published, or null. */
@@ -136,9 +139,8 @@ function publish(payload) {
  * What the last brief asked for that now looks done. Extra, so whatever goes wrong
  * here is reported and the mail facts are published without it.
  */
-async function findDone({ conversations, texts, accounts, benEmails, now }) {
+async function findDone({ watch = [], conversations, texts, accounts, benEmails, now }) {
   try {
-    const { watch = [] } = loadDurableState();
     if (!watch.length) return [];
     const calendar = needsCalendar(watch)
       ? await readUpcoming({ accounts: oauthAccounts(accounts), clientId: process.env.GOOGLE_OAUTH_CLIENT_ID, clientSecret: process.env.GOOGLE_OAUTH_CLIENT_SECRET, benEmails, now })
@@ -168,8 +170,10 @@ async function main() {
   );
   const sent = loadImessageExport({ now });
   const texts = sent.status === 'fresh' ? sent.data.messages || [] : [];
-  const done = await findDone({ conversations, texts, accounts, benEmails, now });
-  const payload = buildStatusPayload(conversations, now, { done, texts });
+  let memory = {};
+  try { memory = loadDurableState(); } catch (err) { console.warn(`WARN memory could not be read: ${err.message}`); }
+  const done = await findDone({ watch: memory.watch, conversations, texts, accounts, benEmails, now });
+  const payload = buildStatusPayload(conversations, now, { done, texts, briefAt: memory.lastBrief?.writtenAt || '' });
   const waiting = payload.threads.filter(t => t.status === 'waiting_on_ben').length;
   console.log(`${payload.threads.length} threads, ${waiting} awaiting Ben, hash=${payload.contentHash}`);
 

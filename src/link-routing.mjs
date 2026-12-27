@@ -62,7 +62,8 @@ function handOver(path, fallback) {
 var toastTimer;
 function toast(text, label, fn) {
   var t = document.getElementById('toast');
-  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); }
+  (document.querySelector('dialog[open]') || document.body).appendChild(t); // a dialog covers the page
   t.textContent = text;
   if (label) {
     var b = document.createElement('button'); b.type = 'button'; b.textContent = label;

@@ -91,7 +91,7 @@ work account; the chooser asks him to sign in and then continues.
 ## The two layouts
 
 The main page shows one story per matter, whether it came by email, text or
-calendar, then a single list of everything still open. `npm run build` makes it as
+calendar, and a task page with everything still open. `npm run build` makes it as
 `dist/new.html`, and `src/deploy-briefing.mjs` publishes it as `index.html` (and as
 `new.html`, for older links). The earlier layout, built as `dist/index.html`, is
 published as `classic.html`. All use the same password.
@@ -102,8 +102,21 @@ published as `classic.html`. All use the same password.
   wrong person, or a question he has already answered.
 - `src/page-facts.mjs` works out the week, the clashes and the full list. An item
   no story covers still gets its own row, so nothing can be dropped.
+- `src/asks.mjs` decides which of those rows are tasks. A message stays on the list only
+  if it asks Ben something; the rest go to "Set aside" with the reason.
+- The task page is a full-screen dialog at `#tasks`: search, sort by due date, age,
+  person or type, filter by type and account, and the tabs To do, Done and Set aside. He
+  can move a task between them. That is kept in the browser, like the ticks.
 - `src/render-stories.mjs` and `src/page/` draw the page. If it fails to build,
   the classic page is published at `index.html` instead.
+
+### Opening an old copy
+
+A page left open can be a day old. `status.enc` names the newest briefing, so "Check for
+updates" loads it, and the page offers it by itself. Loading is a reload in the same tab.
+The password screen keeps the password for that tab in `sessionStorage` until the tab is
+closed, so nothing has to be typed again. A new tab always asks. The button brings the
+newest briefing that has been published. It cannot start a run.
 
 ### Several runs a day
 
