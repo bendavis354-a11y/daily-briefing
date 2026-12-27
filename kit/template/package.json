@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node src/render-briefing.mjs && node src/render-stories.mjs"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1"
+  }
+}

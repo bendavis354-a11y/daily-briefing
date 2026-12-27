@@ -1,0 +1,12 @@
+{
+  "name": "daily-briefing-kit",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node setup/new-person.test.mjs && node setup/update.test.mjs",
+    "page": "node setup/page.mjs"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1"
+  }
+}

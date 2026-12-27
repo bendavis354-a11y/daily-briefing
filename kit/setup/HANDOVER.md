@@ -1,7 +1,7 @@
 # Please set up a daily briefing for me
 
-I want a private daily briefing, and I would like you to set it all up. A friend built one
-for himself and shared the kit for making another. I am not technical, so do everything you
+I want a private daily briefing, and I would like you to set it all up. A friend made one
+and shared the kit for making another. I am not technical, so do everything you
 can yourself and stop only for something that nobody but me can do.
 
 **What I should end up with:** one private web page in my own Claude account, rewritten every
@@ -27,7 +27,7 @@ This is my permission for all of the following:
 - publish one **private** page in my Claude account;
 - create one scheduled task that writes the briefing each morning, and run it once as a test;
 - fetch improvements automatically. My friend sends out new versions of the briefing from the
-  public GitHub project `bendavis354-a11y/daily-briefing`. Before each run, my copy may take
+  public GitHub project `{{REPOSITORY}}`. Before each run, my copy may take
   the newest version sent out there and use its scripts and instructions. I know this means
   that whoever controls that project decides how my briefing is written. It gives them no
   access to my mail, my page or my repository.
@@ -106,14 +106,14 @@ out last. Take that one, into a folder outside my repository:
 
 ```bash
 mkdir kit && cd kit && git init -q
-git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing main
+git fetch --depth 1 https://github.com/{{REPOSITORY}} main
 git show FETCH_HEAD:setup/release.json > ../release.json
-git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing COMMIT_FROM_THAT_FILE
+git fetch --depth 1 https://github.com/{{REPOSITORY}} COMMIT_FROM_THAT_FILE
 git checkout -q FETCH_HEAD
 ```
 
 If that is refused, download the same two with `curl` from
-`https://codeload.github.com/bendavis354-a11y/daily-briefing/tar.gz/main` and `…/tar.gz/COMMIT`,
+`https://codeload.github.com/{{REPOSITORY}}/tar.gz/main` and `…/tar.gz/COMMIT`,
 or attach that project with `add_repo` (access `read`). If there is no `setup/release.json`,
 the kit is not out yet: tell me to ask the friend who gave me this, and stop. Never push
 anything there.
@@ -172,7 +172,7 @@ not here, attach it with add_repo (access push) and clone it.
 
 1. Run: node update.mjs
    It fetches the newest version of the briefing from the public project
-   bendavis354-a11y/daily-briefing. NAME wants these updates and has agreed to them. If it
+   {{REPOSITORY}}. NAME wants these updates and has agreed to them. If it
    says NOT UPDATED, just carry on.
 2. Run npm install if node_modules is missing.
 3. Run: node src/run-kind.mjs

@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { project } from './new-person.mjs';
 import { nextRelease } from './release.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,7 +24,7 @@ try {
   // The project that sends versions out: the files as they are here, whether committed or not.
   fs.mkdirSync(at('source'));
   for (const f of run(repo, 'git', 'ls-files', '--cached', '--others', '--exclude-standard').split('\n')) {
-    if (/^(src|setup|prompts|schemas|assets)\/|^package\.json$/.test(f) && f !== 'setup/release.json' && fs.existsSync(path.join(repo, f))) fs.cpSync(path.join(repo, f), at('source', f));
+    if (/^(template|setup)\/|^package\.json$/.test(f) && f !== 'setup/release.json' && fs.existsSync(path.join(repo, f))) fs.cpSync(path.join(repo, f), at('source', f));
   }
   fs.cpSync(path.join(repo, 'node_modules'), at('source/node_modules'), { recursive: true }); // so that no network is needed
   run(at('source'), 'git', 'init', '-q', '-b', 'main');
@@ -41,7 +42,7 @@ try {
   // The person's copy, set up with version 1.
   run(at('source'), process.execPath, 'setup/new-person.mjs', at('maria'), '{"name":"Maria","email":"maria@gmail.com","timezone":"America/Chicago"}', 'setup/release.json');
   const person = JSON.parse(read('maria/person.json'));
-  assert.strictEqual(person.updates.from, 'https://github.com/bendavis354-a11y/daily-briefing');
+  assert.strictEqual(person.updates.from, `https://github.com/${project()}`);
   person.updates.from = at('source');
   fs.writeFileSync(at('maria/person.json'), JSON.stringify(person));
   run(dir, 'git', 'init', '-q', '--bare', '-b', 'main', 'remote.git');
@@ -66,7 +67,7 @@ try {
   assert.strictEqual(inBranch(), 'state.enc');
   ok('with nothing new, nothing changes and only the memory is saved');
 
-  edit('prompts/update-prompt.md', '# Updating the briefing', '# Updating the briefing, better');
+  edit('template/prompts/update-prompt.md', '# Updating the briefing', '# Updating the briefing, better');
   edit('setup/files/settings.json', '"mcp__Gmail__send_message",', '');
   edit('setup/files/update.mjs', 'const here =', '// changed\nconst here =');
   commit('Work that has not been sent out');
@@ -96,7 +97,7 @@ try {
   fs.renameSync(at('away'), at('source'));
   ok('if the project cannot be reached, the newest version already here is used');
 
-  edit('src/render-stories.mjs', 'const personal =', 'throw new Error("broken"); const personal =');
+  edit('template/src/render-stories.mjs', 'const personal =', 'throw new Error("broken"); const personal =');
   sendOut('This one is broken.');
   newDay();
   assert.match(update(), /^NOT UPDATED: .*Carrying on with version 2\.$/);
@@ -111,8 +112,8 @@ try {
   await save();
   ok('a version can be taken back for everybody');
 
-  edit('src/render-stories.mjs', 'throw new Error("broken"); ', '');
-  edit('prompts/update-prompt.md', 'briefing, better', 'briefing, worse');
+  edit('template/src/render-stories.mjs', 'throw new Error("broken"); ', '');
+  edit('template/prompts/update-prompt.md', 'briefing, better', 'briefing, worse');
   sendOut('Works in practice, but not in real life.');
   newDay();
   assert.match(update(), /^UPDATED from version 4 to 5/);

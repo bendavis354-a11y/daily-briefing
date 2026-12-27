@@ -1,0 +1,221 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ref": { "type": "string", "description": "Short name from /tmp/threads.md: e12 (email), t3 (text), c2 (calendar), k4 (open action item)" },
+    "step": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "text"],
+      "properties": {
+        "id": { "type": "string" },
+        "text": { "type": "string" },
+        "dueAt": { "type": "string" },
+        "from": { "$ref": "#/$defs/ref" },
+        "task": { "$ref": "#/$defs/ref" },
+        "byReply": { "type": "boolean" }
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["metadata", "stats", "accounts", "sections"],
+  "properties": {
+    "metadata": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["generatedAt", "date", "timezone", "lastSuccessfulBuildAt", "dataFreshThrough"],
+      "properties": {
+        "generatedAt": { "type": "string" },
+        "date": { "type": "string" },
+        "timezone": { "type": "string" },
+        "lastSuccessfulBuildAt": { "type": "string" },
+        "dataFreshThrough": { "type": "string" },
+        "liveUrl": { "type": "string" },
+        "todayLabel": { "type": "string" },
+        "tomorrowLabel": { "type": "string" }
+      }
+    },
+    "stats": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["emailsScanned", "urgent", "eventsTomorrow", "proposedEvents", "suggestedReplies", "todos"],
+      "properties": {
+        "emailsScanned": { "type": "number" },
+        "urgent": { "type": "number" },
+        "eventsTomorrow": { "type": "number" },
+        "proposedEvents": { "type": "number" },
+        "suggestedReplies": { "type": "number" },
+        "todos": { "type": "number" }
+      }
+    },
+    "accounts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["email", "label"],
+        "properties": {
+          "email": { "type": "string" },
+          "label": { "type": "string" },
+          "type": { "type": "string" },
+          "calendarId": { "type": "string" }
+        }
+      }
+    },
+    "calendars": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "color": { "type": "string" }
+        }
+      }
+    },
+    "sections": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "urgent": { "type": "array" },
+        "tomorrowSchedule": { "type": "array" },
+        "calendarProposals": { "type": "array" },
+        "suggestedReplies": { "type": "array" },
+        "todos": { "type": "array" },
+        "business": { "type": "array" },
+        "personal": { "type": "array" },
+        "financial": { "type": "array" },
+        "waiting": { "type": "array" },
+        "newsletter": { "type": "array" },
+        "spam": { "type": "array" }
+      }
+    },
+    "brief": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["bottomLine", "items"],
+      "properties": {
+        "bottomLine": { "type": "string", "maxLength": 400 },
+        "keyPoints": {
+          "type": "array",
+          "maxItems": 5,
+          "items": { "type": "string" }
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["id", "title", "development", "status"],
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string", "maxLength": 120 },
+              "account": { "type": "string" },
+              "priority": { "type": "number" },
+              "status": { "type": "string", "enum": ["action_required", "awaiting_reply", "monitoring", "new", "resolved"] },
+              "background": { "type": "string" },
+              "development": { "type": "string" },
+              "assessment": { "type": "string" },
+              "action": { "type": "string" },
+              "due": { "type": "string" },
+              "dueAt": { "type": "string" },
+              "sure": { "type": "string" },
+              "sources": { "type": "object", "additionalProperties": true },
+              "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } },
+              "questions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "required": ["text", "from"],
+                  "properties": { "text": { "type": "string" }, "from": { "$ref": "#/$defs/ref" }, "answered": { "$ref": "#/$defs/ref" } }
+                }
+              },
+              "people": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "required": ["name", "view", "from"],
+                  "properties": { "name": { "type": "string" }, "view": { "type": "string" }, "from": { "$ref": "#/$defs/ref" } }
+                }
+              },
+              "trail": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "required": ["from", "text"],
+                  "properties": { "from": { "$ref": "#/$defs/ref" }, "text": { "type": "string" } }
+                }
+              },
+              "conversationKeys": { "type": "array", "items": { "type": "string" } },
+              "viewThreadAccount": { "type": "string" },
+              "viewThreadId": { "type": "string" },
+              "actionKit": {"type": "object", "additionalProperties": true, "required": ["kind"], "properties": {"kind": {"type": "string", "enum": ["calendar_change", "calendar_add", "link", "call", "checklist"]}, "label": {"type": "string"}, "facts": {"type": "array", "maxItems": 6}, "checklist": {"type": "array", "maxItems": 7, "items": {"type": "string"}}, "source": {"type": "string"}}},
+              "calendarSuggestion": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": ["title"],
+                "properties": {
+                  "title": { "type": "string" },
+                  "start": { "type": "string" },
+                  "end": { "type": "string" },
+                  "details": { "type": "string" },
+                  "location": { "type": "string" }
+                }
+              },
+              "memory": { "type": "string" }
+            }
+          }
+        },
+        "otherActions": { "type": "array", "items": { "$ref": "#/$defs/step" } },
+        "setAside": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["ref", "why"],
+            "properties": { "ref": { "$ref": "#/$defs/ref" }, "why": { "type": "string" } }
+          }
+        },
+        "eventNotes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["event", "note"],
+            "properties": { "event": { "$ref": "#/$defs/ref" }, "note": { "type": "string" } }
+          }
+        },
+        "otherDevelopments": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["text"],
+            "properties": {
+              "text": { "type": "string" },
+              "account": { "type": "string" },
+              "source": { "type": "string" },
+              "viewThreadAccount": { "type": "string" },
+              "viewThreadId": { "type": "string" }
+            }
+          }
+        },
+        "routineTraffic": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "count": { "type": "number" },
+            "note": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

@@ -156,38 +156,6 @@ It writes `dist/rehearsal.html`, where Ben has since dealt with some of the acti
 It runs copies of the real scripts in a temporary
 folder that has no connection to the live briefing.
 
-## Setting it up for someone else
-
-`setup/HANDOVER.md` is a text to paste into a new Claude session of theirs. That Claude
-then does the setup: it fetches the kit from here, writes a simpler copy with
-`setup/new-person.mjs` (one mailbox, no texts, no password), and keeps it in their own
-private repository with a private page in their own Claude account. Nothing of theirs comes
-here, and nothing here changes.
-
-### Sending an improvement to everyone
-
-Every copy runs its `update.mjs` before each briefing. It reads `setup/release.json` on
-`main` here and takes the commit named there. So a change to this repository reaches nobody
-until that file changes. Ask Claude to "send it to everyone": the steps are in
-`.claude/skills/send-to-everyone/SKILL.md`, and merging the pull request sends it.
-
-```bash
-node setup/release.mjs "What changed, in plain words."
-node setup/release.mjs --undo "Why. Everybody returns to the version before."
-```
-
-- Before a copy uses a new version, it practises with invented mail (`setup/practice.mjs`).
-  If that fails, or this repository cannot be reached, it keeps the version it has.
-- If a version works in practice and fails in a real run, that copy goes back by itself.
-- An update never replaces `update.mjs`, `person.json` or the blocks in
-  `.claude/settings.json` in someone's copy, so changes to `setup/files/update.mjs` and
-  `setup/files/settings.json` reach new people only.
-- Copies in use depend on `setup/release.json` (`version`, `commit`, `changes`), on
-  `node setup/new-person.mjs --for <person.json> <folder>` and on `src/run-kind.mjs` with the
-  two prompts it leads to. Keep those working.
-- `new-person.mjs` replaces exact passages of the scripts and prompts here. If a change here
-  makes `npm test` fail in `setup/`, update the passage there.
-
 ## Running it by hand
 
 ```bash
@@ -201,7 +169,7 @@ node src/deploy-briefing.mjs
 node src/refresh-status.mjs
 ```
 
-Tests are plain scripts, `src/*.test.mjs`, `setup/*.test.mjs` and one for the Mac helper. To run them all:
+Tests are plain scripts, `src/*.test.mjs` and one for the Mac helper. To run them all:
 
 ```bash
 npm test
