@@ -55,13 +55,13 @@ Then attach it with `add_repo` (access `push`). Check that it is public and that
 
 ```bash
 mkdir pickup && cd pickup && git init -q
-git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing c1d83e41d66153f37c79d474f5ea92ef9e4f8692
+git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing 5126b34d23213125920cc7d8e6cdfc4b5de7128d
 git checkout -q FETCH_HEAD
 ```
 
 If that is refused, attach that project with `add_repo` (access `read`) and fetch it again. If
 that fails too, ask me to open
-https://github.com/bendavis354-a11y/daily-briefing/archive/c1d83e41d66153f37c79d474f5ea92ef9e4f8692.zip ,
+https://github.com/bendavis354-a11y/daily-briefing/archive/5126b34d23213125920cc7d8e6cdfc4b5de7128d.zip ,
 which downloads one file, and to drop that file into this conversation.
 
 Copy everything inside its `kit` folder, hidden files included, to the top of my new
@@ -135,17 +135,18 @@ In a few short lines:
 
 Only if I moved the kit earlier. Look in my repository which version I have:
 
-- `template/src/page/calendar.js` is there: I have the newest. Leave everything alone and say so.
-- `setup/scan.mjs` is there, but not that file: `HAVE` below is `948f28257e3503754729589d5e853f895a558c3d`.
-- neither is there: `HAVE` is `49bb0b015e34511a347472f00295ab3065d1355e`.
+- `template/src/page/filter.js` is there: I have the newest. Leave everything alone and say so.
+- `template/src/page/calendar.js` is there, but not that file: `HAVE` below is `c1d83e41d66153f37c79d474f5ea92ef9e4f8692`.
+- `setup/scan.mjs` is there, but neither of those: `HAVE` is `948f28257e3503754729589d5e853f895a558c3d`.
+- none of them is there: `HAVE` is `49bb0b015e34511a347472f00295ab3065d1355e`.
 
 In a new folder outside my repository:
 
 ```bash
 mkdir newest && cd newest && git init -q
 git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing HAVE
-git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing c1d83e41d66153f37c79d474f5ea92ef9e4f8692
-git diff --binary HAVE c1d83e41d66153f37c79d474f5ea92ef9e4f8692 -- kit ':!kit/setup/START.md' ':!kit/setup/project.json' > ../newest.patch
+git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing 5126b34d23213125920cc7d8e6cdfc4b5de7128d
+git diff --binary HAVE 5126b34d23213125920cc7d8e6cdfc4b5de7128d -- kit ':!kit/setup/START.md' ':!kit/setup/project.json' > ../newest.patch
 ```
 
 Then in my repository, on a new branch: `git apply --3way -p2 /full/path/to/newest.patch`. It keeps
@@ -153,6 +154,6 @@ what I changed myself. If both changed the same place, keep what mine was meant 
 `setup/project.json` has no `maker`, `support` and `contact`, add them, each `""`. Leave the rest of it as it is. Then `npm install`, `npm run page`, `npm test` and `npm run scan` must all pass. Send it as
 `.claude/skills/send-to-everyone/SKILL.md` says, to me first if someone else already has a briefing.
 
-Whoever already has a briefing gets the calendar page with the update, but the page may not use their
+If `calendar.js` was not there before: whoever already has a briefing gets the calendar page with the update, but the page may not use their
 Google Calendar yet. Tell me to pass this on: open https://claude.ai/code , choose `daily-briefing`, and write
 "My calendar page does not work". Their Claude then switches it on.
