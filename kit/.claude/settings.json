@@ -6,7 +6,9 @@
       "Bash(git push origin HEAD:main*)",
       "Bash(git push --force*)",
       "Bash(git push -f*)",
-      "Bash(gh pr merge*)"
+      "Bash(gh pr merge*)",
+      "Bash(gh api*/merge*)",
+      "Bash(gh api*auto_merge*)"
     ]
   }
 }
