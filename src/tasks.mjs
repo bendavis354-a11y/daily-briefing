@@ -146,6 +146,33 @@ export function applyReplyCompletions(tasks, conversations, now = new Date()) {
   return tasks;
 }
 
+/** When he last wrote to each person by themselves, by the name in his contacts. */
+export function wroteTo(texts) {
+  const last = new Map();
+  for (const m of texts || []) {
+    const name = m.sender_name, at = Date.parse(m.date || '');
+    // Only a chat with one person, and one whose name is known.
+    if (!m.is_from_me || !at || !name || name === m.handle || m.chat_id !== m.handle) continue;
+    if (at > (last.get(name) || 0)) last.set(name, at);
+  }
+  return last;
+}
+
+/**
+ * One person can have several chats: a phone number, an address, a group. A text
+ * asked in one is settled when he writes to that person in another. Mutates the tasks.
+ */
+export function answeredInAnotherChat(tasks, texts, now = new Date()) {
+  const last = wroteTo(texts);
+  for (const t of tasks) {
+    if (t.status === 'completed' || !String(t.conversationKey || '').startsWith('imsg:')) continue;
+    const at = last.get((String(t.text).match(/^Reply to iMessage from (.+)$/) || [])[1]);
+    if (!(at > (Date.parse(t.askedAt || '') || taskAddedAt(t, now)))) continue;
+    Object.assign(t, { status: 'completed', completedAt: new Date(at).toISOString(), completedBy: 'reply', completedFrom: '', detectedAt: now.toISOString() });
+  }
+  return tasks;
+}
+
 /**
  * Retention policy: open tasks live 45 days; completed tasks linger one day
  * past DETECTION (not past the reply itself, so a reply found today still

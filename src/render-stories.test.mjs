@@ -17,7 +17,7 @@ const copy = x => JSON.parse(JSON.stringify(x));
 
 const day = rehearse();
 const seen = words(day.page);
-const rows = b => { const a = buildActions(b); return [...a.groups.flatMap(g => [...g.rows, ...g.more])].map(r => r.text); };
+const rows = b => { const a = buildActions(b); return a.groups.flatMap(g => g.rows).map(r => r.text); };
 
 check('both pages are made from the one brief', () => {
   has(seen, /Greenhouse plastic order/);
@@ -29,7 +29,9 @@ check('nothing waiting on him is missing', () => {
   const bare = copy(day.briefing);
   bare.brief = { bottomLine: 'x', items: [] };
   const all = rows(bare).join('\n');
-  for (const who of ['Lena Ortiz', 'Martin Hale', 'June Alder', 'Nadia Frost', 'Coral Dean', 'Fence', 'Rosa', 'Elise', 'Ari', 'Dana', 'invite: Supper planning']) has(all, new RegExp(who), `${who} was lost`);
+  // Dana's text only gave news and the seed shop's mail is automatic: set aside with the reason, not lost.
+  assert.deepStrictEqual(buildActions(bare).aside.map(a => [a.text, a.why]), [['Answer Dana Whit’s text', 'It asks nothing.'], ['Answer Hillside Seed: Your seed potatoes have shipped', 'An automatic notice.']]);
+  for (const who of ['Lena Ortiz', 'Martin Hale', 'June Alder', 'Nadia Frost', 'Coral Dean', 'Fence', 'Rosa', 'Elise', 'Ari', 'invite: Supper planning']) has(all, new RegExp(who), `${who} was lost`);
 });
 check('nothing is listed twice', () => {
   const list = rows(day.briefing);
@@ -38,7 +40,16 @@ check('nothing is listed twice', () => {
 });
 check('a text that was only news is folded away with the reason, not dropped', () => {
   assert.ok(!rows(day.briefing).some(t => /Dana Whit/.test(t)));
-  has(seen, /Answer Dana Whit’s text: Dana was sharing news, not asking\./);
+  has(seen, /Answer Dana Whit’s text Dana was sharing news, not asking\./);
+});
+check('the task page holds every task once, and the side column only the first few', () => {
+  const list = day.page.match(/<ul id="task-list">[\s\S]*?<\/ul>/)[0], a = buildActions(day.briefing);
+  const ids = html => [...html.matchAll(/data-task-id="([^"]+)"/g)].map(m => m[1]);
+  assert.strictEqual(ids(list).length, a.total + a.aside.length);
+  assert.strictEqual(new Set(ids(list)).size, ids(list).length);
+  const side = ids(day.page.match(/<aside>[\s\S]*?<\/aside>/)[0]);
+  assert.ok(side.length && side.length <= 6 && side.every(id => ids(list).includes(id)));
+  has(words(list), /Answer June Alder: Photos from the barn raising “Which one should I frame for you\?”/, 'a row quotes the question');
 });
 check('what he answered is reported as done', () => has(seen, /Done for you: You answered Wes Cole about “Tables for the plant sale” today\./));
 check('the week shows the clash, the note, the deadline and what he declined', () => {
@@ -104,7 +115,8 @@ check('late and far-off dates are spelled out', () => {
   Object.assign(b.brief.extraSteps[1], { due: { date: '2027-03-31', time: '' } });
   const page = words(renderStories(b));
   has(page, /Overdue Tell Elise how much clover seed was due Friday/);
-  has(page, /Later Pick a night for dinner with Ari by Mar 31/);
+  has(page, /Pick a night for dinner with Ari by Mar 31/);
+  assert.deepStrictEqual(buildActions(b).groups.find(g => g.name === 'Later').rows.map(r => r.text), ['Pick a night for dinner with Ari']);
 });
 check('without a write-up the page still lists everything', () => {
   const bare = copy(day.briefing);

@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { getAccessToken } from './google-auth.mjs';
 import { oauthAccounts, loadAccounts } from './accounts.mjs';
+import { canonAddress } from './continuity.mjs';
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const HEADERS = [
@@ -108,6 +109,12 @@ export function personalToRead(conversations, incomplete, since, isBulk) {
   return [...ids];
 }
 
+/** The connector gives an address and, apart from it, the name that goes with it. */
+function named(from, names) {
+  const name = !from.includes('<') && (names || []).find(n => canonAddress(n.emailAddress) === canonAddress(from))?.displayName;
+  return name && !name.includes('@') ? `"${name.replace(/["<>]/g, '')}" <${from}>` : from;
+}
+
 export function normalizeConnectorMessage(m, defaultAccount = '') {
   const list = v => (Array.isArray(v) ? v.join(', ') : String(v || ''));
   const ms = m.internalDate
@@ -125,7 +132,7 @@ export function normalizeConnectorMessage(m, defaultAccount = '') {
     rfcMessageId: '',
     references: [],
     inReplyTo: '',
-    from: m.from || m.sender || '',
+    from: named(m.from || m.sender || '', m.addressDisplayNames),
     to: m.to || list(m.toRecipients),
     cc: m.cc || list(m.ccRecipients),
     subject: m.subject || '',

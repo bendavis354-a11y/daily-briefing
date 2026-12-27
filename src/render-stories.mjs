@@ -5,7 +5,8 @@
  *   Your turn        Background, Development, Assessment, Action items, and a
  *                    fold with the whole trail: what was asked, where people
  *                    stand, how it got here
- *   All action items everything still open, grouped by when it is due
+ *   Tasks            what comes first, and the task page: everything still open, to
+ *                    search, sort and filter, with what was done and set aside
  *   Good to know     minor matters, routine mail in one line
  *   Waiting on others
  *
@@ -80,16 +81,56 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     const by = when ? ` <span class="small">${esc(when)}</span>` : '';
     return `<li class="row"${owner(r.account)}>${tick(r, id)}<div><label for="${id}"><span class="what">${esc(r.text)}</span>${by}</label>${src(r.source)}</div></li>`;
   };
+  // The full list is the task page, a dialog over this one. The side column shows
+  // only what comes first; its boxes and the task page's are twins, ticked together.
+  const KIND = { email: 'Email', text: 'Text', event: 'Calendar' };
+  const kindOf = r => r.story ? 'story' : r.source?.kind || (r.thread?.startsWith('imsg:') ? 'text' : 'email');
+  let place = 0;
+  const task = (r, group, why = '') => {
+    const id = `task-${++boxes}`, kind = kindOf(r);
+    const due = r.due ? `${r.due.date < today ? 'was due' : 'by'} ${dueWords(r.due, today)}` : '';
+    const from = r.who || String(r.source?.label || '').replace(/^(?:Email|Text) from |^Your .*|^On your .*|, [^,]*$/g, '');
+    return `<li class="row"${owner(r.account)} data-kind="${kind}" data-group="${esc(group)}" data-place="${++place}" data-when="${r.asked || 0}" data-due="${r.due ? `${r.due.date}T${r.due.time || '24:00'}` : ''}" data-who="${esc(from)}"${why ? ' data-aside' : ''}>
+      ${tick(r, id)}<div><label for="${id}"><span class="what">${esc(r.text)}</span>${due ? ` <span class="small">${esc(due)}</span>` : ''}</label>
+      ${r.said ? `<p class="said-short">“${esc(r.said)}”</p>` : ''}${why ? `<p class="why">${esc(why)}</p>` : ''}
+      <p class="meta">${src(r.source)}${tag(r.account)}${r.about ? `<span>${esc(r.about)}</span>` : ''}</p></div>
+      <button type="button" class="link-btn move"></button></li>`;
+  };
+  const choice = (name, label, options) => `<div class="pick" role="group" aria-label="${label}">${options.map(([v, text], i) => `<button type="button" data-${name}="${v}" aria-pressed="${!i}">${text}</button>`).join('')}</div>`;
+  const inUse = [...new Set(accounts.map(a => acct(a.email)).map(a => `${a.id}|${a.name}`))].map(x => x.split('|'));
+  const taskPage = `
+<dialog id="task-page" aria-labelledby="task-title">
+  <div class="task-top"><div class="wrap">
+    <div class="bar"><h2 id="task-title">Tasks</h2><button type="button" class="check" id="task-close">Back to the briefing</button></div>
+    ${choice('tab', 'Which tasks', [['open', 'To do <span class="n"></span>'], ['done', 'Done <span class="n"></span>'], ['aside', 'Set aside <span class="n"></span>']])}
+    <div class="tools">
+      <label><span>Search</span><input type="search" id="task-find" placeholder="Name or word" autocomplete="off"></label>
+      <label><span>Sort by</span><select id="task-sort"><option value="due">Due date</option><option value="new">Newest first</option><option value="old">Oldest first</option><option value="who">Person</option><option value="kind">Type</option></select></label>
+      <label><span>Type</span><select id="task-kind"><option value="">All types</option><option value="story">From the stories</option>${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+      ${inUse.length > 1 ? `<label><span>Account</span><select id="task-acct"><option value="">All accounts</option>${inUse.map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join('')}</select></label>` : ''}
+    </div></div></div>
+  <div class="wrap task-body">
+    <p class="small" id="task-note"></p>
+    <ul id="task-list">${actions.groups.flatMap(g => g.rows.map(r => task(r, g.name))).join('')}${actions.aside.map(r => task(r, 'When you can', r.why)).join('')}</ul>
+    <div class="know-list small" id="task-proven" hidden>${actions.doneForYou.map(d => `<p${owner(d.account)}><b>Done for you:</b> ${esc(d.text)}</p>`).join('')}</div>
+    <p id="task-none" hidden></p>
+  </div>
+</dialog>`;
+
+  let room = 6;
+  const first = [];
+  for (const g of actions.groups) {
+    const rows = g.rows.slice(0, room);
+    room -= rows.length;
+    if (rows.length) first.push({ name: g.name, rows });
+  }
   const actionList = `
     <section class="rule">
-      <h2>All action items, <span id="open-count">${actions.total}</span> open</h2>
+      <h2>Tasks, <span class="open-count">${actions.total}</span> open</h2>
       <p class="small">When your mail, texts or calendar show one is done, it is ticked for you, with the reason. Tick the rest yourself.</p>
-      ${actions.groups.map(g => `<div class="group" data-holds=".row"><h3>${esc(g.name)}</h3><ul>${g.rows.map(r => row(r, g.name)).join('')}</ul>
-        ${g.more.length ? fold(`Show ${g.more.length} more`, `<ul>${g.more.map(r => row(r)).join('')}</ul>`, { less: `Hide ${g.more.length === 1 ? 'it' : 'them'}`, wrap: '' }) : ''}</div>`).join('')}
-      ${actions.aside.length ? fold(`${plural(actions.aside.length, 'message')} that need${actions.aside.length === 1 ? 's' : ''} nothing`,
-        actions.aside.map(r => `<p${owner(r.account)}><b>${esc(r.text)}:</b> ${esc(r.why)}</p>`).join('')) : ''}
+      ${first.map(g => `<div class="group" data-holds=".row"><h3>${esc(g.name)}</h3><ul>${g.rows.map(r => row(r, g.name)).join('')}</ul></div>`).join('')}
       ${!actions.total ? '<p class="know-list">Nothing is waiting on you.</p>' : ''}
-      ${actions.doneForYou.length ? `<div class="know-list small">${actions.doneForYou.map(d => `<p${owner(d.account)}><b>Done for you:</b> ${esc(d.text)}</p>`).join('')}</div>` : ''}
+      <button type="button" class="open-tasks">Open the task page</button>
     </section>`;
 
   // ── stories ────────────────────────────────────────────────────────────────
@@ -241,7 +282,8 @@ ${asset('page/page.css')}</style>
 <body data-written="${esc(meta.generatedAt)}" data-date="${esc(today)}" data-schedule="${esc(schedule || '')}" data-signs="${esc(JSON.stringify(sections.signs || []))}">
 <header><div class="wrap">
   <div class="bar"><div><span class="name">Daily briefing</span><span class="date">${esc(longDay(today))}</span></div>
-    <div><span class="small" id="state" role="status">${meta.kind === 'update' ? 'Updated' : 'Written'} at ${esc(clockAt(Date.parse(meta.generatedAt)))}</span><button type="button" class="check" id="check">Check for updates</button></div></div>
+    <div><span class="small" id="state" role="status">${meta.kind === 'update' ? 'Updated' : 'Written'} at ${esc(clockAt(Date.parse(meta.generatedAt)))}</span><button type="button" class="check open-tasks">Tasks (<span class="open-count">${actions.total}</span>)</button><button type="button" class="check" id="check">Check for updates</button></div></div>
+  <div class="newer" id="newer" role="status" hidden><p>A newer briefing is ready.</p><button type="button" class="kit-btn" id="show-newer">Show it now</button></div>
   <div class="note"${missing.length ? '' : ' hidden'}><p id="late" hidden></p>${missing.map(m => `<p>${esc(m)}</p>`).join('')}</div>
   <div class="bottom-line"><p>Bottom line</p><h1>${esc(brief.bottomLine)}</h1></div>
   <div><div class="week" tabindex="0" role="group" aria-label="The week ahead. Pick a day."><div class="days">${strip}</div></div>${panels}</div>
@@ -260,6 +302,7 @@ ${asset('page/page.css')}</style>
   </div>
   <footer>${esc(freshness(page))} Nothing is sent or scheduled for you.<p id="link-pref" hidden></p></footer>
 </main>
+${taskPage}
 <script>${asset('page/page.js')}</script>
 <script>${linkRoutingJs(personal).replaceAll('</', '<\\/')}</script>
 </body>

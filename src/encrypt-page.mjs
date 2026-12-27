@@ -33,6 +33,7 @@ const shell = `<!DOCTYPE html>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     :root { --bg: #FAFAF5; --surface: #FFFFFF; --border: #E5E2D6; --text: #1C1B19; --text-muted: #8A8780; --accent: #A8843A; }
+    [hidden] { display: none; }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { background: var(--bg); color: var(--text); font-family: 'Inter', -apple-system, sans-serif; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
     .gate { text-align: center; max-width: 380px; padding: 40px 24px; }
@@ -64,8 +65,10 @@ const shell = `<!DOCTYPE html>
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       return bytes;
     }
-    async function decrypt() {
-      const pw = document.getElementById('pw').value;
+    // A reload in the same tab, for a newer briefing or by hand, opens with the
+    // password that tab was given. It is forgotten when the tab closes.
+    async function decrypt(kept) {
+      const pw = kept || document.getElementById('pw').value;
       if (!pw) return;
       try {
         const raw = b64ToBytes(BLOB);
@@ -87,16 +90,26 @@ const shell = `<!DOCTYPE html>
         // sessionStorage is scoped to this tab and cleared when it closes; the
         // decrypted briefing is already in this DOM, so this widens nothing
         // that an attacker on this page could not already read.
-        try { sessionStorage.setItem('briefing.key', pw); } catch (e) {}
+        // The first letters of the file (its salt) let the page notice a newer one.
+        try { sessionStorage.setItem('briefing.key', pw); sessionStorage.setItem('briefing.file', BLOB.slice(0, 22)); } catch (e) {}
         document.open();
         document.write(html);
         document.close();
       } catch (e) {
+        if (kept) {
+          try { sessionStorage.removeItem('briefing.key'); } catch (e2) {}
+          document.getElementById('gate').hidden = false;
+          document.getElementById('pw').focus();
+          return;
+        }
         document.getElementById('err').textContent = 'Incorrect password. Try again.';
         document.getElementById('pw').value = '';
         document.getElementById('pw').focus();
       }
     }
+    let kept = null;
+    try { kept = sessionStorage.getItem('briefing.key'); } catch (e) {}
+    if (kept) { document.getElementById('gate').hidden = true; decrypt(kept); }
   </script>
 </body>
 </html>`;

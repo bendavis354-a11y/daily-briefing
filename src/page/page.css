@@ -138,6 +138,36 @@ input[type="datetime-local"] { min-height: 40px; padding: 0 10px; border: 1px so
 .empty { font-size: 18px; padding: 18px 0 36px; }
 footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--hair); font-size: 15px; color: var(--muted); }
 
+/* The task page covers the whole screen, on a phone and on a desk. */
+.newer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 12px 18px; border-left: 4px solid var(--gold); border-radius: 6px; background: #fff; font-weight: 600; }
+.newer .kit-btn { border: 0; }
+button.open-tasks:not(.check) { width: 100%; min-height: 48px; margin-top: 18px; border: 0; border-radius: 6px; background: var(--ink); color: #fff; font-size: 16px; font-weight: 600; }
+button.open-tasks:not(.check):hover { background: var(--picked); }
+#task-page { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: var(--cream); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
+#task-page::backdrop { background: var(--cream); }
+.task-top { background: var(--sage); padding: 20px var(--pad) 18px; }
+.task-top .wrap { display: flex; flex-direction: column; gap: 14px; }
+.task-top h2 { font-size: 27px; line-height: 1.2; font-weight: 700; }
+.pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick button { min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); font-size: 15px; font-weight: 600; }
+.pick button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.pick .n { margin-left: 4px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px 14px; }
+.tools label span { display: block; margin-bottom: 3px; font-size: 14px; font-weight: 600; color: var(--label); }
+.tools input, .tools select { width: 100%; min-width: 0; height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); font: inherit; font-size: 16px; }
+.task-body { padding: 18px var(--pad) 72px; box-sizing: content-box; }
+.task-body > * { max-width: 900px; }
+#task-list .head { margin-top: 22px; }
+#task-list .head:first-child { margin-top: 0; }
+#task-list h3 { font-size: 15px; font-weight: 700; color: var(--label); }
+#task-list .row > div { flex: 1; }
+.said-short { margin-top: 3px; font-size: 16px; }
+.why { margin-top: 3px; font-size: 15px; font-weight: 600; color: var(--label); }
+.meta { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 3px; font-size: 15px; color: var(--muted); }
+.row .meta .src { margin-top: 0; }
+.move { flex: none; min-height: 32px; font-size: 15px; font-weight: 600; }
+@media (max-width: 560px) { .tools { grid-template-columns: 1fr 1fr; } #task-list .row { flex-wrap: wrap; row-gap: 0; } #task-list .row > div { flex-basis: calc(100% - 33px); } .move { margin-left: 33px; min-height: 40px; } }
+
 /* Action kits: the shapes come from action-kit.mjs, the look from this page. */
 .kit, .kit-open { --action: var(--picked); --paper: #fff; --rule: var(--line); --rule-light: var(--hair); --new-c: #56663A; --hs: var(--link); --await: var(--link); --action-bg: #F6E9C6; --sans: inherit; }
 .kit-open { min-height: 44px; margin: 4px 0 6px; padding: 0 16px; border-radius: 6px; background: #fff; font-size: 15px; font-weight: 600; letter-spacing: 0; }

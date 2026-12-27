@@ -275,6 +275,11 @@ Beside `items`:
 - `setAside`: open items or threads that need nothing (thanks, news, a delivery
   notice), each with the reason. They move to a fold. When unsure, leave it out.
 - What you set aside stays aside in later runs, until someone writes there again.
+- The page already sets aside, with a reason, whatever asks Ben nothing (`src/asks.mjs`):
+  thanks, notices, mailings, questions to a whole group, texts over three days old. It
+  goes by wording alone, so your job is the other way round: when a message that asks
+  nothing still leaves him something to do ("the survey does not match"), make it a step
+  or an entry in `otherActions`, which are always listed.
 - `corrections`, beside `items`: `[{ "id": "storyline-id", "memory": "what is true now",
   "closed": true }]` for a storyline in the check whose memory is wrong or finished but
   which is not one of your items. `closed` only if nothing is left to watch.

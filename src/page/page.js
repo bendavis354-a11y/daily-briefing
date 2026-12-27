@@ -119,9 +119,21 @@
     });
     if (write) save(map);
   }
+  // Every task has its row on the task page; the side column repeats the first few.
+  function isAside(row) {
+    var id = idsOf(row.querySelector('.tick'))[0], moved = put()[id];
+    return moved && Date.parse(moved.at) >= askedAt(row.querySelector('.tick')) ? moved.aside : row.hasAttribute('data-aside');
+  }
   function count() {
-    var open = all('.row .tick').filter(function (b) { return !b.checked && !b.closest('.off'); }).length;
-    byId('open-count').textContent = open;
+    var shown = document.querySelector('.filters [aria-pressed="true"]'), want = shown ? shown.getAttribute('data-show') : 'all';
+    var rows = all('#task-list .row'), n = { open: 0, done: 0, aside: 0 }, here = 0;
+    rows.forEach(function (r) {
+      var is = r.querySelector('.tick').checked ? 'done' : isAside(r) ? 'aside' : 'open';
+      n[is]++;
+      if (is === 'open' && (want === 'all' || r.getAttribute('data-acct') === want)) here++;
+    });
+    all('.open-count').forEach(function (el) { el.textContent = here; });
+    Object.keys(n).forEach(function (k) { document.querySelector('[data-tab="' + k + '"] .n').textContent = n[k]; });
   }
   all('.tick').forEach(function (box) {
     box.addEventListener('change', function () {
@@ -133,10 +145,102 @@
     var at = Date.parse(load()[idsOf(box)[0]]) || 0;
     if (at && at >= askedAt(box)) show(box, true);
   });
-  all('.row .tick').forEach(function (box) {
+  all('#task-list .tick').forEach(function (box) {
     var sign = box.checked && auto()[idsOf(box)[0]];
     if (sign) explain(box, sign);
   });
+
+  // ── the task page ───────────────────────────────────────────────────────────
+  // A dialog at #tasks, so the Back button closes it and it can be bookmarked.
+  // Moving a task to or from "Set aside" is kept in this browser, like the ticks,
+  // and holds until someone writes there again.
+  var PUT = 'briefing.tasks.aside.v1';
+  function put() { try { return JSON.parse(localStorage.getItem(PUT)) || {}; } catch (e) { return {}; } }
+  var page = byId('task-page'), list = byId('task-list'), tab = 'open';
+  var picks = { find: byId('task-find'), sort: byId('task-sort'), kind: byId('task-kind'), acct: byId('task-acct') };
+  var KINDS = { story: 'From the stories', email: 'Email', text: 'Texts', event: 'Calendar' };
+  var NOTES = {
+    open: '', done: 'What you ticked, and what was ticked for you.',
+    aside: 'These do not seem to need you, each with the reason. Move back any that do.'
+  };
+  function stateOf(row) { return row.querySelector('.tick').checked ? 'done' : isAside(row) ? 'aside' : 'open'; }
+  function text(row, name) { return row.getAttribute('data-' + name) || ''; }
+  var ORDER = {
+    due: function (a, b) { return (text(a, 'due') || '9999').localeCompare(text(b, 'due') || '9999') || text(a, 'place') - text(b, 'place'); },
+    new: function (a, b) { return text(b, 'when') - text(a, 'when'); },
+    old: function (a, b) { return (Number(text(a, 'when')) || Infinity) - (Number(text(b, 'when')) || Infinity) || 0; },
+    who: function (a, b) { return !text(a, 'who') - !text(b, 'who') || text(a, 'who').localeCompare(text(b, 'who')) || ORDER.new(a, b); },
+    kind: function (a, b) { var k = Object.keys(KINDS); return k.indexOf(text(a, 'kind')) - k.indexOf(text(b, 'kind')) || ORDER.new(a, b); }
+  };
+  /** Put the rows in order under their headings and hide what does not match. */
+  function arrange() {
+    var words = picks.find.value.trim().toLowerCase().split(/\s+/).filter(Boolean), sort = picks.sort.value, last = null, shown = 0;
+    all('.head', list).forEach(function (h) { h.remove(); });
+    all('.row', list).sort(ORDER[sort]).forEach(function (row) {
+      var says = row.textContent.toLowerCase();
+      var fits = stateOf(row) === tab && (!picks.kind.value || text(row, 'kind') === picks.kind.value) && (!picks.acct || !picks.acct.value || text(row, 'acct') === picks.acct.value) &&
+        words.every(function (w) { return says.indexOf(w) >= 0; });
+      row.hidden = !fits;
+      if (fits) {
+        shown++;
+        var head = sort === 'due' ? (tab === 'open' ? text(row, 'group') : '') : sort === 'kind' ? KINDS[text(row, 'kind')] : sort === 'who' ? text(row, 'who') || 'No one in particular' : '';
+        if (head && head !== last) {
+          var li = document.createElement('li'), h = document.createElement('h3');
+          li.className = 'head'; h.textContent = last = head; li.appendChild(h); list.appendChild(li);
+        }
+        row.querySelector('.move').textContent = tab === 'aside' ? 'Move to my tasks' : 'Set aside';
+        row.querySelector('.move').hidden = tab === 'done';
+      }
+      list.appendChild(row);
+    });
+    var narrowed = words.length || picks.kind.value || (picks.acct && picks.acct.value);
+    var none = byId('task-none'), proven = byId('task-proven');
+    proven.hidden = tab !== 'done' || !!narrowed || !proven.children.length;
+    none.hidden = shown > 0 || !proven.hidden;
+    none.textContent = narrowed ? 'Nothing matches. Clear the search or the filters to see the rest.' : { open: 'Nothing is waiting on you.', done: 'Nothing ticked yet.', aside: 'Nothing is set aside.' }[tab];
+    byId('task-note').textContent = NOTES[tab];
+    byId('task-note').hidden = !NOTES[tab];
+  }
+  all('[data-tab]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      tab = b.getAttribute('data-tab');
+      all('[data-tab]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+      arrange();
+    });
+  });
+  Object.keys(picks).forEach(function (k) { if (picks[k]) picks[k].addEventListener('input', arrange); });
+  all('.move', list).forEach(function (b) {
+    b.addEventListener('click', function () {
+      var row = b.closest('.row'), map = put(), next = row.nextElementSibling;
+      map[idsOf(row.querySelector('.tick'))[0]] = { aside: !isAside(row), at: new Date().toISOString() };
+      try { localStorage.setItem(PUT, JSON.stringify(map)); } catch (e) {}
+      arrange(); hideAside(); count();
+      var to = next && !next.hidden && next.querySelector('.move');
+      (to || picks.find).focus({ preventScroll: true });
+    });
+  });
+  /** What he set aside leaves the side column too. */
+  function hideAside() {
+    all('#task-list .row').forEach(function (row) {
+      var id = row.querySelector('.tick').getAttribute('data-task-id');
+      all('aside .row').forEach(function (r) { if (r.querySelector('.tick').getAttribute('data-task-id') === id) r.hidden = isAside(row); });
+    });
+  }
+  function follow() {
+    var want = location.hash === '#tasks';
+    if (want === page.open) return;
+    if (want) { arrange(); page.showModal(); page.scrollTop = 0; } else page.close();
+  }
+  var opened = false;
+  all('.open-tasks').forEach(function (b) { b.addEventListener('click', function () { opened = true; location.hash = 'tasks'; follow(); }); });
+  byId('task-close').addEventListener('click', function () { page.close(); });
+  page.addEventListener('close', function () {
+    if (location.hash !== '#tasks') return;
+    if (opened) history.back(); else history.replaceState(null, '', location.pathname + location.search);
+    opened = false;
+  });
+  window.addEventListener('hashchange', follow);
+  hideAside();
 
   // ── the week, the folded parts and the account buttons ──────────────────────
   function pick(date) {
@@ -158,7 +262,7 @@
     b.addEventListener('click', function () {
       var want = b.getAttribute('data-show');
       all('.filters button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
-      all('[data-acct]').forEach(function (el) { el.classList.toggle('off', want !== 'all' && el.getAttribute('data-acct') !== want); });
+      all('main [data-acct]').forEach(function (el) { el.classList.toggle('off', want !== 'all' && el.getAttribute('data-acct') !== want); });
       // A heading with nothing left under it goes too.
       all('[data-holds]').forEach(function (el) {
         el.classList.toggle('off', want !== 'all' && !all(el.getAttribute('data-holds'), el).some(function (x) { return !x.classList.contains('off'); }));
@@ -217,6 +321,21 @@
     return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(20, 32) }, key, bytes.slice(32))));
   }
 
+  // A page left open, or brought back by the browser, can be a day old. The password
+  // screen keeps this tab's password and the first letters of the file it opened, so
+  // a newer file can be noticed here and opened by a reload, with nothing to type.
+  async function newerFile() {
+    var mine = null;
+    try { mine = sessionStorage.getItem('briefing.file'); } catch (e) {}
+    if (!mine) return false;
+    // "reload" also replaces the browser's own copy, which the reload then shows.
+    var res = await fetch(location.pathname + location.search, { cache: 'reload' });
+    var found = res.ok && (await res.text()).match(/const BLOB = "([A-Za-z0-9+\/]{22})/);
+    return !!found && found[1] !== mine;
+  }
+  function showNewer() { say('Loading the newer briefing…'); location.reload(); }
+  byId('show-newer').addEventListener('click', showNewer);
+
   var EVERY = 10 * 60000, lastLook = 0, lastFile = '';
   async function check(quiet) {
     var btn = byId('check'), password = null;
@@ -227,6 +346,11 @@
     btn.disabled = true;
     if (!quiet) say('Checking…');
     try {
+      // Looked for when asked, and by itself once the page is from an earlier day.
+      if ((!quiet || newYork(new Date()) > BRIEF_DATE) && await newerFile()) {
+        if (quiet) byId('newer').hidden = false; else showNewer();
+        return;
+      }
       var res = await fetch('status.enc?t=' + Date.now(), { cache: 'no-store' });
       if (!res.ok) throw new Error('status ' + res.status);
       var bytes = new Uint8Array(await res.arrayBuffer());
@@ -235,6 +359,12 @@
       if (quiet && file === lastFile) return;
       var facts = await open(bytes, password);
       lastFile = file;
+      // The facts name the newest briefing. The page itself can take a minute to follow.
+      if (Date.parse(facts.briefAt) > WRITTEN_AT) {
+        lastFile = '';
+        if (await newerFile()) byId('newer').hidden = false;
+        else if (!quiet) { say('A newer briefing is being published. Try again in a minute.'); return; }
+      }
       if ((Date.parse(facts.generatedAt) || 0) >= WRITTEN_AT) apply(facts);
       else if (!quiet) say('Nothing newer than this briefing yet.');
     } catch (e) {
@@ -280,7 +410,7 @@
   function settle(done, byName) {
     var signs = {}, cleared = 0, toConfirm = 0;
     (done || []).forEach(function (d) { signs[d.id] = { sure: d.sure, how: d.how, at: d.at, calendar: d.calendar }; });
-    all('.row .tick').forEach(function (box) {
+    all('#task-list .tick').forEach(function (box) {
       var sign = signs[idsOf(box)[0]];
       var names = (box.getAttribute('data-thread') || '').split(' ').filter(Boolean).map(decodeURIComponent);
       var t = names.map(function (k) { return byName[k]; }).filter(Boolean)[0];
@@ -325,5 +455,6 @@
   settleStories(false);
   try { settle(JSON.parse(document.body.getAttribute('data-signs')), {}); } catch (e) {}
   count();
+  follow();
   check(true);
 })();
