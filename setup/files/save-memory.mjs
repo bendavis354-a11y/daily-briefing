@@ -1,0 +1,48 @@
+/**
+ * Save the memory for the next run: commits state.enc to the claude/briefing branch
+ * of this private repository. The page itself is published separately, by the agent.
+ *
+ * Works in a temporary checkout, so the files in use are not disturbed.
+ */
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { STATE_BRANCH, STATE_FILE, decryptState } from './state-store.mjs';
+
+const WT = '/tmp/briefing-memory-wt';
+const git = args => execFileSync('git', args, { stdio: 'pipe' }).toString();
+const quietly = args => { try { git(args); return true; } catch { return false; } };
+
+// The memory is the only copy the next briefing can start from, so check it first.
+try {
+  const state = decryptState(fs.readFileSync(STATE_FILE), undefined, STATE_FILE);
+  if (!Object.keys(state.conversations || {}).length) throw new Error('it holds no conversations');
+} catch (err) {
+  console.error(`Refusing to save ${STATE_FILE}: ${err.message}. Run src/run-state-update.mjs first.`);
+  process.exit(1);
+}
+
+function save() {
+  quietly(['worktree', 'remove', '--force', WT]);
+  quietly(['fetch', 'origin', `+refs/heads/${STATE_BRANCH}:refs/remotes/origin/${STATE_BRANCH}`]);
+  if (quietly(['rev-parse', '--verify', `origin/${STATE_BRANCH}`])) {
+    git(['worktree', 'add', '--detach', WT, `origin/${STATE_BRANCH}`]);
+  } else {
+    git(['worktree', 'add', '--detach', WT]);
+    git(['-C', WT, 'rm', '-rf', '--quiet', '.']);
+  }
+  fs.copyFileSync(STATE_FILE, `${WT}/${STATE_FILE}`);
+  git(['-C', WT, 'add', '--force', STATE_FILE]);
+  if (quietly(['-C', WT, 'diff', '--cached', '--quiet'])) return 'Nothing changed in the memory.';
+  git(['-C', WT, 'commit', '-m', `Briefing memory ${new Date().toISOString().slice(0, 16)}`]);
+  git(['-C', WT, 'push', 'origin', `HEAD:refs/heads/${STATE_BRANCH}`]);
+  return `Memory saved to ${STATE_BRANCH}.`;
+}
+
+for (let attempt = 1; ; attempt++) {
+  try { console.log(save()); break; } catch (err) {
+    const why = (err.stderr?.toString() || err.message || '').trim();
+    if (attempt === 3) { console.error(`The memory was not saved: ${why}`); process.exitCode = 1; break; }
+    console.warn(`Attempt ${attempt} failed (${why.split('\n')[0]}), trying again.`);
+  }
+}
+quietly(['worktree', 'remove', '--force', WT]);

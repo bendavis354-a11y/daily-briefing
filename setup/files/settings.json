@@ -1,0 +1,30 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__Gmail__search_threads",
+      "mcp__Gmail__get_thread",
+      "mcp__Google_Calendar__list_calendars",
+      "mcp__Google_Calendar__list_events",
+      "mcp__claude-artifacts__get_artifact",
+      "mcp__claude-artifacts__list_files",
+      "mcp__claude-artifacts__publish_files",
+      "Bash(node src/*)",
+      "Bash(CONNECTOR_MESSAGES_FILE=/tmp/connector-personal node src/*)",
+      "Bash(npm install*)",
+      "Bash(npm run build*)"
+    ],
+    "deny": [
+      "mcp__Gmail__send_message",
+      "mcp__Gmail__reply",
+      "mcp__Gmail__forward",
+      "mcp__Gmail__create_draft",
+      "mcp__Google_Calendar__create_event",
+      "mcp__Google_Calendar__update_event",
+      "mcp__Google_Calendar__delete_event",
+      "mcp__Google_Calendar__respond_to_event",
+      "Bash(git push origin main*)",
+      "Bash(git push -u origin main*)",
+      "Bash(git push --force*)"
+    ]
+  }
+}

@@ -6,7 +6,7 @@
     "render": "node src/render-briefing.mjs",
     "encrypt": "node src/encrypt-page.mjs",
     "rehearse": "node examples/rehearsal/run.mjs",
-    "test": "for t in src/*.test.mjs; do echo \"$t\" && node \"$t\" || exit 1; done"
+    "test": "for t in src/*.test.mjs setup/*.test.mjs; do echo \"$t\" && node \"$t\" || exit 1; done"
   },
   "dependencies": {
     "ajv": "^8.17.1"
