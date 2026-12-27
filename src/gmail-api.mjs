@@ -160,7 +160,8 @@ export async function scanMailbox({ account, clientId, clientSecret, bodies = fa
   const queries = [`newer_than:${days}d`, 'in:sent newer_than:14d'];
   if (unansweredDays) queries.push(`in:inbox newer_than:${unansweredDays}d -category:promotions -category:social`);
   for (const query of queries) {
-    for (const msg of await listMessageIds({ accessToken, query, max: 250 })) threadIds.add(msg.threadId);
+    const onCapped = max => console.warn(`WARN ${account.email}: more than ${max} messages match "${query}", and the oldest were not read. Say so in the brief`);
+    for (const msg of await listMessageIds({ accessToken, query, max: 250, onCapped })) threadIds.add(msg.threadId);
   }
 
   const older = new Set();
@@ -235,7 +236,11 @@ export async function fetchWithTimeout(url, options = {}, { waits = [5000, 15000
   }
 }
 
-export async function listMessageIds({ accessToken, query, max = 250 }) {
+/**
+ * Message ids matching a query, newest first, up to `max`. `onCapped` is called when
+ * Gmail has more than that, so a full mailbox is not mistaken for a complete reading.
+ */
+export async function listMessageIds({ accessToken, query, max = 250, onCapped = () => {} }) {
   const out = [];
   let pageToken;
 
@@ -254,6 +259,7 @@ export async function listMessageIds({ accessToken, query, max = 250 }) {
     if (!pageToken) break;
   }
 
+  if (pageToken) onCapped(max);
   return out;
 }
 
