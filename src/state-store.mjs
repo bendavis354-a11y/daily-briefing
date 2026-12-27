@@ -14,6 +14,7 @@
  * BRIEFING_PASSWORD.
  */
 import crypto from 'node:crypto';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { emptyState } from './drive-state.mjs';
@@ -33,11 +34,17 @@ function deriveKey(password, salt) {
   return crypto.pbkdf2Sync(password, salt, ITERATIONS, 32, 'sha256');
 }
 
-export function encryptState(state, password = statePassword()) {
+/**
+ * `compress` is for files only this code reads back. The browser and the Mac read
+ * the others and expect plain JSON inside. Memory is 2 MB of it and every run
+ * commits a new copy, which encryption keeps git from storing as a difference.
+ */
+export function encryptState(state, password = statePassword(), { compress = false } = {}) {
   const salt = crypto.randomBytes(16);
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', deriveKey(password, salt), iv);
-  const ct = Buffer.concat([cipher.update(JSON.stringify(state, null, 2), 'utf8'), cipher.final()]);
+  const json = Buffer.from(JSON.stringify(state, null, 2), 'utf8');
+  const ct = Buffer.concat([cipher.update(compress ? gzipSync(json, { level: 9 }) : json), cipher.final()]);
   return Buffer.concat([MAGIC, salt, iv, ct, cipher.getAuthTag()]);
 }
 
@@ -52,12 +59,12 @@ export function decryptState(buf, password = statePassword(), label = STATE_FILE
   const decipher = crypto.createDecipheriv('aes-256-gcm', deriveKey(password, salt), iv);
   decipher.setAuthTag(tag);
   const plain = Buffer.concat([decipher.update(ct), decipher.final()]);
-  return JSON.parse(plain.toString('utf8'));
+  return JSON.parse((plain[0] === 0x1f && plain[1] === 0x8b ? gunzipSync(plain) : plain).toString('utf8'));
 }
 
 /** Write the encrypted state next to the repo root for the deploy commit. */
 export function saveStateLocal(state, file = STATE_FILE) {
-  fs.writeFileSync(file, encryptState(state));
+  fs.writeFileSync(file, encryptState(state, undefined, { compress: true }));
   return file;
 }
 

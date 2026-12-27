@@ -120,6 +120,7 @@ export function resolveStories(brief, evidence, links = []) {
   };
 
   (brief.items || []).forEach((item, i) => {
+    if (item.kept) return; // from the last briefing, already resolved
     const at = `items[${i}]`;
     const itemDue = due(item.dueAt, `${at}.dueAt`);
     const cited = new Map();

@@ -218,7 +218,7 @@ export function buildWatch(brief, invitations = [], now = new Date()) {
     ...(brief?.extraSteps || [])
   ];
   const watch = steps.map(s => ({
-    id: s.id, text: s.text, account: s.account || '', tasks: s.tasks || [], since: s.since || 0, briefedAt,
+    id: s.id, text: s.text, account: s.account || '', tasks: s.tasks || [], since: s.since || 0, briefedAt: s.briefedAt || briefedAt,
     proof: [...(s.byReply && s.thread ? [{ kind: 'reply', names: [...new Set([s.thread, ...(s.aliases || [])])] }] : []), ...(s.proof || [])]
   }));
   for (const e of invitations) {

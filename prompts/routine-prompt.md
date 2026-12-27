@@ -16,17 +16,29 @@ Ben operates three accounts, and every item must carry its designator:
   arrive as `imessages.enc` on the `claude/briefing` branch, pushed by the Mac
   exporter and read by the scripts — no Drive or Google token involved.
 
-This routine runs daily at 4:00 PM America/New_York as an agent session with
-the Gmail connector plus this repo's Node scripts. Assistant memory lives as an
+This routine runs one or more times a day as an agent session with the Gmail
+connector plus this repo's Node scripts. What a run does is decided by the script
+in "Which run this is", not by the schedule. Assistant memory lives as an
 encrypted file (`state.enc`) on the `claude/briefing` branch of this repo — the
 scripts read and write it directly; no Drive connector or Google token is
 involved in memory, and you never copy file contents by hand.
 
-The document is written for an evening read, so its schedule section covers
-**tomorrow**, not today. Between runs a background job republishes the volatile
+A briefing written before 3 PM is read that day, so its schedule section covers
+**today**. A later one is read in the evening and covers **tomorrow**. The gather step
+prints which ("schedule day"). In a morning briefing, lead with what today needs. Between runs a background job republishes the volatile
 facts a few times a day, and the page's "Check for updates" button pulls them —
-so the analysis you write is the part that must hold all evening. Write it to
+so the analysis you write is the part that must hold until the next run. Write it to
 stay true: judgement and stakes, not a snapshot of who has replied.
+
+## Which run this is
+```bash
+node src/run-kind.mjs
+```
+- `RUN: full`: carry on here with Step 1.
+- `RUN: update`: today's briefing exists. Follow `prompts/update-prompt.md` instead of
+  the steps below, and stop when it says to.
+
+If whoever started this run asked for a full briefing, pass `--full`.
 
 ## CRITICAL RULES
 - **Never draft, suggest, or pre-write any reply or response.** No suggested
@@ -55,17 +67,18 @@ stay true: judgement and stakes, not a snapshot of who has replied.
 2. `get_thread` the substantive ones, and every thread whose `messageCount` is
    higher than the number of messages the search returned. Previews stop at five
    messages, and the one left out can be Ben's own answer.
-3. Put the results in `/tmp/connector-personal/` as `.json` files. The loader
-   takes connector results exactly as returned, so copy a result that was saved
-   to disk instead of retyping it. For anything written by hand use
+3. Run `node src/save-connector-results.mjs --fresh`. It saves everything the
+   connectors returned in this session to `/tmp/connector-personal/` and
+   `/tmp/connector-calendar/`, exactly as it came. Run it again without `--fresh`
+   after fetching more. If it finds nothing, save the results there yourself as
+   `.json` files, unchanged. For anything written by hand use
    `{ "sourceAccount": "bendavis354@gmail.com", "messages": [ { id, threadId,
    sender, toRecipients, ccRecipients, subject, snippet, date, labelIds,
    plaintextBody } ] }`, with text copied verbatim. If the connector is
    unavailable, leave the folder empty, continue, and say so in the brief.
-4. Save his personal calendar the same way. Call `list_events` on the Calendar
-   connector for `bendavis354@gmail.com`, from the start of today to 30 days
-   ahead, `pageSize` 250, and put the result as returned in
-   `/tmp/connector-calendar/personal.json`. If it must be written by hand, keep
+4. His personal calendar is saved the same way, so call `list_events` on the
+   Calendar connector before step 3: `bendavis354@gmail.com`, from the start of
+   today to 30 days ahead, `pageSize` 250. If it must be written by hand, keep
    `{ "summary": "bendavis354@gmail.com", "events": [ { summary, status, start,
    end, location, htmlLink, transparency, attendees } ] }`. Reading only: never
    create, change or answer an event.
@@ -77,8 +90,8 @@ node src/run-full-briefing.mjs
 ```
 This loads memory automatically (decrypting `state.enc` from `claude/briefing`)
 and writes a readable copy to `/tmp/current-state.json` for your analysis.
-`state.storylines` there is your continuing-coverage memory — you wrote it
-yesterday; today's brief continues it.
+`state.storylines` there is your continuing-coverage memory, with one note a day in
+`history`; this brief continues it.
 Scans Workspace mailboxes over OAuth, merges personal connector mail, dedupes
 across accounts, scans calendars, loads texts, writes `briefing.json` and the
 state payloads. That produces the FACTS; your analysis comes next.

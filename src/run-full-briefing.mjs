@@ -19,6 +19,8 @@ import { EVENTS_FILE, SOURCES_FILE, isImported, sourceIndex } from './action-kit
 import { findProposal } from './scheduling.mjs';
 import { benResponseTo, listCalendars, listEvents, loadConnectorEvents } from './calendar-api.mjs';
 import { checkWatch, gatherEvidence } from './proof.mjs';
+import { scheduleFor } from './run-kind.mjs';
+import { buildUpdate } from './update-digest.mjs';
 
 // ── STEP 1: Dates ─────────────────────────────────────────────────────────────
 const TZ = 'America/New_York';
@@ -59,9 +61,16 @@ const NY_OFFSET = nyOffset(now);
 // covered today while the run was at 7am. The briefing JSON keys stay
 // `tomorrowSchedule` / `eventsTomorrow` / `tomorrowLabel` throughout, because
 // the schema and five other consumers read those names; only the day they
-// describe has moved. BRIEFING_SCHEDULE_DAY=today restores the morning
-// behaviour without a code change.
-const scheduleISO = process.env.BRIEFING_SCHEDULE_DAY === 'today' ? todayISO : tomorrowISO;
+// describe has moved. A run before 3 PM covers today instead, and an update keeps
+// to the day of the briefing it updates. BRIEFING_SCHEDULE_DAY overrides both.
+const updating = process.argv.includes('--update');
+const assistantState = loadState();
+if (updating && !assistantState.lastBrief?.brief) {
+  console.error('There is no briefing to update. Write a full one: see prompts/routine-prompt.md');
+  process.exit(1);
+}
+const schedule = process.env.BRIEFING_SCHEDULE_DAY || (updating && assistantState.lastBrief.schedule) || scheduleFor(now);
+const scheduleISO = schedule === 'today' ? todayISO : tomorrowISO;
 const scheduleMin = `${scheduleISO}T00:00:00${NY_OFFSET}`;
 const scheduleMax = `${scheduleISO}T23:59:59${NY_OFFSET}`;
 const weekMin = `${todayISO}T00:00:00${NY_OFFSET}`;  // the week always starts today
@@ -81,13 +90,13 @@ if (!accounts.length) throw new Error('GMAIL_ACCOUNTS_JSON is empty');
 // ── STEP 2: Load durable state ────────────────────────────────────────────────
 // Memory lives encrypted in the repo (state.enc on claude/briefing) — no Google
 // token or connector involved. See state-store.mjs for the precedence order.
-console.log('STEP 2: Loading state…');
-let assistantState;
-try {
-  assistantState = loadDurableState();
-} catch (err) {
-  console.error('ERROR loading state:', err.message);
-  process.exit(1);
+function loadState() {
+  try {
+    return loadDurableState();
+  } catch (err) {
+    console.error('ERROR loading state:', err.message);
+    process.exit(1);
+  }
 }
 // Plaintext copy for the agent's analysis step (storylines, patterns, tasks).
 fs.writeFileSync('/tmp/current-state.json', JSON.stringify(assistantState, null, 2));
@@ -849,7 +858,8 @@ console.log(`Action items: ${todos.length} total, ${completedNow} auto-completed
 // against. All of it holds private mail and texts, so /tmp only.
 const freshTexts = imessageStatus === 'fresh' ? imessageData.messages || [] : [];
 const cite = buildRefs({ conversations, texts: freshTexts, events: weekEvents, tasks: todos, benEmails });
-const lastBriefAt = Math.max(0, ...(assistantState.recentRuns || []).map(r => Date.parse(r.completedAt) || 0));
+// An update is a small change to a briefing, not the briefing he last read.
+const lastBriefAt = Math.max(0, ...(assistantState.recentRuns || []).filter(r => r.kind !== 'update').map(r => Date.parse(r.completedAt) || 0));
 fs.writeFileSync('/tmp/threads.md', buildDigest(conversations, {
   storylines: assistantState.storylines, lastBriefAt, now, invitations, lastActions,
   cite: { ...cite, chats: groupTexts(freshTexts), events: weekEvents, tasks: todos }
@@ -861,7 +871,15 @@ fs.writeFileSync('/tmp/ben-answers.json', JSON.stringify(answerIndex(conversatio
 fs.writeFileSync(EVENTS_FILE, JSON.stringify(upcoming, null, 1));
 fs.writeFileSync(SOURCES_FILE, JSON.stringify(sourceIndex([...allMessages.map(m => m.body), ...(imessageData?.messages || []).map(m => m.text)])));
 for (const e of [...weekEvents, ...scheduleEvents, ...invitations]) e.who = cite.refs[cite.tagOf(e)]?.who || guestNames(e, benEmails, new Map());
-console.log('READ /tmp/threads.md BEFORE WRITING THE BRIEF: Ben\'s answers from every account, the storyline check, texts, the week\'s calendar, and full thread timelines.');
+if (updating) {
+  const update = buildUpdate({ last: assistantState.lastBrief, conversations, texts: freshTexts, upcoming, calendars: [...calendarsRead], lastActions, alerts: assistantState.alerts, tagOf: cite.tagOf, now });
+  fs.writeFileSync('/tmp/update.md', update.text);
+  fs.writeFileSync('/tmp/update.json', JSON.stringify({ last: assistantState.lastBrief, watch: watched, changed: update.changed }));
+  console.log(update.news ? `UPDATE: ${update.news} new. READ /tmp/update.md, then follow prompts/update-prompt.md` : 'UPDATE: NOTHING NEW. Stop here: publish nothing.');
+} else {
+  fs.rmSync('/tmp/update.json', { force: true });
+  console.log('READ /tmp/threads.md BEFORE WRITING THE BRIEF: Ben\'s answers from every account, the storyline check, texts, the week\'s calendar, and full thread timelines.');
+}
 
 // Observed Ben-replies (correspondent + latency) for the habit profile.
 const replyObservations = extractReplyObservations(conversations);
@@ -879,6 +897,8 @@ const briefing = {
     generatedAt,
     date: todayISO,
     timezone: TZ,
+    kind: updating ? 'update' : 'full',
+    schedule,
     lastSuccessfulBuildAt,
     dataFreshThrough: generatedAt,
     liveUrl,
@@ -915,6 +935,8 @@ const briefing = {
     todos,
     // Asked for by the last brief and now shown to be done, each with what shows it.
     finished: lastActions.filter(a => a.done?.sure).map(({ done, ...a }) => ({ ...a, how: done.how, at: done.calendar ? '' : isoOf(done.at) })),
+    // The same signs as the refresh publishes, for the actions an update leaves on the page.
+    signs: updating ? lastActions.filter(a => a.done).map(a => ({ ...a.done, at: isoOf(a.done.at) })) : [],
     business,
     personal,
     financial,

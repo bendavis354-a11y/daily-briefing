@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import { retainTasks, updatePatterns } from './tasks.mjs';
 import { loadDurableState, saveStateLocal, STATE_FILE } from './state-store.mjs';
+import { localDate } from './when.mjs';
 
 const now = new Date();
 const nextStateOut = process.env.NEXT_STATE_FILE || '/tmp/next-state.json';
@@ -45,6 +46,20 @@ for (const c of updateData.conversations) {
 // `memory` line ("what to remember for tomorrow"). Keep arcs briefed within the
 // last 45 days; stale storylines age out.
 const CUTOFF_MS = 45 * 24 * 3600 * 1000;
+const today = localDate(now.getTime());
+/**
+ * One dated note a day, seven in all. There can be several runs in a day, and a
+ * note for each would leave no room for last week: a later run replaces the day's.
+ */
+const keepNotes = (history, note) => {
+  const byDay = new Map();
+  for (const line of [...(history || []), ...(note ? [`${today}: ${note}`] : [])]) {
+    const day = line.slice(0, 10);
+    byDay.delete(day);
+    byDay.set(day, line);
+  }
+  return [...byDay.values()].slice(-7);
+};
 const storylines = {};
 for (const [id, s] of Object.entries(currentState.storylines || {})) {
   const last = Date.parse(s.lastBriefedAt || 0);
@@ -62,7 +77,7 @@ for (const arc of updateData.arcs || []) {
     memory: arc.memory,
     actions: arc.actions || [],
     // Rolling history of the last few briefed beats, oldest → newest.
-    history: [...(prior.history || []), `${now.toISOString().slice(0, 10)}: ${arc.memory}`].slice(-7),
+    history: keepNotes(prior.history, arc.memory),
     conversationKeys: [...new Set([...(prior.conversationKeys || []), ...(arc.conversationKeys || [])])].slice(-20),
     lastBriefedAt: now.toISOString()
   };
@@ -139,14 +154,16 @@ const openTasks = retainTasks([...tasksById.values()], now);
 const patterns = updatePatterns(currentState.patterns, updateData.replyObservations || [], now);
 
 // Build recent runs (keep last 14)
+const kind = updateData.kind || 'full';
 const thisRun = {
-  date: now.toISOString().slice(0, 10),
+  date: today,
+  kind,
   completedAt: now.toISOString(),
   success: true,
   emailsScanned: updateData.conversations.length,
   todos: (updateData.todos || []).length
 };
-const recentRuns = [thisRun, ...(currentState.recentRuns || [])].slice(0, 14);
+const recentRuns = [thisRun, ...(currentState.recentRuns || [])].slice(0, 40);
 
 const updatedState = {
   ...currentState,
@@ -157,6 +174,13 @@ const updatedState = {
   patterns,
   // The newest brief's actions replace the last one's. With no brief, keep looking.
   watch: updateData.watch || currentState.watch || [],
+  // The finished brief and the calendar it was written on, for an update to build on.
+  lastBrief: updateData.brief ? {
+    kind, schedule: updateData.schedule, writtenAt: updateData.writtenAt, fullAt: kind === 'full' ? updateData.writtenAt : currentState.lastBrief?.fullAt,
+    brief: updateData.brief, calendar: updateData.calendar || [], signs: updateData.signs || []
+  } : currentState.lastBrief,
+  // What his phone was told, so no run tells him twice.
+  alerts: [...(currentState.alerts || []), ...(updateData.alert ? [{ at: now.toISOString(), text: updateData.alert }] : [])].slice(-10),
   recentRuns
 };
 

@@ -105,6 +105,15 @@ published as `classic.html`. All use the same password.
 - `src/render-stories.mjs` and `src/page/` draw the page. If it fails to build,
   the classic page is published at `index.html` instead.
 
+### Several runs a day
+
+`src/run-kind.mjs` decides what a run does, whatever the schedule. The first run of the
+day writes a full briefing about today, and the first one from 3:30 PM writes one about
+tomorrow. Any other run is an update (`prompts/update-prompt.md`): `run-full-briefing.mjs
+--update` lists only what is new, the brief names only what is different, and
+`src/keep.mjs` carries the rest over with its sources. With nothing new it stops and
+publishes nothing. Memory keeps one note per story per day, however many runs there are.
+
 ### Ticking actions for him
 
 When the brief is written, each action can say what would show it is done: he writes to

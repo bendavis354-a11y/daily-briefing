@@ -251,7 +251,8 @@ export function buildActions(briefing, personal = '') {
   const sorted = [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([, g]) => g);
   for (const g of sorted) g.rows.sort((a, b) => dueSort(a).localeCompare(dueSort(b)));
   // Actions the last brief asked for, with what showed each was done.
-  const finished = sections.finished || [];
+  // An update leaves some of them on the page, ticked there.
+  const finished = (sections.finished || []).filter(f => !rows.some(r => r.id === f.id));
   const proven = finished.map(f => ({ account: f.account || personal, text: `${f.text}. ${f.how}${f.at ? `, ${spokenWhen(ms(f.at), now)}` : ''}.` }));
   const doneForYou = [...proven, ...todos.filter(t => t.status === 'completed' && !finished.some(f => (f.tasks || []).includes(t.id))).map(t => {
     const thread = itemFor(t.conversationKey);

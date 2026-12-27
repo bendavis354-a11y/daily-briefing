@@ -206,7 +206,7 @@ function overview() {
 // and runs six days ahead, so the card covers exactly what was gathered. The
 // focus day (tomorrow, for an evening read) is highlighted; today's row is
 // dimmed since its commitments are behind him by the time he opens this.
-const FOCUS_OFFSET = process.env.BRIEFING_SCHEDULE_DAY === 'today' ? 0 : 1;
+const FOCUS_OFFSET = (process.env.BRIEFING_SCHEDULE_DAY || briefing.metadata.schedule) === 'today' ? 0 : 1;
 
 function addDaysISO(iso, n) {
   const d = new Date(`${iso}T12:00:00Z`);
