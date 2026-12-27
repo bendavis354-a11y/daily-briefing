@@ -25,6 +25,12 @@ check('an email that may not settle it is only asked about', () => {
 check('what the refresh cannot open or has not seen stays open', () => {
   for (const id of ['step:other:supper-invite', 'step:seed-fund:grant-rule', 'step:other:ari-dinner']) assert.ok(!done[id], id);
 });
+check('a message sent after the briefing comes with its words, for the story it belongs to', () => {
+  const fund = day.facts.threads.find(t => /Seed fund/.test(t.subject));
+  assert.deepStrictEqual(fund.last.at(-1), { at: '2027-03-15T22:20:00.000Z', me: false, from: 'Martin Hale', text: 'Found it: the grant caps transfers at $10,000. Can you live with $10,000?' });
+  const story = day.page.match(/<article class="story"[^>]*>(?=(?:(?!<\/article>)[\s\S])*Board vote on the seed fund)/)[0];
+  assert.ok(decodeURIComponent(story.match(/data-about="([^"]+)"/)[1]).includes(fund.key), 'the story knows its thread');
+});
 check('texts are kept apart from mail, so none is listed as a new email', () => {
   assert.ok(day.facts.chats['imsg:+15550100003']);
   assert.ok(!day.facts.threads.some(t => t.key.startsWith('imsg:')));

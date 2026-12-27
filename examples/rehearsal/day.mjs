@@ -48,7 +48,8 @@ export const mail = [
     ['2027-03-12T09:30', PRIYA, 'I am for it if we get a yearly report. Thursday works.', { to: BOARD }],
     ['2027-03-12T10:15', 'me', 'Thursday at 7 works.', { to: BOARD }],
     ['2027-03-12T11:00', MARTIN, 'Call is set.', { to: BOARD }],
-    ['2027-03-15T10:42', MARTIN, 'Here is the budget. Ben, which grant rule did you mean? Any concerns to me by 6 on Wednesday, please. The call will now run until 8:30.', { to: BOARD, html: `<p>Here is the budget: <a href="${SHEET}">Seed fund budget</a>. Ben, which grant rule did you mean? Any concerns to me by 6 on Wednesday, please. The call will now run until 8:30.</p>` }]
+    ['2027-03-15T10:42', MARTIN, 'Here is the budget. Ben, which grant rule did you mean? Any concerns to me by 6 on Wednesday, please. The call will now run until 8:30.', { to: BOARD, html: `<p>Here is the budget: <a href="${SHEET}">Seed fund budget</a>. Ben, which grant rule did you mean? Any concerns to me by 6 on Wednesday, please. The call will now run until 8:30.</p>` }],
+    ['2027-03-15T18:20', MARTIN, 'Found it: the grant caps transfers at $10,000. Can you live with $10,000?', { to: BOARD }]
   ]),
   ...thread('grant', HS, 'County soil grant application', [['2027-03-02T16:00', 'me', 'Our application is attached. I understand we will hear by March 31.', { to: 'office@county.example' }]]),
   ...thread('notes', BD, 'Field notes for the spring issue', [['2027-03-11T14:20', 'Coral Dean <office@biodynamics.example>', 'Could you look over the field notes when you have a moment?']]),

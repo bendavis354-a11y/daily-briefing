@@ -245,6 +245,35 @@
   setInterval(function () { if (!document.hidden) check(true); }, EVERY);
   document.addEventListener('visibilitychange', function () { if (!document.hidden && Date.now() - lastLook > 60000) check(true); });
 
+  // What was said on a story's threads after the briefing was written, put in the
+  // story itself. The write-up above it cannot take it into account, and says so.
+  function showNews(byName) {
+    all('.news').forEach(function (n) { n.remove(); });
+    all('[data-about]').forEach(function (part) {
+      var seen = [], said = [];
+      part.getAttribute('data-about').split(' ').map(decodeURIComponent).forEach(function (k) {
+        var t = byName[k];
+        if (!t || seen.indexOf(t) >= 0) return;
+        seen.push(t);
+        (t.last || []).forEach(function (m) { if (WRITTEN_AT && Date.parse(m.at) > WRITTEN_AT) said.push(m); });
+      });
+      if (!said.length) return;
+      said.sort(function (a, b) { return Date.parse(a.at) - Date.parse(b.at); });
+      var box = document.createElement('div');
+      box.className = 'news';
+      var add = function (tag, cls, text) { var el = document.createElement(tag); if (cls) el.className = cls; el.textContent = text; box.appendChild(el); return el; };
+      add('p', 'news-title', 'New since this was written');
+      said.forEach(function (m) {
+        var p = add('p', '', ' ' + (m.text || '(no words)')), who = document.createElement('b');
+        who.textContent = (m.me ? 'You' : m.from) + ', ' + when(m.at) + ':';
+        p.insertBefore(who, p.firstChild);
+      });
+      var story = part.classList.contains('story');
+      if (story) add('p', 'small', 'The rest of this story was written before that.');
+      part.insertBefore(box, story ? part.children[1] || null : null);
+    });
+  }
+
   function apply(facts) {
     var byName = {}, threads = facts.threads || [];
     threads.forEach(function (t) { [t.key].concat(t.aliases || []).forEach(function (k) { if (!byName[k]) byName[k] = t; }); });
@@ -262,6 +291,8 @@
       if (!(sign && sign.sure) && answered && answered > askedAt(box)) sign = { sure: true, how: 'You answered', at: new Date(answered).toISOString() };
       if (sign && applySign(box, sign)) { if (sign.sure) cleared++; else toConfirm++; }
     });
+
+    showNews(byName);
 
     var fresh = threads.filter(function (t) {
       return !t.latestFromMe && t.status !== 'fyi' && t.status !== 'unknown' && WRITTEN_AT && Date.parse(t.latestDate) > WRITTEN_AT;

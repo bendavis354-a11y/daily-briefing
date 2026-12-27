@@ -154,18 +154,27 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     const head = `<div><div class="tags"><span class="turn">${yours ? 'Your turn' : TURN[item.status] || 'Watching'}</span>${tag(item.account)}<span>${esc(due)}</span></div>
       ${yours ? `<h2>${esc(item.title)}</h2>` : `<h3 class="title">${esc(item.title)}</h3>`}</div>`;
     if (yours) {
-      return `<article class="story" data-yours${owner(item.account)} data-tasks="${names(actions.tasksByStory.get(item.id) || [])}">${head}
+      return `<article class="story" data-yours${owner(item.account)}${threadsOf(item)} data-tasks="${names(actions.tasksByStory.get(item.id) || [])}">${head}
       <div class="fields">${back}${dev}${read}</div>${steps}
       <div class="links">${t ? `<button type="button" class="link-btn" aria-expanded="false" data-opens="${trailId}" data-more="${esc(t.label)}" data-less="Hide the trail">${esc(t.label)}</button>` : ''}${openLinks(item)}</div>
       ${t ? `<section class="trail" id="${trailId}" aria-label="The whole trail" hidden>${t.body}</section>` : ''}</article>`;
     }
     const more = [back && 'background', read && 'assessment'].filter(Boolean).join(' and ');
     const ids = [back && `${trailId}-a`, read && `${trailId}-b`].filter(Boolean).join(' ');
-    return `<article class="story"${owner(item.account)}>${head}
+    return `<article class="story"${owner(item.account)}${threadsOf(item)}>${head}
       ${back ? `<div id="${trailId}-a" hidden>${back}</div>` : ''}${dev}${read ? `<div id="${trailId}-b" hidden>${read}</div>` : ''}
       ${kit.button ? `<div class="todo">${item.action ? `<p>${esc(item.action)}</p>` : ''}${kit.button}${kit.panel}</div>` : ''}
       <div class="links">${more ? `<button type="button" class="link-btn" aria-expanded="false" data-opens="${ids}" data-more="Show ${more}" data-less="Show less">Show ${more}</button>` : ''}${openLinks(item)}</div></article>`;
   };
+  // Every name of the threads a part of the page is about, so that a message sent
+  // after this was written can be shown there and not only as new mail.
+  const scanned = ['urgent', 'business', 'personal', 'financial', 'waiting', 'newsletter'].flatMap(k => sections[k] || []);
+  const about = keys => {
+    const all = new Set((keys || []).filter(Boolean));
+    for (const i of scanned) { const own = [i.conversationKey, ...(i.aliases || [])]; if (own.some(k => all.has(k))) own.forEach(k => all.add(k)); }
+    return all.size ? ` data-about="${names([...all])}"` : '';
+  };
+  const threadsOf = item => about([...(item.conversationKeys || []), ...storyOf(item).threads.flatMap(t => [t.key, ...t.aliases])]);
   const ordered = orderStories(brief.items);
   const mine = ordered.filter(isYours), theirs = ordered.filter(i => !isYours(i));
 
@@ -192,7 +201,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
       const a = acct(d.account);
       const label = href ? ext(href, `<span class="acct ${a.id}">Open in ${esc(acct(d.viewThreadAccount || d.account).name)}</span>`) : tag(d.account);
       const kit = kitOf(d.actionKit, `dev-${i}`);
-      return `<div${owner(d.account)}><p>${esc(d.text)} ${label}</p>${kit.button}${kit.panel}</div>`;
+      return `<div${owner(d.account)}${about(d.conversationKeys)}><p>${esc(d.text)} ${label}</p>${kit.button}${kit.panel}</div>`;
     }),
     actions.carriedOn.length ? `<div>${fold(`${plural(actions.carriedOn.length, 'thread')} carried on after you replied`, actions.carriedOn.map(i => {
       const href = gmailThreadUrl(i.viewThreadAccount || i.account, i.viewThreadId);
@@ -242,7 +251,7 @@ ${asset('page/page.css')}</style>
   <div class="columns">
     <div class="stories">${mine.map(i => story(i, true)).join('') || '<p class="rule empty">No story is waiting on you today.</p>'}${mine.length ? '<p class="rule empty" id="none-here" hidden>No story is waiting on you in this account.</p>' : ''}</div>
     <aside>
-      <section class="rule" id="new-mail" hidden><h2>New since this was written</h2><div class="know-list" id="new-list"></div><p class="small">Not weighed in the briefing.</p></section>
+      <section class="rule" id="new-mail" hidden><h2>New since this was written</h2><div class="know-list" id="new-list"></div><p class="small">Not weighed in the briefing. Where a story covers it, the message is shown there too.</p></section>
       ${actionList}
       ${proposals.length ? `<section class="rule"><h2>Maybe a plan</h2><p class="small">These messages seem to suggest a time. Nothing is added until you save it in Calendar.</p>${proposals.map(proposal).join('')}<p id="prop-none" hidden>None left to look at.</p></section>` : ''}
       ${known.length ? `<section class="rule"><h2>Good to know</h2><div class="know-list">${known.join('')}</div></section>` : ''}

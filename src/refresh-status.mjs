@@ -40,6 +40,8 @@ import { scanConfiguredMailboxes } from './gmail-api.mjs';
 import { loadAccounts, oauthAccounts } from './accounts.mjs';
 import { readUpcoming } from './calendar-api.mjs';
 import { loadImessageExport } from './imessage-store.mjs';
+import { displayName } from './refs.mjs';
+import { unescapeHtml } from './thread-digest.mjs';
 import { checkWatch, gatherEvidence, needsCalendar } from './proof.mjs';
 import { dedupeMessages, groupConversations, reconcileThreadStatus } from './continuity.mjs';
 import { encryptState, decryptState, loadDurableState, STATE_BRANCH } from './state-store.mjs';
@@ -54,6 +56,18 @@ const git = (args, opts = {}) => execFileSync('git', args, { stdio: 'pipe', ...o
  * that arrived since the brief was written. The page decides what is new,
  * because it is the only side that knows what it is already showing.
  */
+/**
+ * The last few messages of a thread, so the page can show in a story what was said
+ * after the brief was written. A count and not a time window: messages that aged
+ * out by themselves would look like a change and be committed for nothing.
+ */
+function lastMessages(convo) {
+  return (convo.messages || []).filter(m => m.internalDate).slice(-4).map(m => {
+    const text = String(m.body || unescapeHtml(m.snippet)).replace(/\s+/g, ' ').trim();
+    return { at: new Date(m.internalDate).toISOString(), me: Boolean(m.fromMe), from: m.fromMe ? '' : displayName(m.from), text: text.length > 600 ? `${text.slice(0, 600).trimEnd()}…` : text };
+  });
+}
+
 export function buildStatusPayload(conversations, now = new Date(), { done = [], texts = [] } = {}) {
   const threads = conversations.map(c => {
     const latest = c.latestMessage || {};
@@ -68,7 +82,8 @@ export function buildStatusPayload(conversations, now = new Date(), { done = [],
       latestDate: latest.internalDate ? new Date(latest.internalDate).toISOString() : '',
       sender: String(latest.from || '').slice(0, 120),
       subject: String(latest.subject || '').slice(0, 200),
-      threadId: latest.gmailThreadId || ''
+      threadId: latest.gmailThreadId || '',
+      last: lastMessages(c)
     };
   });
   threads.sort((a, b) => String(a.key).localeCompare(String(b.key)));

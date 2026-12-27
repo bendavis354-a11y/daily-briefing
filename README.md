@@ -114,6 +114,8 @@ request, and the memory keeps the list until the next brief.
 - `src/refresh-status.mjs` looks for those signs in the work mailboxes, their
   calendars and the latest texts, each time the Mac uploads. The page looks for new
   facts when it opens and every ten minutes while it is in view.
+- The same facts carry the last messages of each work thread. What was said after the
+  brief was written appears in the story or note it belongs to, as it was sent.
 - The daily run looks again, and only it can read his personal mail and calendar.
 - A clear sign ticks the box and says why, with Undo. A weaker one asks "Looks done?".
   Nothing seen means nothing: a phone call leaves no trace here.
