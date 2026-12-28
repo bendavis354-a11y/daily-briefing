@@ -77,8 +77,10 @@ word for word, with its sources.
 - If nothing new matters but the file lists actions as DONE, write `{}` with whatever
   `unaffected` needs: publishing it ticks them. BEN TICKED IT is different: the page
   shows his own ticks already. Rewrite the bottom line or a story that still asks for the
-  thing, never ask for it again, and do not publish for his tick alone. If nothing matters and nothing is done,
-  stop.
+  thing, never ask for it again, and do not publish for his tick alone. If nothing matters
+  and nothing is done, stop.
+- THERE IS A NEWER MESSAGE on a thread he ticked: a thank-you changes nothing, a new
+  question is a new step with a new id, and "I have not had it" is worth telling him.
 
 ## 4. Merge, build and publish
 ```bash

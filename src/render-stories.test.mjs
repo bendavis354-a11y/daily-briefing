@@ -45,13 +45,13 @@ check('a text that was only news is folded away with the reason, not dropped', (
 check('the task page holds every task once, and the side column only the first few', () => {
   const list = day.page.match(/<ul id="task-list">[\s\S]*?<\/ul>/)[0], a = buildActions(day.briefing);
   const ids = html => [...html.matchAll(/data-task-id="([^"]+)"/g)].map(m => m[1]);
-  assert.strictEqual(ids(list).length, a.total + a.aside.length);
+  assert.strictEqual(ids(list).length, a.total + a.aside.length + a.done.length);
   assert.strictEqual(new Set(ids(list)).size, ids(list).length);
   const side = ids(day.page.match(/<aside>[\s\S]*?<\/aside>/)[0]);
   assert.ok(side.length && side.length <= 6 && side.every(id => ids(list).includes(id)));
   has(words(list), /Answer June Alder: Photos from the barn raising “Which one should I frame for you\?”/, 'a row quotes the question');
 });
-check('what he answered is reported as done', () => has(seen, /Done for you: You answered Wes Cole about “Tables for the plant sale” today\./));
+check('what he answered is reported as done', () => has(seen, /Answer Wes Cole: Tables for the plant sale You answered, today 9:30 AM\./));
 check('the week shows the clash, the note, the deadline and what he declined', () => {
   const week = buildWeek(day.briefing);
   assert.deepStrictEqual(week[1].entries.map(e => e.text), ['Greenhouse planning call', 'Due: Greenhouse plastic order', 'Pick up seed order']);

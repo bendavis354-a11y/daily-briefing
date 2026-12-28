@@ -129,8 +129,22 @@ need it.
   "No sign yet" is not proof that he has not done it: he may have phoned.
 - BEN TICKED IT is his own word that a thing is done, though no mail shows it. Write the
   story as it stands with that done, say "Ben marked this done" if it matters, and do not
-  ask for it again under any id. Only a message that came after the tick can reopen it.
-  BEN SAYS NOT DONE means a sign was wrong: the action is still open.
+  ask for it again under any id. BEN SAYS NOT DONE means the action is still open.
+- A finished action ends Ben's part, not always the matter. Decide by what is left:
+  - Someone now owes him something, or a date is still ahead (a vote, a delivery): keep
+    the story without that step, as `awaiting_reply` or `monitoring`, and say who has the
+    next move. "No word from them since" for longer than that person usually takes is
+    worth one line, with the day he marked it done. A phone call leaves no trace here, so
+    do not say that nobody was told.
+  - Nothing is left: let the story go (`resolved` once if he would want to know, then
+    leave it out). It stays under "Done" on the page, where he can look it up.
+  - Only part of it was done: keep the steps that are left.
+- THERE IS A NEWER MESSAGE: weigh that message on its own. A thank-you or an update
+  brings nothing back. A new question is a new step with a new id. If someone says they
+  have not had what he marked done, that matters: say both, "You marked this done Monday;
+  Coral writes that the notes never came."
+- "Finished in the last 14 days" and "already done" under a storyline are what is known to
+  be done. Check them before you ask Ben for anything.
 
 BEFORE WRITING (do not output this part):
 - Select the 3–6 items that actually matter. Rank by stakes + momentum + what

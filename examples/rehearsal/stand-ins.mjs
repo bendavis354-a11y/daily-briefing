@@ -1,7 +1,9 @@
 /** Loaded before the real scripts: fixes the clock and answers Google's addresses with the made-up day. */
-import { NOW, calendars, laterCalendars, mail } from './day.mjs';
+import fs from 'node:fs';
+import { NOW, calendars, laterCalendars, mail as firstDay } from './day.mjs';
 
 const RealDate = Date;
+const mail = [...firstDay, ...(process.env.LATER_MAIL_FILE ? JSON.parse(fs.readFileSync(process.env.LATER_MAIL_FILE, 'utf8')) : [])];
 const start = process.env.REHEARSAL_NOW || NOW;
 const shift = RealDate.parse(start) - RealDate.now();
 globalThis.Date = class extends RealDate {

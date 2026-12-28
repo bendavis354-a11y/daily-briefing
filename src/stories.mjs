@@ -97,9 +97,9 @@ export function resolveStories(brief, evidence, links = []) {
       const wrote = answeredAfter(from);
       if (wrote) errors.push(`${at}: "${s.text}" waits for a reply, but Ben wrote ${spokenWhen(wrote.at, now)}: "${clip(wrote.text, 200)}". Remove it, or set "checkedReply": true if this is still open`);
     }
-    // Ticked on his list by hand: he has dealt with that thread, whatever it shows.
-    const ticked = from && evidence.ticked?.[from.thread];
-    if (ticked >= from?.at && !s.checkedReply) errors.push(`${at}: "${s.text}" rests on a message Ben ticked as done ${spokenWhen(ticked, now)}. Remove it, or set "checkedReply": true if it is another matter that is still open`);
+    // He has dealt with that thread since, perhaps by phone, whatever it shows.
+    const settled = from && evidence.settled?.[from.thread];
+    if (settled?.upTo >= from?.at && !s.checkedReply) errors.push(`${at}: "${s.text}" rests on a message ${settled.byHand ? 'Ben ticked as done' : `that is dealt with (${settled.how}),`} ${spokenWhen(settled.at, now)}. Remove it, or set "checkedReply": true if it is another matter that is still open`);
     const thread = from?.thread || (task && threadKey.get(task.thread)) || '';
     // What he did before the message that asked cannot be the answer to it. An
     // event has no such moment, and "checkedReply" says the past was looked at.

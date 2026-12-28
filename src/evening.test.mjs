@@ -40,7 +40,7 @@ check('the next run also reads his personal calendar, and reports what is done',
   assert.match(digest, /- DONE \(You said yes in Calendar\): Answer Dana’s invite for Thursday \[step:other:supper-invite\]/);
   assert.match(digest, /- LOOKS DONE \(You emailed Nadia Frost, .*\): Settle the lime rate/);
   assert.match(digest, /- no sign yet: Tell Martin which grant rule you meant/);
-  const said = buildActions(briefing).doneForYou.map(d => d.text);
+  const said = buildActions(briefing).done.map(d => `${d.text}. ${d.how}`);
   assert.ok(said.includes('Answer Dana’s invite for Thursday. You said yes in Calendar.'), said.join('\n'));
   assert.ok(said.includes('Tell Elise how much clover seed. You answered, yesterday 5:40 PM.'), said.join('\n'));
   assert.ok(!said.some(t => /Elise Moor/.test(t)), 'the to-do behind it is not reported a second time');

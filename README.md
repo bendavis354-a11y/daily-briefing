@@ -155,12 +155,29 @@ GitHub key and pasting it, once, on one device. From then on:
 - The key can write issues of this repository and nothing else. It lasts a year; the
   page says when it has run out. Deleting it on GitHub stops the sharing at once.
 - `src/ticks.mjs` reads the issue at the start of every run, before anything is written.
-  A tick of his closes the action and the to-do behind it, and the merge step refuses to
-  ask again. An "Undo" keeps open what was ticked for him by mistake. If the issue cannot
+  An "Undo" keeps open what was ticked for him by mistake. If the issue cannot
   be read, the run uses the ticks it read last and prints a `WARN` line.
 - The later change wins, entry by entry, so two devices without a connection do not
   overwrite each other. Entries are kept for 45 days.
 - With a new password, he sets it up once more. Close the old issue.
+
+### What happens to finished things
+
+`src/done.mjs` keeps a record of everything finished, whether he ticked it or the mail,
+texts or calendar showed it. It lives in the encrypted memory for 90 days (at most 300
+entries). The "Done" tab shows the last 30 days, by day, and can be searched.
+
+- **It goes away** from the to-do list, with the to-do and the email behind it, and the
+  merge step refuses to ask again. That holds for every later briefing, not only the next.
+- **It is still heard of** when his part is done but the matter is not: someone owes him an
+  answer, or a date is ahead. The analysis step decides that and says who has the next move.
+- **It comes back** when someone writes again and asks for something, or says they have not
+  had it. The row says what he ticked and when. A thank-you goes to "Set aside".
+- **A tick covers what that briefing had read.** A question that came in after the page was
+  written, but before he ticked, stays open.
+- **One of two things done** on a thread leaves the thread open for the other.
+- **Unticking** a row under "Done", even weeks later, puts it back on the list in its own
+  words, where it lives as long as any other to-do.
 
 To see what a refresh would find, without publishing it:
 `node src/refresh-status.mjs --dry-run /tmp/facts.json`

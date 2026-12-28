@@ -8,8 +8,7 @@ import fs from 'node:fs';
 import { GOOD_KEY, NARROW_KEY, OTHER_KEY, REPO, madeUpGitHub } from '../examples/rehearsal/github.mjs';
 import { rehearse } from '../examples/rehearsal/run.mjs';
 import { updateBrief } from '../examples/rehearsal/day.mjs';
-import { TICKS, applyTicks, loadTicks, openTicks, readTicks, tickedThreads } from './ticks.mjs';
-import { buildActions } from './page-facts.mjs';
+import { TICKS, applyTicks, loadTicks, openTicks, readTicks } from './ticks.mjs';
 
 let passed = 0;
 const check = async (name, fn) => { await fn(); passed++; console.log(`  ok  ${name}`); };
@@ -148,22 +147,15 @@ const entry = (value, at) => [value, Date.parse(at)];
 await check('a tick closes, a tick made for him is not his word, and his Undo keeps an action open', () => {
   const T = '2027-03-15T23:00:00.000Z', at = Date.parse(T);
   const ticks = readTicks({
-    done: { mine: entry(T, T), byItself: entry(T, T), gone: entry(null, T), early: entry(T, T), 'todo-1': entry(T, T) },
+    done: { mine: entry(T, T), byItself: entry(T, T), gone: entry(null, T), early: entry(T, T), 'todo-1': entry(T, T), 'todo-3': entry(null, T) },
     auto: { byItself: entry({ how: 'You answered', at: T }, T) },
     undone: { wrong: entry({ how: 'You answered', at: T }, T), 'todo-2': entry({ how: 'You answered', at: T }, T) }
   });
   const actions = [{ id: 'mine', asked: at - 5 }, { id: 'byItself' }, { id: 'gone' }, { id: 'early', asked: at + 5 }, { id: 'wrong', done: { sure: true, how: 'You answered', at } }];
-  const tasks = [{ id: 'todo-1', askedAt: iso(at - 5), status: 'open' }, { id: 'todo-2', status: 'completed', completedBy: 'reply', completedAt: T }, { id: 'todo-3', status: 'completed', completedBy: 'ben', completedAt: T }];
+  const tasks = [{ id: 'todo-1', askedAt: iso(at - 5), status: 'open' }, { id: 'todo-2', status: 'completed', completedBy: 'reply', completedAt: T }, { id: 'todo-3', status: 'completed', completedBy: 'ben', completedAt: T }, { id: 'todo-4', status: 'completed', completedBy: 'ben', completedAt: T }];
   applyTicks(ticks, { actions, tasks });
   assert.deepStrictEqual(actions.map(a => [a.id, a.done?.byHand || false, a.notDone || false]), [['mine', true, false], ['byItself', false, false], ['gone', false, false], ['early', false, false], ['wrong', false, true]]);
-  assert.deepStrictEqual(tasks.map(t => [t.status, t.completedBy]), [['completed', 'ben'], ['open', undefined], ['open', undefined]], 'the last one: he took his tick back');
-});
-await check('a thread he ticked counts as dealt with until someone writes there again', () => {
-  const ticks = readTicks({ done: { 'todo-<old@x>': entry(iso(1000), iso(1000)), 'todo-imsg-+1': entry(iso(1000), iso(1000)) } });
-  const convo = at => [{ conversationKey: '<new@x>', aliases: ['<old@x>'], messages: [{ internalDate: at }] }];
-  const chat = at => [{ key: 'imsg:+1', messages: [{ date: iso(at) }] }];
-  assert.deepStrictEqual([...tickedThreads(ticks, convo(900), chat(900)).keys()], ['<new@x>', 'imsg:+1']);
-  assert.strictEqual(tickedThreads(ticks, convo(1100), chat(1100)).size, 0);
+  assert.deepStrictEqual(tasks.map(t => [t.status, t.completedBy]), [['completed', 'ben'], ['open', undefined], ['open', undefined], ['completed', 'ben']], 'the third: he took his tick back; the last: the page no longer keeps it, which says nothing');
 });
 await check('if they cannot be read, the last ones known are used', () => {
   const last = { done: { x: entry(iso(1), iso(1)) } };
@@ -175,17 +167,6 @@ await check('if they cannot be read, the last ones known are used', () => {
 const LATER = '2027-03-15T22:20:00.000Z';
 const ticksFor = ids => ({ done: Object.fromEntries(ids.map(id => [id, entry(LATER, LATER)])) });
 const mine = ['step:seed-fund:grant-rule', 'step:greenhouse-plastic:answer-lena', 'step:other:ari-dinner', 'todo-<notes-1@mail.example>'];
-await check('the next briefing is told, closes the to-do and still lets him take the tick back', () => {
-  const { nextDay } = rehearse({ later: true, ticks: ticksFor(mine) });
-  assert.match(nextDay.digest, /BEN TICKED IT \(Mon, Mar 15, 6:20 PM\): Pick a night for dinner with Ari/);
-  assert.match(nextDay.digest, /What Ben did on his task page[\s\S]*BEN TICKED IT \(Mon, Mar 15, 6:20 PM\): "Field notes for the spring issue" from Coral Dean/);
-  assert.match(nextDay.digest, /key: <notes-1@mail\.example> \| status: waiting_on_ben \| BEN TICKED THIS AS DONE Mon, Mar 15, 6:20 PM/);
-  const ari = nextDay.briefing.sections.todos.find(t => /Ari Stone/.test(t.text));
-  assert.deepStrictEqual([ari.status, ari.completedBy], ['completed', 'ben'], 'the text behind the action is closed with it');
-  const bare = buildActions({ ...nextDay.briefing, brief: { items: [] } });
-  assert.ok(bare.ticked.some(r => /Field notes/.test(r.text)) && !bare.groups.some(g => g.rows.some(r => /Field notes|Ari Stone/.test(r.text))));
-  assert.ok(bare.doneForYou.some(d => d.byHand && /Pick a night for dinner with Ari\. You ticked it, yesterday/.test(d.text)), JSON.stringify(bare.doneForYou));
-});
 await check('an update may not ask again for what he ticked, nor from a thread he ticked', () => {
   const ticks = ticksFor(mine), again = step => ref => ({ ...updateBrief(ref), drop: [], otherActions: [step(ref)] });
   assert.throws(() => rehearse({ ticks, update: again(ref => ({ id: 'ari-dinner', text: 'Pick a night', from: ref('Dinner Wednesday') })) }), /Ben ticked "ari-dinner" himself/);

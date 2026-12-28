@@ -130,7 +130,7 @@ for (const t of updateData.todos || []) {
   let prior = tasksById.get(id);
   // A new message on a thread Ben had answered is a new ask, not the old one.
   // Nor does it stay closed if he took his tick back, or said a sign was wrong.
-  if (prior?.status === 'completed' && t.status !== 'completed' && (t.askedAt > (prior.completedAt || '') || prior.completedBy === 'ben' || t.notDone)) prior = undefined;
+  if (prior?.status === 'completed' && t.status !== 'completed' && (t.askedAt > (prior.completedAt || '') || t.notDone)) prior = undefined;
   tasksById.set(id, {
     id,
     text: t.text || prior?.text || '',
@@ -148,6 +148,7 @@ for (const t of updateData.todos || []) {
       .map(k => [k, (t.viewThreadId ? t[k] : prior?.[k]) || ''])),
     addedAt: t.addedAt || prior?.addedAt || now.toISOString(),
     lastSeenAt: now.toISOString(),
+    ...(t.putBack && t.status !== 'completed' ? { putBack: true } : {}),
     ...(t.status === 'completed' || prior?.status === 'completed'
       ? {
           status: 'completed',
@@ -173,11 +174,21 @@ const thisRun = {
   date: today,
   kind,
   completedAt: now.toISOString(),
+  // How far it had read, to tell what a tick on it can have meant (done.mjs).
+  writtenAt: updateData.writtenAt || '',
+  textsAt: updateData.textsAt || '',
   success: true,
   emailsScanned: updateData.conversations.length,
   todos: (updateData.todos || []).length
 };
 const recentRuns = [thisRun, ...(currentState.recentRuns || [])].slice(0, 40);
+
+function pastWatch() {
+  const fresh = new Set(updateData.watch.map(w => w.id)), seen = new Set();
+  return [...(currentState.watch || []), ...(currentState.pastWatch || [])]
+    .filter(w => !fresh.has(w.id) && !w.id.startsWith('invite:') && now - w.briefedAt < 14 * 86400000 && !seen.has(w.id) && seen.add(w.id))
+    .map(({ proof, ...w }) => w).slice(0, 100);
+}
 
 const updatedState = {
   ...currentState,
@@ -191,6 +202,10 @@ const updatedState = {
   ticks: updateData.ticks || currentState.ticks || {},
   // The newest brief's actions replace the last one's. With no brief, keep looking.
   watch: updateData.watch || currentState.watch || [],
+  // A page left open can still be ticked for a while after that.
+  pastWatch: updateData.watch ? pastWatch() : currentState.pastWatch || [],
+  // What is finished (done.mjs).
+  done: updateData.done || currentState.done || [],
   // The finished brief and the calendar it was written on, for an update to build on.
   lastBrief: updateData.brief ? {
     kind, schedule: updateData.schedule, writtenAt: updateData.writtenAt, fullAt: kind === 'full' ? updateData.writtenAt : currentState.lastBrief?.fullAt,

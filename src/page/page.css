@@ -172,6 +172,7 @@ button.open-tasks:not(.check):hover { background: var(--picked); }
 #task-list h3 { font-size: 15px; font-weight: 700; color: var(--label); }
 #task-list .row > div { flex: 1; }
 .said-short { margin-top: 3px; font-size: 16px; }
+.row:not(.done) .how { display: none; }
 .why { margin-top: 3px; font-size: 15px; font-weight: 600; color: var(--label); }
 .meta { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 3px; font-size: 15px; color: var(--muted); }
 .row .meta .src { margin-top: 0; }

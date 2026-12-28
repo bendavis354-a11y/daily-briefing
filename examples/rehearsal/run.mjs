@@ -22,8 +22,12 @@ import { encryptState } from '../../src/state-store.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-/** `ticks` is what he ticked by hand after the briefing was written, as the page stores it. */
-export function rehearse({ write = brief, texts: sent = texts, later = false, update = null, ticks = {} } = {}) {
+/**
+ * `ticks` is what he ticked by hand after the briefing was written, as the page stores it.
+ * `days` are full briefings that follow the first one, each on the memory the last one left:
+ * `{ now, ticks, mail, write }`, where `mail` is what has come in since.
+ */
+export function rehearse({ write = brief, texts: sent = texts, later = false, update = null, ticks = {}, days = [] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rehearsal-'));
   const at = (...p) => path.join(dir, ...p);
   for (const d of ['src', 'schemas', 'examples', 'assets']) fs.cpSync(path.join(repo, d), at(d), { recursive: true });
@@ -60,11 +64,22 @@ export function rehearse({ write = brief, texts: sent = texts, later = false, up
     step('render-stories.mjs');
     const page = name => fs.readFileSync(at('dist', name), 'utf8');
     const out = { log, digest: fs.readFileSync(at('tmp', 'threads.md'), 'utf8'), briefing: JSON.parse(fs.readFileSync(at('briefing.json'), 'utf8')), update: read('briefing-state-update.json'), page: page('stories.plain.html'), current: page('briefing.plain.html') };
-    if (!later && !update) return out;
+    if (!later && !update && !days.length) return out;
     env.STATE_ENCRYPTION_KEY = 'made-up';
     step('run-state-update.mjs');
     const memory = at('tmp', 'next-state.json');
     out.state = read('next-state.json');
+    out.days = days.map(day => {
+      setLater(day.now, { CONNECTOR_STATE_FILE: memory, TICKS_FILE: save('day-ticks.json', day.ticks || {}), LATER_MAIL_FILE: save('later-mail.json', day.mail || []) });
+      const seen = { log: step('run-full-briefing.mjs'), digest: fs.readFileSync(at('tmp', 'threads.md'), 'utf8') };
+      save('brief.json', day.write(refIn(read('refs.json').refs)));
+      step('merge-narrative.mjs', at('tmp', 'brief.json'));
+      step('render-briefing.mjs');
+      step('render-stories.mjs');
+      step('run-state-update.mjs');
+      return { ...seen, page: page('stories.plain.html'), briefing: JSON.parse(fs.readFileSync(at('briefing.json'), 'utf8')), state: read('next-state.json') };
+    });
+    if (days.length) return out;
     if (update) {
       setLater(EVENING, { CONNECTOR_STATE_FILE: memory });
       out.updateLog = step('run-full-briefing.mjs', '--update');

@@ -10,7 +10,7 @@
 import { conversationIndex } from './tasks.mjs';
 import { isBulkSender } from './continuity.mjs';
 import { displayName, eventKey, groupTexts, hasWords, isTapback } from './refs.mjs';
-import { unescapeHtml } from './thread-digest.mjs';
+import { settledMark, unescapeHtml } from './thread-digest.mjs';
 import { clockAt, spokenWhen } from './when.mjs';
 
 const oneLine = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
@@ -52,7 +52,7 @@ export function calendarChanges(before = [], after = [], now = new Date()) {
  *   `news` counts what is new; `changed` lists, per story, the messages from
  *   others that its write-up has not taken into account.
  */
-export function buildUpdate({ last, conversations = [], texts = [], upcoming = [], calendars = [], lastActions = [], alerts = [], tagOf = () => '', now = new Date() }) {
+export function buildUpdate({ last, conversations = [], texts = [], upcoming = [], calendars = [], lastActions = [], settled = new Map(), alerts = [], tagOf = () => '', now = new Date() }) {
   const { brief } = last;
   const index = conversationIndex(conversations);
   const tag = m => { const t = tagOf(m); return t ? `[${t}] ` : ''; };
@@ -69,6 +69,7 @@ export function buildUpdate({ last, conversations = [], texts = [], upcoming = [
     return [...before.map(m => line(m).replace(/^- /, '- (earlier) ')), ...fresh.map(line)];
   };
 
+  const mark = key => settledMark(settled.get(key), at => spokenWhen(at, now.getTime()));
   const byHand = new Set(lastActions.filter(a => a.done?.byHand).map(a => a.id));
   const handled = id => (byHand.has(id) ? ' (BEN TICKED IT)' : '');
   const stories = [];
@@ -91,7 +92,7 @@ export function buildUpdate({ last, conversations = [], texts = [], upcoming = [
       const s = item.story || {};
       stories.push(...[item.background && `background: ${item.background}`, item.sure && `sure: ${item.sure}`, item.actionKit && `actionKit: ${item.actionKit.kind}${item.actionKit.checklist?.length ? ` (${item.actionKit.checklist.join('; ')})` : ''}`,
         ...(s.questions || []).filter(q => q.open).map(q => `open question: ${q.text}`)].filter(Boolean));
-      stories.push(latest.length ? 'NEW:' : 'SINCE IT WAS WRITTEN (weighed last time):', ...fresh.flatMap(([c, m]) => [`key: ${c.conversationKey}`, ...show(c, m)]));
+      stories.push(latest.length ? 'NEW:' : 'SINCE IT WAS WRITTEN (weighed last time):', ...fresh.flatMap(([c, m]) => [`key: ${c.conversationKey}${mark(c.conversationKey)}`, ...show(c, m)]));
     }
     stories.push('');
   }
@@ -114,12 +115,12 @@ export function buildUpdate({ last, conversations = [], texts = [], upcoming = [
   out.push('## The briefing as it stands', '', `Bottom line: ${brief.bottomLine}`, '', ...stories.filter(Boolean));
   if ((brief.otherDevelopments || []).length) out.push('## Good to know, as it stands', '', ...brief.otherDevelopments.map((d, i) => `- d${i + 1}: ${d.text}`), '');
   if ((brief.extraSteps || []).length) out.push('## Other actions, as they stand', '', ...brief.extraSteps.map(s => `- ${s.id.split(':').at(-1)}: ${s.text}${handled(s.id)}`), '');
-  if (mail.length) out.push(`## Other new mail (${mail.length} threads)`, '', ...mail.flatMap(([c, m]) => [`### ${c.latestMessage.subject || '(no subject)'}`, `key: ${c.conversationKey} | status: ${c.status} | seen in: ${(c.accountsSeen || []).join(', ')}`, ...show(c, m), '']));
+  if (mail.length) out.push(`## Other new mail (${mail.length} threads)`, '', ...mail.flatMap(([c, m]) => [`### ${c.latestMessage.subject || '(no subject)'}`, `key: ${c.conversationKey} | status: ${c.status}${mark(c.conversationKey)} | seen in: ${(c.accountsSeen || []).join(', ')}`, ...show(c, m), '']));
   if (chats.length) {
     out.push(`## New texts (${chats.length} chats)`, '');
     for (const [chat, fresh] of chats) {
       const first = chat.messages.indexOf(fresh[0]);
-      out.push(`### ${chat.name}`, `key: ${chat.key}${chat.people > 1 ? ` | group of ${chat.people + 1}` : ''}`,
+      out.push(`### ${chat.name}`, `key: ${chat.key}${chat.people > 1 ? ` | group of ${chat.people + 1}` : ''}${mark(chat.key)}`,
         ...chat.messages.slice(Math.max(0, first - 3)).map(m => `- ${chat.messages.indexOf(m) < first ? '(earlier) ' : ''}${tag(m)}${spokenWhen(Date.parse(m.date), now.getTime())}, ${m.is_from_me ? 'BEN' : m.sender_name || m.handle}: ${oneLine(m.text, 500) || '(no words)'}`), '');
     }
   }

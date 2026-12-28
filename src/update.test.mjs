@@ -84,7 +84,7 @@ check('a rewrite may name only what changes in a story', () => {
 check('finished actions left on the page are ticked there and not listed twice', () => {
   const signs = JSON.parse(day.updated.match(/data-signs="([^"]*)"/)[1].replaceAll('&quot;', '"').replaceAll('&#39;', "'"));
   assert.ok(signs.some(s => s.id === 'step:greenhouse-plastic:choose-plastic' && s.sure));
-  const said = buildActions(day.updatedBriefing).doneForYou.map(d => d.text).join('\n');
+  const said = buildActions(day.updatedBriefing).done.map(d => d.text).join('\n');
   assert.ok(!/Choose 4-year/.test(said));
   assert.match(said, /Tell Elise how much clover seed/, 'one taken off the page is reported');
 });

@@ -161,19 +161,19 @@ for (const entry of [...brief.items, ...(brief.otherDevelopments || [])]) {
 const refsPath = process.env.REFS_JSON || '/tmp/refs.json';
 if (fs.existsSync(refsPath)) {
   const { errors, warnings } = resolveStories(brief, { ...JSON.parse(fs.readFileSync(refsPath, 'utf8')), upcoming: gathered.events }, known);
-  errors.push(...askedAgain(brief, briefing.sections?.finished));
+  errors.push(...askedAgain(brief, briefing.sections?.done));
   for (const w of warnings) console.warn(`WARN ${w}`);
   if (kept && !errors.length) restore(brief, kept);
   if (errors.length) fail(`the evidence does not check out:\n  ${errors.join('\n  ')}`);
 }
 
-/** Steps the scan has just shown to be done. Asking for them again would undo the tick. */
-function askedAgain(b, finished = []) {
+/** Steps that are on record as done. Asking for one again under its old id would undo the tick. */
+function askedAgain(b, done = []) {
   const lists = [...b.items.map((it, i) => [`items[${i}].steps`, it.id, it.kept ? [] : it.steps]), ['otherActions', 'other', b.otherActions]];
   return lists.flatMap(([where, prefix, steps]) => (steps || []).flatMap((s, n) => {
-    const f = finished.find(x => x.id === `step:${prefix}:${s.id}` && (x.byHand || !s.checkedReply));
+    const f = done.find(x => x.id === `step:${prefix}:${s.id}` && (x.byHand || !s.checkedReply));
     if (f?.byHand) return [`${where}[${n}]: Ben ticked "${s.id}" himself. Remove it; a new request needs a new id`];
-    return f ? [`${where}[${n}]: "${s.id}" was asked for last time and is done (${f.how}). Remove it, give a new request a new id, or set "checkedReply": true if it is still open`] : [];
+    return f ? [`${where}[${n}]: "${s.id}" was asked for before and is done (${f.how}). Remove it, give a new request a new id, or set "checkedReply": true if it is still open`] : [];
   }));
 }
 

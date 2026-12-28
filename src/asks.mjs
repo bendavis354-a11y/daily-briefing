@@ -49,10 +49,17 @@ export function askIn(text) {
 
 const namesBen = text => /\bben(?:jamin)?\b/i.test(text);
 
-/** @returns {{ ask: string, quiet: string }} the asking sentence, or why nothing is asked. */
-export function askOfMail(convo) {
+// Someone who has not had what he ticked as done often says so without a question.
+const CHASE = /\bstill (?:need|waiting|have(?: not|n.t)|missing)\b|\b(?:have|has|did)(?: not|n.t) (?:yet |actually )?(?:had|heard|received|seen|got|gotten|get|arrived?|come)\b|\bnever (?:got|received|arrived|came)\b|\bnot (?:yet )?(?:received|arrived|here yet)\b|\b(?:checking in|follow(?:ing)?[- ]up|remind(?:er|ing)?|any (?:news|update|word))\b/i;
+const chaseIn = text => String(text || '').split(/(?<=[.!?])\s+|\n{2,}/).map(s => s.replace(/\s+/g, ' ').trim()).find(s => CHASE.test(s)) || '';
+
+/**
+ * @param settledAt when he dealt with this thread: what was asked before that is settled
+ * @returns {{ ask: string, quiet: string }} the asking sentence, or why nothing is asked.
+ */
+export function askOfMail(convo, settledAt = 0) {
   const speaking = (convo.messages || []).filter(m => !m.isAside);
-  const since = speaking.slice(speaking.findLastIndex(m => m.fromMe) + 1).filter(m => !m.fromMe);
+  const since = speaking.slice(speaking.findLastIndex(m => m.fromMe) + 1).filter(m => !m.fromMe && !(m.internalDate <= settledAt));
   const latest = since.at(-1) || convo.latestMessage;
   if (!latest) return { ask: '', quiet: '' };
   const subject = String(latest.subject || '');
@@ -71,11 +78,12 @@ export function askOfMail(convo) {
   const toOther = s => others.some(n => new RegExp(`^(?:hi |hello |dear )?${n}\\s*[,:]|\\b${n}\\?`, 'iu').test(s));
 
   const said = letters.map(m => ({ words: ownWords(m), cut: !m.body, only: m.onlyToBen }));
-  // In a larger group a question is his when it names him or goes to him alone.
+  // In a larger group a question is his when it names him or goes to him alone. On a
+  // thread that was on his list before, one that names nobody may well be the next one.
   const group = participantsOf(convo).size > 4;
   for (const m of [...said].reverse()) {
-    const ask = askIn(m.words);
-    if (ask && !toOther(ask) && (!group || m.only || namesBen(m.words))) return { ask, quiet: '' };
+    const ask = askIn(m.words) || (settledAt && chaseIn(m.words));
+    if (ask && !toOther(ask) && (!group || settledAt || m.only || namesBen(m.words))) return { ask, quiet: '' };
   }
   if (group && said.some(m => askIn(m.words))) return { ask: '', quiet: 'It asks the group, not you by name.' };
   if (!said.some(m => hasWords(m.words))) return { ask: '', quiet: 'Passed on to you without a question.' };
@@ -83,11 +91,11 @@ export function askOfMail(convo) {
 }
 
 /** The same for a chat: everything sent since he last wrote, or the words kept with the item. */
-export function askOfTexts({ texts, handle = '', name = '', mine = [] }) {
+export function askOfTexts({ texts, handle = '', name = '', mine = [], chased = false }) {
   const words = texts.filter(t => !isTapback(t));
   if (mine.some(m => m.toLowerCase() === String(handle).toLowerCase())) return { ask: '', quiet: 'A note to yourself.' };
   if (isShortcode(handle) || /\(filtered\)|@rbm\.goog$/i.test(handle) || /^\d{7,9}$/.test(handle) || /\breply stop\b/i.test(words.join(' '))) return { ask: '', quiet: 'An automatic text.' };
-  const ask = [...words].reverse().map(askIn).find(Boolean) || '';
+  const ask = [...words].reverse().map(w => askIn(w) || (chased && chaseIn(w))).find(Boolean) || '';
   // Someone outside his contacts who asks may be a real person; spam mostly brings a link or an offer.
   if (!ask) return { ask, quiet: 'It asks nothing.' };
   return name === handle && /@|\b(?:apply|offer|openings?|salary|remote)\b/i.test(`${handle} ${words.join(' ')}`) ? { ask: '', quiet: 'From someone who is not in your contacts.' } : { ask, quiet: '' };
@@ -98,7 +106,7 @@ export function askOfTexts({ texts, handle = '', name = '', mine = [] }) {
  * `item` is a task or a thread; `thread` is the thread behind a task, when it was read.
  */
 export function quietReason(item, thread, now, mine = []) {
-  if (item.priority === 'high') return '';
+  if (item.priority === 'high' || item.putBack) return '';
   const at = Date.parse(item.askedAt || item.addedAt || item.date || '');
   const age = at ? (now - at) / DAY : 0;
   if (String(item.conversationKey || '').startsWith('imsg:')) {

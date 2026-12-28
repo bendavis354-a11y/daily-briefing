@@ -11,6 +11,7 @@
  */
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { reopen } from './done.mjs';
 import { decryptState } from './state-store.mjs';
 
 export const TICKS = { repo: process.env.BRIEFING_REPO || 'bendavis354-a11y/daily-briefing', title: 'Daily briefing: saved ticks (encrypted, please do not edit)' };
@@ -53,6 +54,8 @@ export function readTicks(log = {}) {
   const auto = new Set(live('auto').map(([id]) => id));
   return {
     ticked: new Map(live('done').filter(([id]) => !auto.has(id)).map(([id, [at]]) => [id, ms(at)])),
+    // Taken back: not the same as never ticked, or no longer kept.
+    unticked: new Map(Object.entries(log.done || {}).filter(([, [value]]) => value === null).map(([id, [, at]]) => [id, at])),
     undone: new Map(live('undone').map(([id, [sign]]) => [id, sign])),
     moved: new Map(live('aside').map(([id, [put]]) => [id, { aside: put.aside, at: ms(put.at) }]))
   };
@@ -63,9 +66,11 @@ const refused = (no, sign) => Boolean(no) && ((no.how === sign.how && sign.calen
 
 /**
  * Settle the actions of the last brief and the open to-dos by what he ticked. Mutates
- * both. A tick counts for what was asked before it, so a new question opens it again.
+ * both. A tick counts for what was asked before it, so a new question opens it again. A
+ * to-do stands for a whole thread: there it counts for what the briefing had read
+ * (`upTo`, see done.mjs).
  */
-export function applyTicks({ ticked, undone }, { actions = [], tasks = [] }) {
+export function applyTicks({ ticked, unticked, undone }, { actions = [], tasks = [], upTo = at => at }) {
   for (const a of actions) {
     if (a.done && refused(undone.get(a.id), a.done)) { a.done = null; a.notDone = true; }
     const at = ticked.get(a.id);
@@ -73,28 +78,11 @@ export function applyTicks({ ticked, undone }, { actions = [], tasks = [] }) {
   }
   for (const t of tasks) {
     const at = ticked.get(t.id), asked = ms(t.askedAt || t.addedAt);
-    const open = () => { for (const k of ['completedAt', 'completedBy', 'completedFrom', 'detectedAt']) delete t[k]; t.status = 'open'; };
-    // His ticks are read afresh each time, so one he took back opens the to-do again.
-    if (t.status === 'completed' && t.completedBy === 'ben' && !(at >= asked)) open();
-    if (t.status === 'completed' && t.completedBy === 'reply' && refused(undone.get(t.id), { how: 'You answered', at: ms(t.completedAt) })) { open(); t.notDone = true; }
-    if (t.status !== 'completed' && at && at >= asked) {
+    if (t.status === 'completed' && t.completedBy === 'ben' && unticked.get(t.id) >= ms(t.completedAt)) reopen(t);
+    if (t.status === 'completed' && t.completedBy === 'reply' && refused(undone.get(t.id), { how: 'You answered', at: ms(t.completedAt) })) reopen(t);
+    if (t.status !== 'completed' && at && (t.putBack ? at : upTo(at, t.id.startsWith('todo-imsg-'))) >= asked) {
       const when = new Date(at).toISOString();
       Object.assign(t, { status: 'completed', completedAt: when, completedBy: 'ben', completedFrom: '', detectedAt: when });
     }
   }
-}
-
-/** Threads and chats he ticked as a whole, and in which nobody has written since. */
-export function tickedThreads({ ticked }, conversations = [], chats = []) {
-  const out = new Map();
-  const look = (key, names, ids, last) => {
-    const at = Math.max(0, ...names.flatMap(ids).map(id => ticked.get(id) || 0));
-    if (at && at >= last) out.set(key, at);
-  };
-  for (const c of conversations) {
-    look(c.conversationKey, [c.conversationKey, ...(c.aliases || [])], k => [`todo-${k}`, `todo-fin-${k}`],
-      Math.max(0, ...(c.messages || []).filter(m => !m.fromMe && !m.isAside).map(m => m.internalDate || 0)));
-  }
-  for (const c of chats) look(c.key, [c.key], k => [`todo-imsg-${k.slice(5)}`], Math.max(0, ...c.messages.filter(m => !m.is_from_me).map(m => ms(m.date))));
-  return out;
 }

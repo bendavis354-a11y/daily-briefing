@@ -17,6 +17,11 @@
   function save(map) { try { localStorage.setItem(STORE, JSON.stringify(map)); } catch (e) {} }
   function idsOf(box) { return [box.getAttribute('data-task-id')].concat((box.getAttribute('data-tasks') || '').split(' ')).filter(Boolean).map(decodeURIComponent); }
   function askedAt(box) { return Number(box.getAttribute('data-asked')) || 0; }
+  /** When it was finished, or 0: ticked on one of his devices, or on record when this was written. */
+  function doneAt(box) {
+    var id = idsOf(box)[0], at = Date.parse(load()[id]) || 0, known = Number(box.getAttribute('data-done')) || 0, no = undone()[id];
+    return at && at >= askedAt(box) ? at : known && !(no && Date.parse(no.at) >= known) ? known : 0;
+  }
 
   function setTick(box, on) {
     var map = load(), stamp = new Date().toISOString();
@@ -145,7 +150,8 @@
   }
   all('.tick').forEach(function (box) {
     box.addEventListener('change', function () {
-      if (box.sign && !box.checked && box.sign.sure) refuse(box, box.sign);
+      // Without a sign it still means "not done as of now", so nothing older ticks it again.
+      if (!box.checked) refuse(box, box.sign && box.sign.sure ? box.sign : { how: '', at: new Date().toISOString() });
       remember(box, null);
       clearSign(box);
       setTick(box, box.checked);
@@ -153,16 +159,13 @@
   });
   /** Show every box as it is kept: when the page opens, and when another device changed something. */
   function redraw() {
-    var map = load(), signs = auto();
-    all('.tick').forEach(function (box) {
-      var at = Date.parse(map[idsOf(box)[0]]) || 0;
-      show(box, !!at && at >= askedAt(box));
-    });
+    var signs = auto();
+    all('.tick').forEach(function (box) { show(box, !!doneAt(box)); });
     all('#task-list .tick').forEach(function (box) {
       var sign = box.checked && signs[idsOf(box)[0]];
       // He undid this on one device before another one saw the same sign and ticked it.
       if (sign && refused(box, sign)) { remember(box, null); clearSign(box); setTick(box, false); }
-      else if (sign) { if (!box.sign || !box.sign.sure) explain(box, sign); }
+      else if (sign) { if (!box.hasAttribute('data-done') && (!box.sign || !box.sign.sure)) explain(box, sign); }
       else if (box.checked || (box.sign && box.sign.sure)) clearSign(box);
     });
     settleStories(false); hideAside(); count();
@@ -178,7 +181,7 @@
   var picks = { find: byId('task-find'), sort: byId('task-sort'), kind: byId('task-kind'), acct: byId('task-acct') };
   var KINDS = { story: 'From the stories', email: 'Email', text: 'Texts', event: 'Calendar' };
   var NOTES = {
-    open: '', done: 'What you ticked, and what was ticked for you.',
+    open: '', done: 'What you ticked and what was ticked for you, in the last 30 days. Untick anything that is not done after all, and it goes back on your list.',
     aside: 'These do not seem to need you, each with the reason. Move back any that do.'
   };
   function stateOf(row) { return row.querySelector('.tick').checked ? 'done' : isAside(row) ? 'aside' : 'open'; }
@@ -190,18 +193,25 @@
     who: function (a, b) { return !text(a, 'who') - !text(b, 'who') || text(a, 'who').localeCompare(text(b, 'who')) || ORDER.new(a, b); },
     kind: function (a, b) { var k = Object.keys(KINDS); return k.indexOf(text(a, 'kind')) - k.indexOf(text(b, 'kind')) || ORDER.new(a, b); }
   };
+  function finished(row) { return doneAt(row.querySelector('.tick')); }
+  function dayOf(at) {
+    var days = Math.round((Date.parse(newYork(new Date())) - Date.parse(newYork(new Date(at)))) / 86400000);
+    return days < 1 ? 'Today' : days === 1 ? 'Yesterday' : new Date(at).toLocaleDateString([], days < 7 ? { weekday: 'long' } : { month: 'long', day: 'numeric' });
+  }
   /** Put the rows in order under their headings and hide what does not match. */
   function arrange() {
     var words = picks.find.value.trim().toLowerCase().split(/\s+/).filter(Boolean), sort = picks.sort.value, last = null, shown = 0;
     all('.head', list).forEach(function (h) { h.remove(); });
-    all('.row', list).sort(ORDER[sort]).forEach(function (row) {
+    // What is done has no due date left; what counts is when.
+    picks.sort.options[0].textContent = tab === 'done' ? 'Date done' : 'Due date';
+    all('.row', list).sort(tab === 'done' && sort === 'due' ? function (a, b) { return finished(b) - finished(a); } : ORDER[sort]).forEach(function (row) {
       var says = row.textContent.toLowerCase();
       var fits = stateOf(row) === tab && (!picks.kind.value || text(row, 'kind') === picks.kind.value) && (!picks.acct || !picks.acct.value || text(row, 'acct') === picks.acct.value) &&
         words.every(function (w) { return says.indexOf(w) >= 0; });
       row.hidden = !fits;
       if (fits) {
         shown++;
-        var head = sort === 'due' ? (tab === 'open' ? text(row, 'group') : '') : sort === 'kind' ? KINDS[text(row, 'kind')] : sort === 'who' ? text(row, 'who') || 'No one in particular' : '';
+        var head = sort === 'due' ? (tab === 'open' ? text(row, 'group') : tab === 'done' ? dayOf(finished(row)) : '') : sort === 'kind' ? KINDS[text(row, 'kind')] : sort === 'who' ? text(row, 'who') || 'No one in particular' : '';
         if (head && head !== last) {
           var li = document.createElement('li'), h = document.createElement('h3');
           li.className = 'head'; h.textContent = last = head; li.appendChild(h); list.appendChild(li);
@@ -212,9 +222,8 @@
       list.appendChild(row);
     });
     var narrowed = words.length || picks.kind.value || (picks.acct && picks.acct.value);
-    var none = byId('task-none'), proven = byId('task-proven');
-    proven.hidden = tab !== 'done' || !!narrowed || !proven.children.length;
-    none.hidden = shown > 0 || !proven.hidden;
+    var none = byId('task-none');
+    none.hidden = shown > 0;
     none.textContent = narrowed ? 'Nothing matches. Clear the search or the filters to see the rest.' : { open: 'Nothing is waiting on you.', done: 'Nothing ticked yet.', aside: 'Nothing is set aside.' }[tab];
     byId('task-note').textContent = NOTES[tab];
     byId('task-note').hidden = !NOTES[tab];

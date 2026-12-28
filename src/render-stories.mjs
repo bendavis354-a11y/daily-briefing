@@ -72,7 +72,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
 
   // ── to-dos ─────────────────────────────────────────────────────────────────
   const actions = buildActions(page, personal);
-  const tick = (r, id = '') => `<input type="checkbox" class="tick"${id ? ` id="${id}"` : ''} data-task-id="${esc(encodeURIComponent(r.id))}" data-asked="${r.event ? 0 : r.asked || 0}"` +
+  const tick = (r, id = '') => `<input type="checkbox" class="tick"${id ? ` id="${id}"` : ''} data-task-id="${esc(encodeURIComponent(r.id))}" data-asked="${r.event ? 0 : r.asked || 0}"${r.doneAt ? ` data-done="${r.doneAt}"` : ''}` +
     `${r.tasks?.length ? ` data-tasks="${names(r.tasks)}"` : ''}${r.byReply && r.thread ? ` data-thread="${names([r.thread, ...r.aliases])}"` : ''}>`;
   let boxes = 0;
   const row = (r, group = '') => {
@@ -80,7 +80,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     // The heading names the day, except where a group holds several.
     const when = !r.due ? '' : group === 'Overdue' ? `was due ${dueWords(r.due, today)}` : group === 'Later' ? `by ${dueWords(r.due, today)}` : r.due.time ? `by ${clock(r.due.time).replace('Noon', 'noon')}` : '';
     const by = when ? ` <span class="small">${esc(when)}</span>` : '';
-    return `<li class="row"${owner(r.account)}>${tick(r, id)}<div><label for="${id}"><span class="what">${esc(r.text)}</span>${by}</label>${src(r.source)}</div></li>`;
+    return `<li class="row"${owner(r.account)}>${tick(r, id)}<div><label for="${id}"><span class="what">${esc(r.text)}</span>${by}</label>${src(r.source)}${r.again ? `<p class="why">${esc(r.again)}</p>` : ''}</div></li>`;
   };
   // The full list is the task page, a dialog over this one. The side column shows
   // only what comes first; its boxes and the task page's are twins, ticked together.
@@ -93,7 +93,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     const from = r.who || String(r.source?.label || '').replace(/^(?:Email|Text) from |^Your .*|^On your .*|, [^,]*$/g, '');
     return `<li class="row"${owner(r.account)} data-kind="${kind}" data-group="${esc(group)}" data-place="${++place}" data-when="${r.asked || 0}" data-due="${r.due ? `${r.due.date}T${r.due.time || '24:00'}` : ''}" data-who="${esc(from)}"${why ? ' data-aside' : ''}>
       ${tick(r, id)}<div><label for="${id}"><span class="what">${esc(r.text)}</span>${due ? ` <span class="small">${esc(due)}</span>` : ''}</label>
-      ${r.said ? `<p class="said-short">“${esc(r.said)}”</p>` : ''}${why ? `<p class="why">${esc(why)}</p>` : ''}
+      ${r.said ? `<p class="said-short">“${esc(r.said)}”</p>` : ''}${[why, r.again].filter(Boolean).map(x => `<p class="why">${esc(x)}</p>`).join('')}${r.how ? `<p class="small how">${esc(r.how)}</p>` : ''}
       <p class="meta">${src(r.source)}${tag(r.account)}${r.about ? `<span>${esc(r.about)}</span>` : ''}</p></div>
       <button type="button" class="link-btn move"></button></li>`;
   };
@@ -112,8 +112,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     </div></div></div>
   <div class="wrap task-body">
     <p class="small" id="task-note"></p>
-    <ul id="task-list">${actions.groups.flatMap(g => g.rows.map(r => task(r, g.name))).join('')}${actions.aside.map(r => task(r, 'When you can', r.why)).join('')}${actions.ticked.map(r => task(r, 'When you can')).join('')}</ul>
-    <div class="know-list small" id="task-proven" hidden>${actions.doneForYou.map(d => `<p${owner(d.account)}><b>${d.byHand ? 'Done' : 'Done for you'}:</b> ${esc(d.text)}</p>`).join('')}</div>
+    <ul id="task-list">${actions.groups.flatMap(g => g.rows.map(r => task(r, g.name))).join('')}${actions.aside.map(r => task(r, 'When you can', r.why)).join('')}${actions.done.map(r => task(r, 'When you can')).join('')}</ul>
     <p id="task-none" hidden></p>
   </div>
 </dialog>`;

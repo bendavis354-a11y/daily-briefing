@@ -14,7 +14,7 @@ import { conversationIndex } from './tasks.mjs';
 import { isBulkSender, normalizeSubject, possibleAnswer } from './continuity.mjs';
 
 const TZ = 'America/New_York';
-const STORYLINE_DAYS = 14;
+const STORYLINE_DAYS = 14, DONE_DAYS = 14;
 
 const fmt = ms => ms
   ? new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(ms))
@@ -44,9 +44,9 @@ export function lookupIds(tasks, storylines, now = new Date()) {
 export const isBulk = c => c.status === 'fyi' || (!c.benAnswer &&
   (c.latestMessage?.labelIds || []).some(l => ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL', 'CATEGORY_UPDATES', 'CATEGORY_FORUMS'].includes(l)));
 
-export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, now = new Date(), invitations = [], lastActions = [], ticked = new Map(), onPage = {}, cite = null } = {}) {
+export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, now = new Date(), invitations = [], lastActions = [], record = [], settled = new Map(), onPage = {}, cite = null } = {}) {
   const index = conversationIndex(conversations);
-  const tickOn = key => (ticked.has(key) ? ` | BEN TICKED THIS AS DONE ${fmt(ticked.get(key))}` : '');
+  const tickOn = key => settledMark(settled.get(key), fmt);
   // The short name the brief cites a message by (see refs.mjs): "[e12] ".
   const tag = source => { const ref = cite?.tagOf(source); return ref ? `[${ref}] ` : ''; };
   const out = ['# Threads across all of Ben\'s accounts', '',
@@ -66,14 +66,19 @@ export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, n
       'DONE is shown by the mail, texts or calendar: say so if it matters, and do not ask for it again. BEN TICKED IT is his own word that it is done, perhaps by phone or in person: never ask for it again under any id, and write the story as it stands with that done. BEN SAYS NOT DONE means that a sign was wrong. LOOKS DONE is a sign to check. Anything else may still have been done by phone or in person.', '');
     for (const a of lastActions) out.push(`- ${standingOf(a)}: ${a.text} [${a.id}]`);
   }
-  const { ticked: closed = [], notDone = [], aside = [], back = [] } = onPage;
-  // Threads ticked on the page that were never a to-do of their own.
-  const threads = conversations.filter(c => ticked.has(c.conversationKey) && !closed.some(t => t.conversationKey === c.conversationKey));
-  if (closed.length + threads.length + notDone.length + aside.length + back.length) {
+  // Known from earlier runs, or never an action of a brief.
+  const told = new Set(lastActions.map(a => a.id)), live = liveStorylines(storylines, now);
+  const ofStory = (s, e) => e.story === s.id || [e.thread, ...(e.aliases || [])].some(k => k && (s.conversationKeys || []).includes(k));
+  const loose = record.filter(e => !told.has(e.id) && !live.some(s => ofStory(s, e)) && now - e.at < DONE_DAYS * 86400000);
+  if (loose.length) {
+    out.push('', `## Finished in the last ${DONE_DAYS} days`, '', 'Do not ask for these again. If someone now writes that he has not done one of them, say so, with the day he marked it done.', '',
+      ...loose.slice(0, 50).map(e => `- ${doneMark(e)}: ${e.text}${settled.get(e.thread)?.since ? ' (there is a newer message on that thread: weigh it on its own)' : ''}`));
+  }
+  const { notDone = [], aside = [], back = [] } = onPage;
+  if (notDone.length + aside.length + back.length) {
     const said = t => `${t.text}${t.context ? ` ("${oneLine(t.context, 140)}")` : ''}`;
-    out.push('', '## What Ben did on his task page', '', 'His own word. Do not raise again what he ticked or set aside, unless someone has written since.', '',
-      ...closed.map(t => `- BEN TICKED IT (${fmt(Date.parse(t.completedAt))}): ${said(t)}`),
-      ...threads.map(c => `- BEN TICKED IT (${fmt(ticked.get(c.conversationKey))}): "${c.latestMessage?.subject || ''}" from ${who(c.latestMessage?.from)}`), ...notDone.map(t => `- BEN SAYS NOT DONE, although he wrote on the thread: ${said(t)}`),
+    out.push('', '## What Ben did on his task page', '', 'His own word. Do not raise again what he set aside, unless someone has written since.', '',
+      ...notDone.map(t => `- BEN SAYS NOT DONE, although it was marked as done: ${said(t)}`),
       ...aside.map(t => `- SET ASIDE BY BEN: ${said(t)}`), ...back.map(t => `- PUT BACK ON HIS LIST, so do not set it aside: ${said(t)}`));
   }
 
@@ -85,7 +90,7 @@ export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, n
 
   out.push('', '## Storyline check', '',
     'Where the mail stands for each storyline. This outranks the storyline\'s own memory line, which may be out of date.', '');
-  for (const s of liveStorylines(storylines, now)) {
+  for (const s of live) {
     const convos = [...new Set((s.conversationKeys || []).map(k => index.get(k)).filter(Boolean))]
       .sort((x, y) => (y.latestMessage?.internalDate || 0) - (x.latestMessage?.internalDate || 0));
     out.push(`### ${s.id} — ${s.title}`, `memory: ${s.memory}`);
@@ -97,6 +102,11 @@ export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, n
     }
     // Newest three: a long-running storyline collects threads that ended months ago.
     for (const c of convos.slice(0, 3)) out.push(...standing(c, tag));
+    for (const e of record.filter(x => ofStory(s, x)).slice(0, 6)) {
+      const c = e.byHand && convos.find(x => [x.conversationKey, ...(x.aliases || [])].includes(e.thread));
+      const word = c && Math.max(0, ...c.messages.filter(m => !m.fromMe && !m.isAside && m.internalDate > e.upTo).map(m => m.internalDate));
+      out.push(`already done: ${e.text} (${doneMark(e)}${c ? (word ? `; they wrote ${fmt(word)}` : '; no word from them since') : ''})`);
+    }
     if (convos.length > 3) out.push(`(${convos.length - 3} older threads not shown)`);
     out.push('');
   }
@@ -164,6 +174,10 @@ function otherSources({ tagOf, refs, chats = [], events = [], later = [], tasks 
   out.push('');
   return out;
 }
+
+const doneMark = e => `${e.byHand ? 'BEN TICKED IT' : `DONE: ${e.how}`}, ${fmt(e.at)}`;
+/** Added to the name of a thread he has dealt with. */
+export const settledMark = (s, when) => (!s ? '' : ` | ${s.since ? 'AN EARLIER REQUEST HERE: ' : ''}${s.byHand ? 'BEN TICKED THIS AS DONE' : `DEALT WITH: ${s.how},`} ${when(s.at)}${s.since ? '; THERE IS A NEWER MESSAGE' : ''}`);
 
 /** What is known of an action the last brief asked for. */
 export function standingOf({ done, notDone }) {
