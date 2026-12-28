@@ -40,7 +40,7 @@ try {
   sendOut('The first version.');
 
   // The person's copy, set up with version 1.
-  run(at('source'), process.execPath, 'setup/new-person.mjs', at('maria'), '{"name":"Maria","email":"maria@gmail.com","timezone":"America/Chicago"}', 'setup/release.json');
+  run(at('source'), process.execPath, 'setup/new-person.mjs', at('maria'), '{"name":"Maria","email":"maria@gmail.com","timezone":"America/Chicago","sources":["mail","calendar"]}', 'setup/release.json');
   const person = JSON.parse(read('maria/person.json'));
   assert.strictEqual(person.updates.from, `https://github.com/${project()}`);
   person.updates.from = at('source');

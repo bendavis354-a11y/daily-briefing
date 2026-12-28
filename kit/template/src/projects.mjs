@@ -21,6 +21,7 @@
  */
 import { gmailThreadUrl } from './home-account.mjs';
 import { linkOut, sameLink } from './links.mjs';
+import { fileLabel } from './stories.mjs';
 import { localDate, parseDue, spokenWhen } from './when.mjs';
 
 const DAY = 86400000;
@@ -88,7 +89,7 @@ const wroteSince = (w, { refs = {}, threads = {} }) => {
     (threads[r.thread]?.people <= 2 || plain(r.who).split(' ').some(x => words.includes(x)))).sort((a, b) => b.at - a.at)[0];
 };
 
-export const label = (s, now) => (s.kind === 'event' ? `On your calendar, ${spokenWhen(s.at, now, { allDay: s.allDay })}`
+export const label = (s, now) => (s.kind === 'file' ? fileLabel({ title: s.title, fromMe: s.mine, who: s.who, at: s.at }, now) : s.kind === 'event' ? `On your calendar, ${spokenWhen(s.at, now, { allDay: s.allDay })}`
   : `${s.mine ? `Your ${s.kind}` : `${s.kind === 'email' ? 'Email' : 'Text'} from ${s.who}`}, ${spokenWhen(s.at, now)}`);
 
 /** For the analysis step: each project as it stands, what is new in it, and what he does not want. */
@@ -160,7 +161,7 @@ export function resolveProjects(brief, projects, evidence, links = [], { update 
   };
   const hrefOf = r => { const l = r.kind === 'email' && linkOf([r.thread, ...(threads[r.thread]?.aliases || [])]); return l ? gmailThreadUrl(l.viewThreadAccount, l.viewThreadId) : r.link || ''; };
   // What is kept of a message, so that "today" can be worked out afresh each day.
-  const source = r => ({ kind: r.kind, who: r.fromMe ? 'You' : r.kind === 'event' ? r.title : r.who, mine: Boolean(r.fromMe), at: r.at, allDay: Boolean(r.allDay), href: hrefOf(r), ...(r.key ? { key: r.key, calendar: r.calendar || '' } : {}), threads: r.thread ? [r.thread, ...(threads[r.thread]?.aliases || [])] : [] });
+  const source = r => ({ kind: r.kind, who: r.fromMe ? 'You' : r.kind === 'event' ? r.title : r.who, ...(r.kind === 'file' ? { title: r.title } : {}), mine: Boolean(r.fromMe), at: r.at, allDay: Boolean(r.allDay), href: hrefOf(r), ...(r.key ? { key: r.key, calendar: r.calendar || '' } : {}), threads: r.thread ? [r.thread, ...(threads[r.thread]?.aliases || [])] : [] });
   const written = (value, at, most) => {
     const said = String(value || '').trim();
     if (!said) errors.push(`${at}: missing`);
@@ -199,6 +200,7 @@ export function resolveProjects(brief, projects, evidence, links = [], { update 
     if (r?.kind === 'email') return addThread(p, r.thread);
     if (r?.kind === 'text') return addText(p, textOf(r));
     if (r?.kind === 'event') return addEvent(p, r);
+    if (r?.kind === 'file') return r.link ? addLinks(p, [{ url: r.link, title: r.title, kind: 'file', at: r.at }], true) : null;
     if (r?.kind === 'task') { addTask(p, r.task); return threadKey.has(r.thread) && threads[threadKey.get(r.thread)].kind === 'email' ? addThread(p, threadKey.get(r.thread)) : null; }
     if ((brief.items || []).some(i => i.id === name) || p.stories.includes(name)) return p.stories.includes(name) || p.stories.push(name);
     const step = (brief.extraSteps || []).find(s => own(s.id) === name);
@@ -207,8 +209,9 @@ export function resolveProjects(brief, projects, evidence, links = [], { update 
     errors.push(`${at}: "${name}" is not a name in the file you read, the id of a story in "items", or the id of one of "otherActions"`);
   };
   const removePart = (p, name) => {
-    if (refs[name]?.kind === 'link') {
-      p.links = [...p.links.filter(l => sameLink(l.url) !== sameLink(refs[name].url)), { url: refs[name].url, gone: true }];
+    const link = { link: refs[name]?.url, file: refs[name]?.link }[refs[name]?.kind];
+    if (link) {
+      p.links = [...p.links.filter(l => sameLink(l.url) !== sameLink(link)), { url: link, gone: true }];
       return;
     }
     const r = refs[name], gone = { stories: x => x === name, threads: t => namesOf(t).includes(r?.kind === 'email' ? r.thread : name), texts: t => r?.kind === 'text' && t.thread === r.thread && t.at === r.at, events: e => r?.key === e.key, tasks: x => own(x) === name || x === r?.task };

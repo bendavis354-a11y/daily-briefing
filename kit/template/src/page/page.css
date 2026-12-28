@@ -32,6 +32,7 @@ header .wrap { display: flex; flex-direction: column; gap: 14px; }
 .bar .set { display: flex; flex-wrap: wrap; gap: 8px; }
 .check { min-height: 44px; padding: 0 18px; border: 1px solid var(--line); border-radius: 6px; background: var(--cream); color: var(--ink); font-size: 15px; font-weight: 600; }
 
+[data-without~="mail"] .for-mail, [data-without~="calendar"] .for-calendar { display: none !important; }
 @media (max-width: 560px) { .bar { gap: 6px 28px; } .bar > div:last-child { width: 100%; justify-content: space-between; } .bar .small { font-size: 14px; } .bar .check { min-height: 40px; padding: 0 11px; font-size: 14.5px; } }
 
 /* The places. Their names stay in sight while the page scrolls under them. */
@@ -430,6 +431,13 @@ dialog::backdrop { background: var(--cream); }
 dialog h2:focus { outline: none; }
 .start-body [data-step-body] > * + * { margin-top: 14px; }
 .start-body h3 { font-size: 22px; line-height: 1.25; }
+.start-body .reads, .start-body .safety { margin: 12px 0 28px; padding: 0; list-style: none; }
+.reads li { padding: 14px 0; border-top: 1px solid var(--hair); }
+.reads h4 { margin: 0 0 4px; font-size: 17px; }
+.reads h4 span { margin-left: 8px; padding: 2px 9px; border: 1px solid var(--hair); border-radius: 99px; font-size: 13px; font-weight: 500; }
+.reads .on h4 span { border-color: transparent; background: var(--sage); }
+.reads p { margin: 4px 0 0; }
+.safety li { padding: 10px 0; border-top: 1px solid var(--hair); }
 .start-body dl { margin: 0; border-top: 1px solid var(--hair); }
 .start-body dt { padding-top: 12px; font-weight: 700; }
 .start-body dd { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--hair); }

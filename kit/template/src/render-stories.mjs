@@ -30,8 +30,8 @@ import { gmailThreadUrl, openAs } from './home-account.mjs';
 import { linkRoutingJs } from './link-routing.mjs';
 import { appOf } from './links.mjs';
 import { buildActions, buildWeek, calendarForm, clip, dueWords, freshness, gaps, isYours, orderStories, storyOf } from './page-facts.mjs';
-import { anyTrouble, bucketFilter, calendarPage, footerButtons, madeBy, mailPage, mailSide, pageData, startPage, talkPage, troubleNote, watchErrors } from './page-extras.mjs';
-import { version } from './person.mjs';
+import { anyTrouble, bucketFilter, calendarPage, footerButtons, madeBy, mailPage, mailSide, pageData, startPage, talkPage, troubleNote, watchErrors, without } from './page-extras.mjs';
+import { reads, version } from './person.mjs';
 import { storySynopsis } from './synopsis.mjs';
 import { clock, clockAt, dayWord, daysBetween, localDate, localTime, longDay, monthDay, spokenWhen } from './when.mjs';
 
@@ -51,7 +51,7 @@ const src = s => s && s.label ? `<span class="src">${icon(s.kind)}<span>${s.href
 const go = l => ext(l.href, `${icon(l.kind)}<span>${esc(l.label)}</span>`, 'open-link');
 const gos = list => (list || []).map(go).join('');
 const enclosed = files => (files?.length ? `<span class="small attached">Attached to the email: ${esc(files.join(', '))}</span>` : '');
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 const CHEVRON = '<svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 const names = list => esc(list.map(encodeURIComponent).join(' '));
 
@@ -294,7 +294,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     const s = storyOf(item);
     const files = item.files || [];
     const counts = [s.counts.email && plural(s.counts.email, 'email'), s.counts.text && plural(s.counts.text, 'text'),
-      s.counts.event && plural(s.counts.event, 'calendar event'), files.length && plural(files.length, 'file')].filter(Boolean);
+      s.counts.event && plural(s.counts.event, 'calendar event'), s.counts.file && plural(s.counts.file, 'file in Drive', 'files in Drive'), files.length && plural(files.length, 'file')].filter(Boolean);
     if (!counts.length || !(s.questions.length || s.trail.length || s.quiet.length || files.length)) return null;
     const joined = counts.length > 1 ? `${counts.slice(0, -1).join(', ')} and ${counts.at(-1)}` : counts[0];
     const quiet = s.quiet.length ? `<div class="quiet">${fold(`${s.trail.length ? `${s.quiet.length} more` : 'The'} email${s.quiet.length === 1 ? '' : 's'}`,
@@ -389,15 +389,15 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
   const week = buildWeek(page, personal);
   const picked = week[schedule === 'today' ? 0 : 1].date;
   const strip = week.map(d => `<button type="button" class="day" data-day="${d.date}" aria-pressed="${d.date === picked}"><b>${esc(d.name)}</b>
-    ${d.entries.slice(0, 4).map(e => `<span>${e.time ? `<b>${esc(e.time)}</b> ` : ''}${esc(clip(e.text, 60))}</span>`).join('') || '<span>Nothing set</span>'}
+    ${d.entries.slice(0, 4).map(e => `<span>${e.time ? `<b>${esc(e.time)}</b> ` : ''}${esc(clip(e.text, 60))}</span>`).join('') || `<span>${reads('calendar') ? 'Nothing set' : 'Nothing due'}</span>`}
     ${d.entries.length > 4 ? `<span>and ${d.entries.length - 4} more</span>` : ''}</button>`).join('');
   const panels = week.map(d => `<section class="day-panel" data-day="${d.date}" aria-label="${esc(d.title)}"${d.date === picked ? '' : ' hidden'}><h2>${esc(d.title)}</h2>
     ${d.entries.length ? `<div class="events">${d.entries.map(e => `<div class="event"><p class="hours">${esc(e.hours)}</p><h3>${esc(e.title)}</h3>
       ${e.about ? `<p class="small">${esc(e.about)}</p>` : ''}${e.waiting ? '<p class="small">You have not answered this invite.</p>' : ''}
       ${e.clash.length ? `<p class="know"><b>Clash:</b> same time as ${esc(e.clash.join(' and '))}.</p>` : ''}${e.before?.length ? `<p class="know"><b>Before this:</b> ${esc(e.before.join('. '))}.</p>` : ''}${e.note ? `<p class="know">${esc(e.note)}</p>` : ''}
-      ${e.links?.length ? `<div class="open-links">${gos(e.links)}</div>` : ''}${e.href ? ext(e.href, e.link, 'link') : ''}</div>`).join('')}</div>` : '<p>Nothing on your Google calendars.</p>'}
+      ${e.links?.length ? `<div class="open-links">${gos(e.links)}</div>` : ''}${e.href ? ext(e.href, e.link, 'link') : ''}</div>`).join('')}</div>` : `<p>${reads('calendar') ? 'Nothing on your Google calendars.' : 'Nothing is due that day.'}</p>`}
     ${d.declined.length ? `<p class="small">You said no to: ${esc(d.declined.join(', '))}.</p>` : ''}
-    <p class="day-do"><button type="button" class="link-btn open-event">Add an event</button><button type="button" class="link-btn">Open the calendar</button></p></section>`).join('');
+    <p class="day-do for-calendar"><button type="button" class="link-btn open-event">Add an event</button><button type="button" class="link-btn">Open the calendar</button></p></section>`).join('');
 
   const missing = gaps(page, email => acct(email).name);
   const planNames = proposals.map(p => p.title);
@@ -409,12 +409,12 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Daily briefing</title>
-<meta name="claude:search" content="A private daily briefing: the bottom line, the week ahead, one story for each open matter with its sources, tasks to tick off and projects, and the week's mail sorted into buckets.">
+<meta name="claude:search" content="A private daily briefing: the bottom line, the week ahead, one story for each open matter with its sources, and tasks to tick off and projects.">
 <style>@font-face{font-family:'Schibsted Grotesk';font-weight:400 900;src:url(data:font/woff2;base64,${asset('../assets/schibsted-grotesk.woff2').toString('base64')}) format('woff2')}
 ${kitCss()}
 ${asset('page/page.css')}</style>
 </head>
-<body data-written="${esc(meta.generatedAt)}" data-date="${esc(today)}" data-schedule="${esc(schedule || '')}" data-signs="${esc(JSON.stringify((sections.signs || []).filter(s => !s.byHand)))}">
+<body data-without="${without()}" data-written="${esc(meta.generatedAt)}" data-date="${esc(today)}" data-schedule="${esc(schedule || '')}" data-signs="${esc(JSON.stringify((sections.signs || []).filter(s => !s.byHand)))}">
 ${watchErrors}
 <header><div class="wrap">
   <div class="bar"><div><span class="name">Daily briefing</span><span class="date">${esc(longDay(today))}</span></div>
@@ -424,8 +424,8 @@ ${watchErrors}
   <a href="#briefing" data-place="briefing" aria-current="page">Briefing</a>
   <a href="#tasks" data-place="tasks">Tasks <span class="n open-count">${actions.total}</span></a>
   <a href="#projects" data-place="projects" hidden>Projects <span class="n" id="project-count"></span><span class="badge" id="project-new" hidden></span></a>
-  <a href="#mail" data-place="mail">Mail <span class="n" id="mail-new"></span></a>
-  <a href="#calendar" data-place="calendar">Calendar</a>
+  <a href="#mail" data-place="mail" class="for-mail">Mail <span class="n" id="mail-new"></span></a>
+  <a href="#calendar" data-place="calendar" class="for-calendar">Calendar</a>
   <a href="#search" data-place="search" class="to-search" aria-label="Search everything"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 1 0 13a6.5 6.5 0 0 1 0-13z M15.5 15.5L21 21"/></svg><span>Search</span></a>
 </div></nav>
 <main>
@@ -433,7 +433,7 @@ ${watchErrors}
   <div class="band"><div class="wrap">
     <div class="note"${missing.length || anyTrouble() ? '' : ' hidden'}><p id="late" hidden></p>${missing.map(m => `<p>${esc(m)}</p>`).join('')}${troubleNote()}</div>
     <div class="bottom-line"><p>Bottom line</p><h1>${esc(brief.bottomLine)}</h1></div>
-    <div><div class="week" tabindex="0" role="group" aria-label="The week ahead. Pick a day."><div class="days">${strip}</div></div>${panels}
+    <div>${reads('calendar') || week.some(d => d.entries.length) ? `<div class="week" tabindex="0" role="group" aria-label="The week ahead. Pick a day."><div class="days">${strip}</div></div>${panels}` : ''}
       ${proposals.length ? `<section class="plans" id="plans"><h2><button type="button" aria-expanded="false" data-opens="plans-in"><span><b>Maybe a plan:</b> <span id="plan-names">${esc(planNames.join(', '))}</span></span>${CHEVRON}</button></h2>
         <div id="plans-in" hidden><p class="small">These messages seem to suggest a time. Nothing is added until you save it in Calendar.</p><div class="proposals">${proposals.map(proposal).join('')}</div><p id="prop-none" hidden>None left to look at.</p></div></section>` : ''}</div>
   </div></div>
@@ -451,7 +451,7 @@ ${watchErrors}
   </div>
 </div>
 ${taskView}${projectView}${mailPage()}${calendarPage()}${searchView}
-  <footer class="wrap">${madeBy()}<p>${esc(freshness(page))} By itself this page only reads. Your calendar changes only when you save something in it. Version ${version}.</p><p id="link-pref" hidden></p>${sections.projects ? `<p id="project-on" data-off="${sections.projects.off ? 1 : ''}" data-off-at="${sections.projects.offAt || 0}" hidden>Claude does not suggest projects. <button type="button" class="link-btn">Let it suggest them again</button></p>` : ''}${footerButtons()}</footer>
+  <footer class="wrap">${madeBy()}<p>${esc(freshness(page))} By itself this page only reads.${reads('calendar') ? ' Your calendar changes only when you save something in it.' : ''} Version ${version}.</p><p id="link-pref" hidden></p>${sections.projects ? `<p id="project-on" data-off="${sections.projects.off ? 1 : ''}" data-off-at="${sections.projects.offAt || 0}" hidden>Claude does not suggest projects. <button type="button" class="link-btn">Let it suggest them again</button></p>` : ''}${footerButtons()}</footer>
 </main>
 ${startPage()}${talkPage()}
 ${pageData(page, personal, week, finder.older())}

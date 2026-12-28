@@ -1,14 +1,15 @@
 # Daily briefing kit
 
 Sets up a private daily briefing for someone, in their own Claude account: one page, written
-each morning from their Gmail and Google Calendar. This repository holds the kit only. No
+each morning from what they choose to have read: Gmail, Google Calendar, Google Drive, the text
+messages on their Mac, or only some of them. This repository holds the kit only. No
 person's mail, name or key belongs here, and it must be public, because every copy fetches
 its updates from here without signing in.
 
 ## Giving it to someone
 
-Send them the setup page. They connect Gmail, Google Calendar and GitHub and press a button
-that opens Claude with the whole task written out. Claude does the rest, and tests it. The
+Send them the setup page. They connect GitHub and press a button that opens Claude with the whole
+task written out. Claude asks what the briefing may read, does the rest, and tests it. The
 task is `setup/HANDOVER.md`. `npm run page` builds `setup/START.md`, which the button opens,
 and the page as `dist/setup-page.html`; that one is published as a Claude artifact.
 
@@ -17,8 +18,8 @@ and the page as `dist/setup-page.html`; that one is published as a Claude artifa
 - `template/`: the scripts, prompts and page every copy gets. `{{NAME}}`, `{{EMAIL}}` and the
   other blanks are filled in by `setup/new-person.mjs`.
 - `setup/files/`: what a copy gets once, when it is set up, and no update replaces: the
-  updater, the lock (`guard.mjs`, `settings.json`) that stops Claude from sending mail or
-  changing the calendar, a `CLAUDE.md` and a README.
+  updater, the lock (`guard.mjs`, `settings.json`) that stops Claude from reading what was not
+  chosen and from sending or changing anything, a `CLAUDE.md` and a README.
 - `template/prompts/help.md`: what a person's Claude does when they say the briefing did not
   come, or want something changed. `template/src/check.mjs` tells it what is not in order.
 - `setup/project.json`: where this kit lives, and what the page says about its maker: `maker` (a
@@ -36,6 +37,23 @@ npm install
 npm test
 npm run scan
 ```
+
+## What it reads
+
+`template/src/sources.mjs` lists the four sources with what is read, what for, what keeps it safe and what
+it needs. The setup page, the setup itself and the page's Settings all show these words, so they must stay
+true: whoever changes what is read changes them in the same step.
+
+- **Off until chosen.** `new-person.mjs` makes no copy without `sources`, and the setup asks with nothing marked.
+- **Kept in three places:** the lock (`setup/files/guard.mjs`) refuses the tools, `save-connector-results.mjs`
+  passes over results that were not chosen, and `chosen.mjs` drops what is remembered from a source that was switched off.
+- **An update never switches anything on.** A new source starts as off for everyone, and only its owner turns it on.
+- **Texts** come from `setup/mac/`: `install.sh` sets up a small app on the person's Mac, `texts.py` sends the last
+  two days once an hour, scrambled, to the branch `texts` of their own private repository. An update of the kit does not reach
+  the Mac: a new version there needs the line from "Text messages" in `prompts/help.md` once more.
+
+`setup/sources.test.mjs` plays a whole morning with each of the fifteen combinations, and `setup/mac.test.mjs`
+the Mac's part with invented messages. That one runs without a Mac, so try a change there on a real one too.
 
 ## Buckets and choices
 
@@ -100,7 +118,7 @@ version it has. If one fails in a real run, that copy goes back by itself.
 
 Copies in use depend on `setup/release.json` (`version`, `commit`, `changes`, `files`, `trial`),
 on `node setup/new-person.mjs` with `--for` and `--change`, on `src/run-kind.mjs` with the two
-prompts it leads to, on `prompts/help.md`, `src/check.mjs`, `src/buckets.mjs` with `--start` and `src/save-memory.mjs`, on
+prompts it leads to, on `sources` in `person.json`, `setup/mac/` at the version it was installed from, on `prompts/help.md`, `src/check.mjs`, `src/buckets.mjs` with `--start` and `src/save-memory.mjs`, on
 the result line of `update.mjs`, and on the documents in each page's store, `log-` ones included. Keep those working, and keep this repository's name and address.
 
 Whoever can merge here decides what runs in everyone's briefing. Protect the account.

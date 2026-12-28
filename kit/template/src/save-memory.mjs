@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { PROGRAM } from '../update.mjs';
 import { HEALTH_FILE, healthNow, isPublic, repository } from './health.mjs';
+import { reads } from './person.mjs';
 import { STATE_BRANCH, STATE_FILE, decryptState } from './state-store.mjs';
 
 const WT = '/tmp/briefing-memory-wt';
@@ -24,7 +25,7 @@ const quietly = args => { try { git(args); return true; } catch { return false; 
 // The memory is the only copy the next briefing can start from, so check it first.
 try {
   const state = decryptState(fs.readFileSync(STATE_FILE), undefined, STATE_FILE);
-  if (!Object.keys(state.conversations || {}).length) throw new Error('it holds no conversations');
+  if (reads('mail') ? !Object.keys(state.conversations || {}).length : !state.recentRuns?.length) throw new Error(`it holds no ${reads('mail') ? 'conversations' : 'runs'}`);
 } catch (err) {
   console.error(`Refusing to save ${STATE_FILE}: ${err.message}. Run src/run-state-update.mjs first.`);
   process.exit(1);

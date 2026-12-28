@@ -11,7 +11,7 @@ import { essentials, practise } from './practice.mjs';
 
 // Scripts are tried in a copy made for someone, since the template itself has blanks.
 const sample = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'briefing-sample-')), 'copy');
-copyFor(sample, { name: 'Maria', email: 'maria@gmail.com', timezone: 'America/Chicago' });
+copyFor(sample, { name: 'Maria', email: 'maria@gmail.com', timezone: 'America/Chicago', sources: ['mail', 'calendar'] });
 const from = f => import(pathToFileURL(path.join(sample, 'src', f)));
 const { applySorted, mailFinder, remember, sortMail } = await from('buckets.mjs'), { describe, scrub } = await from('trouble.mjs');
 process.removeAllListeners('uncaughtExceptionMonitor'); // a failed check here is nobody's trouble
@@ -46,7 +46,7 @@ for (const { person, threePm } of people) {
     has(r.page, /Joan needs a yes or no on the fence/);
     has(r.page, /<title>Daily briefing<\/title>/);
     has(r.page, /Read for this briefing: 1 mailbox /);
-    hasNot(r.page.replace(/<script[\s\S]*?<\/script>/g, ''), /\btexts\b|email could not be read|Check for updates|Mac helper/);
+    hasNot(r.page.replace(/<script[\s\S]*?<\/script>/g, ''), /Read for this briefing: [^<]*texts|sent (?:any|your) texts|email could not be read|Check for updates|Mac helper/);
     hasNot(r.page.replace(/base64,[A-Za-z0-9+/=]+/g, ''), /\{\{|undefined/);
   });
   ok('the memory is saved to its own branch and opens with their key alone', () => {
@@ -154,7 +154,7 @@ ok('the maker, the link for support and the address are optional and checked', (
   for (const bad of [{ support: 'http://ko-fi.com/robin' }, { support: 'javascript:alert(1)' }, { support: 'https://ko-fi.com/"><b>' }, { maker: "x', y: '" }, { contact: 'robin' }]) assert.throws(() => maker(bad), /setup\/project\.json/);
 });
 ok('the lock lets reading through and nothing that changes, sends or deletes', () => {
-  const guard = input => spawnSync(process.execPath, [file('files/guard.mjs')], { input }).status;
+  const guard = input => spawnSync(process.execPath, [path.join(sample, '.claude/guard.mjs')], { input }).status;
   const status = tool => guard(JSON.stringify({ tool_name: tool }));
   for (const t of ['mcp__Gmail__search_threads', 'mcp__Gmail__get_thread', 'mcp__Google_Calendar__list_events', 'mcp__claude_ai_Gmail__search_threads', 'mcp__claude-artifacts__publish_files', 'mcp__claude-code-remote__send_later']) assert.strictEqual(status(t), 0, t);
   for (const t of ['mcp__Gmail__send_message', 'mcp__Gmail__reply', 'mcp__Gmail__create_draft', 'mcp__Gmail__untrash_thread', 'mcp__claude_ai_Gmail__send_message', 'mcp__Google_Calendar__respond_to_event', 'mcp__Google_Drive__share_file', 'mcp__Slack__post_message', 'mcp__Gmail__budget_', '']) assert.strictEqual(status(t), 2, t);
@@ -174,7 +174,7 @@ ok('the text the setup button opens is the present one', () => {
   if (fs.existsSync(file('START.md'))) assert.ok(fs.readFileSync(file('START.md'), 'utf8') === startText(), 'setup/START.md is old: npm run page, and commit it');
 });
 assert.throws(() => copyFor('/nowhere', { name: `D'Arcy`, email: 'a@b.example', timezone: 'America/Chicago' }), /letters only/);
-assert.throws(() => copyFor('/nowhere', { name: 'Ann', email: 'a@b.example', timezone: 'Central' }), /timezone/);
+assert.throws(() => copyFor('/nowhere', { name: 'Ann', email: 'a@b.example', timezone: 'Central', sources: ['mail'] }), /timezone/);
 passed++;
 fs.rmSync(path.dirname(sample), { recursive: true, force: true });
 console.log(`\n${passed} checks passed.`);

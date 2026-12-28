@@ -14,13 +14,14 @@ Look at all of this before you say anything:
    `ended_reason` and `suspension_reason` say why it stopped.
 3. If the last run did not finish well, or finished without a new page, read it: `get_session`,
    then `list_events` with `kinds` `["assistant", "result"]`.
-4. The connections: a small `search_threads` (`newer_than:1d`) and a `list_events` for today.
+4. The connections, of what {{NAME}} chose: {{#mail}}a small `search_threads` (`newer_than:1d`). {{/mail}}{{#calendar}}A `list_events` for today. {{/calendar}}{{#drive}}A `search_files` for one file. {{/drive}}{{#texts}}For the texts, what `check.mjs` says.{{/texts}}
 5. The page: `get_artifact` with `page.slug` from `person.json`.
 
 | What you find | What to do |
 | --- | --- |
-| Gmail or Calendar does not answer | {{NAME}} opens https://claude.ai/customize/connectors , presses Connect again for that one, with the account {{EMAIL}}, and says "done" |
-| GitHub is not reachable, or runs were skipped for its sake | {{NAME}} opens https://claude.ai/connect-github and signs in again. After three days without GitHub the task turns itself off, so check that it is on |
+| Gmail, Calendar or Drive does not answer | {{NAME}} opens https://claude.ai/customize/connectors , presses Connect again for that one, with the account {{EMAIL}}, and says "done" |
+{{#texts}}| Texts are missing | See "Text messages" |
+{{/texts}}| GitHub is not reachable, or runs were skipped for its sake | {{NAME}} opens https://claude.ai/connect-github and signs in again. After three days without GitHub the task turns itself off, so check that it is on |
 | The task is off or on hold | Turn it on: `update_trigger`, `enabled` true. If the Claude plan ended or was paused, that comes first |
 | The task is gone | Make it again, as the setup did. Its text is in the last run that worked: `list_sessions`, then the first message in `list_events` |
 | The plan's limit was reached | Nothing is broken. The next run works once the limit resets |
@@ -38,9 +39,66 @@ Whoever makes the briefing keeps a public list of problems and mends them for ev
 `node src/trouble.mjs` prints what went wrong in this session and a link that opens a new entry,
 filled in. If it noted nothing, use https://github.com/{{KIT}}/issues/new with a `title` that
 starts with "Problem: " and a `body` of what {{NAME}} saw, in general words. Give {{NAME}} the link and say:
-press the green button there, and everyone can read it. **Never put anything from their mail,
+press the green button there, and everyone can read it. **Never put anything from their mail, texts, files,
 calendar or `person.json` in it**, no names and no addresses, and never send it yourself. When it is mended, the
 new version arrives by itself.
+
+## What it reads: switching something on or off
+
+{{NAME}} chose what is read: {{READS}}. `person.json` holds the choice under `sources` (`mail`,
+`calendar`, `drive`, `texts`), and the lock refuses the rest, here too. Only {{NAME}} changes it. Never
+suggest reading more unless they ask what else there is. What each one reads, what for, what keeps it safe and what it needs is in
+`src/sources.mjs`. Before something is switched on, tell them those lines for it, in full, and wait for a clear yes.
+
+1. **On, for Gmail, Calendar or Drive:** {{NAME}} opens https://claude.ai/customize/connectors , presses
+   Connect for it, with {{EMAIL}}, allows what Google asks, and says "done".
+2. Change `sources` to the whole new list, as in "Change a detail".
+3. The task needs the same connections: {{NAME}} opens https://claude.ai/code/routines and "Daily
+   briefing", opens the menu beside its name, presses **Edit**, adds it or takes it off under **Connectors** (it may
+   be under **Advanced settings**) and presses **Save changes**.
+4. **Text messages:** see the next part.
+5. **Calendar, on:** the page may need its calendar: see "My calendar page does not work".
+6. Look at it after the next run, or start one with `fire_trigger` and the text `FULL`.
+
+What was switched off is not read from the next run on, and what is remembered from it goes: the emails, events or texts
+themselves and the tasks that came from them. A story already written stays until it is over. If {{NAME}} wants all of it gone now, offer
+to start afresh without any memory: {{NAME}} deletes the branch `claude/briefing` at https://github.com/OWNER/REPO/branches .
+
+## Text messages
+
+A Mac sends them; nothing else can. It has to have the messages itself: on the iPhone that is Settings, the name at the top, iCloud, Messages, and for
+green messages Settings, Apps, Messages, Text Message Forwarding. It does not work with only an iPhone, with
+Android or with WhatsApp: say so before anyone starts.
+
+**On:** first `texts` must be among the `sources` on `main`. Then {{NAME}} does this once, on that Mac:
+
+1. Open **Terminal**: press Command and the space bar, type `Terminal`, press Return.
+2. Copy this line, paste it there and press Return. Fill in the repository, and for COMMIT the `commit` in `kit.json`. If that is
+   empty, take the one from `https://raw.githubusercontent.com/{{KIT}}/main/setup/release.json`:
+
+   ```bash
+   bash -c "$(curl -fsSL https://raw.githubusercontent.com/{{KIT}}/COMMIT/setup/mac/install.sh)" texts {{KIT}} COMMIT OWNER/REPO
+   ```
+3. Follow what it says. It opens each page and window itself: a key on GitHub, with **Allow write access**
+   ticked, and **Full Disk Access** for "Briefing Texts". It ends by saying how many messages were sent.
+
+Give it as one line in a block of its own. Read `setup/mac/install.sh` and `setup/mac/texts.py` in the kit if they ask what it does or if it stops:
+`last.json` in `~/Library/Application Support/Daily Briefing` on the Mac says why in one word, without any message.
+
+| `check.mjs` says | What to do |
+| --- | --- |
+| The Mac has not sent texts for a while | It is off, asleep or offline. It sends again within the hour once it is on. If it is on, use the line above again: it finds out what is wrong and asks for nothing that still works |
+| They cannot be opened | The key of the memory has changed. Use the line above again |
+
+The Mac sends about once an hour while it is awake. For a briefing at six in the morning it should have been on the evening before.
+
+**Off:** take `texts` out of `sources`. Within an hour the Mac takes the last messages off GitHub and sends no more. To take the
+helper itself away, {{NAME}} pastes this in Terminal on that Mac and then presses **Delete** beside "Briefing texts" on the
+page that opens:
+
+```bash
+bash ~/Library/Application\ Support/Daily\ Briefing/install.sh --remove
+```
 
 ## Buckets, and "sort my mail again"
 
@@ -105,7 +163,8 @@ calendar page does it in two presses. Never try the calendar out yourself.
 
 ## The lock
 
-`.claude/guard.mjs` stops every tool that could send mail or change the calendar. It works
+`.claude/guard.mjs` stops every tool that could send, change or delete something, and every reading that
+{{NAME}} did not choose. It works
 only if the task itself holds this repository, and no other. If `check.mjs` says it was off:
 
 1. {{NAME}} opens https://claude.ai/code/routines and "Daily briefing";
@@ -121,7 +180,7 @@ Then run it once and look again. Even without the lock the task's own text forbi
 Make it private at once: `gh api -X PATCH repos/OWNER/REPO -F private=true`. If that is
 refused, {{NAME}} opens https://github.com/OWNER/REPO/settings , goes to the bottom, and
 presses **Change visibility**, then **Change to private**. Check it. Then say plainly that
-the briefing's memory, a summary of their mail, could be read by others until now.
+the briefing's memory, a summary of what was read for them, could be read by others until now.
 
 ## Another time, a second run, a pause, a stop
 
@@ -141,18 +200,18 @@ them. Those wishes go to whoever gave them the briefing.
 
 ## Change a detail
 
-The name, address, time zone, pronouns, other calendars or the page, if it is a new one.
+The name, address, time zone, pronouns, other calendars, what is read, or the page, if it is a new one.
 
 1. `node update.mjs --kit /tmp/kit`
 2. `node /tmp/kit/setup/new-person.mjs --change . '{"timezone":"America/Denver"}' /tmp/kit/release.json`
-   with only what changes: `name`, `otherNames`, `email`, `timezone`, `pronouns`, `calendars`.
+   with only what changes: `name`, `otherNames`, `email`, `timezone`, `pronouns`, `calendars`, `sources`.
    For a new page, change `page` in `person.json` by hand afterwards.
 3. Commit it on a new branch, push that, and open a pull request with
    `gh api repos/OWNER/REPO/pulls -f title="…" -f head=BRANCH -f base=main`.
 4. {{NAME}} opens the link, presses **Merge pull request**, then **Confirm merge**. It counts
    from the next run. For another time zone, change the task's `cron_expression` too.
 
-If the mail address changes, Gmail and Calendar must be connected with the new account.
+If the mail address changes, everything from Google must be connected with the new account.
 
 ## Updates
 
@@ -165,5 +224,5 @@ change `node update.mjs` to `node update.mjs --stay` in the task's text, and bac
 Ask once if they are sure: it cannot be undone. Then `delete_trigger`. The page:
 `delete_artifact`, or they delete it at https://claude.ai/code/artifacts . The repository:
 https://github.com/OWNER/REPO/settings , at the bottom, **Delete this repository**. Only
-they can do that. Gmail and Calendar can be disconnected at
-https://claude.ai/customize/connectors .
+they can do that. If their Mac sends texts, take the helper away first: see "Text messages", **Off**. What was
+connected can be disconnected at https://claude.ai/customize/connectors .

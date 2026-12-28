@@ -11,7 +11,10 @@ import { loadDurableState } from './state-store.mjs';
 import { scanConfiguredMailboxes, loadConnectorMessages, personalToRead } from './gmail-api.mjs';
 import { dedupeMessages, groupConversations, reconcileThreadStatus, isBulkSender, possibleAnswer } from './continuity.mjs';
 import { isConnectorAccount, loadAccounts } from './accounts.mjs';
-import { loadImessageExport, tokenExpiryWarning, REPAIR_COMMAND, LAGGING_AFTER_HOURS } from './imessage-store.mjs';
+import { onlyChosen } from './chosen.mjs';
+import { loadDriveFiles } from './drive-files.mjs';
+import { loadImessageExport, LAGGING_AFTER_HOURS } from './imessage-store.mjs';
+import { reads, sources } from './person.mjs';
 import { isSetAside, carryForwardTasks, answeredInAnotherChat, applyReplyCompletions, retainTasks, dedupeTasks, extractReplyObservations, conversationIndex } from './tasks.mjs';
 import { messageHome, threadLinks, threadFiles } from './home-account.mjs';
 import { attachedTo, bestLinks, linksInEvent, linksInText } from './links.mjs';
@@ -73,7 +76,7 @@ const NY_OFFSET = nyOffset(now);
 // describe has moved. A run before 3 PM covers today instead, and an update keeps
 // to the day of the briefing it updates. BRIEFING_SCHEDULE_DAY overrides both.
 const updating = process.argv.includes('--update');
-const assistantState = loadState();
+const assistantState = onlyChosen(loadState());
 if (updating && !assistantState.lastBrief?.brief) {
   console.error('There is no briefing to update. Write a full one: see prompts/routine-prompt.md');
   process.exit(1);
@@ -110,9 +113,6 @@ function loadState() {
 // Plaintext copy for the agent's analysis step (storylines, patterns, tasks).
 fs.writeFileSync('/tmp/current-state.json', JSON.stringify(assistantState, null, 2));
 
-// No Drive token is minted any more: memory lives in state.enc and the iMessage
-// export in imessages.enc, both on the deploy branch. Nothing else read Drive.
-
 const priorConvos = assistantState.conversations || {};
 const ignoredKeys = new Set(Object.keys(assistantState.ignoredConversations || {}));
 const snoozedKeys = new Set(
@@ -121,24 +121,22 @@ const snoozedKeys = new Set(
     .map(([k]) => k)
 );
 
-// ── STEP 2B: Load iMessage export ─────────────────────────────────────────────
-// Read from the repo (imessages.enc on the deploy branch), not Drive. See
-// imessage-store.mjs for why the Drive path could never have worked.
-console.log('STEP 2B: Loading iMessage export…');
-const imessageResult = loadImessageExport({ now });
+// ── STEP 2B: Texts ───────────────────────────────────────────────────────────
+// Sent by the Mac to a branch of this repository, if {{NAME}} chose to have them read.
+console.log(`This briefing may read: ${sources.join(', ')}`);
+const imessageResult = reads('texts') ? loadImessageExport({ now }) : { data: null, status: 'off', ageHours: null };
 const imessageData = imessageResult.data;
 const imessageStatus = imessageResult.status;
 const imessageAgeHours = imessageResult.ageHours;
 
 if (imessageStatus === 'fresh') {
-  console.log(`iMessage export loaded from ${imessageResult.source}: ${imessageData.messages?.length || 0} messages, exported ${imessageData.exportedAt} (${imessageAgeHours.toFixed(1)}h old)`);
+  console.log(`Texts: ${imessageData.messages?.length || 0}, sent by the Mac ${imessageAgeHours.toFixed(1)} hours ago`);
 } else if (imessageStatus === 'stale') {
-  const age = imessageAgeHours != null ? `${imessageAgeHours.toFixed(1)}h old` : 'undated';
-  console.log(`iMessage export is stale (${age}, exported at ${imessageData?.exportedAt || 'unknown'})`);
+  console.log(`WARN the Mac last sent texts ${imessageData?.exportedAt || 'at an unknown time'}, too long ago to use them`);
 } else if (imessageStatus === 'error') {
-  console.error(`iMessage export failed to decrypt: ${imessageResult.error}`);
-} else {
-  console.log(`iMessage export unavailable (${imessageResult.error || 'not found'}) — continuing without iMessages`);
+  console.error(`WARN the texts could not be opened: ${imessageResult.error}`);
+} else if (imessageStatus === 'missing') {
+  console.log('WARN the Mac has not sent any texts yet');
 }
 
 // ── STEP 3: Scan Gmail ────────────────────────────────────────────────────────
@@ -170,8 +168,8 @@ for (const r of mailboxResults) {
   console.log(`  ${r.account.email}: ${r.messages.length} messages, ${sent} sent by {{NAME}}`);
 }
 const oauthMessages = mailboxResults.flatMap(r => r.messages);
-const connectorMessages = loadConnectorMessages();
-if (!connectorMessages.length) console.warn('WARN no personal mail was supplied — say so in the bottom line');
+const connectorMessages = reads('mail') ? loadConnectorMessages() : Object.assign([], { incomplete: [] });
+if (reads('mail') && !connectorMessages.length) console.warn('WARN no personal mail was supplied — say so in the bottom line');
 const allMessages = [...oauthMessages, ...connectorMessages];
 console.log(`Raw messages: ${allMessages.length} (oauth=${oauthMessages.length}, connector=${connectorMessages.length})`);
 
@@ -273,7 +271,7 @@ for (const account of accounts) {
 
 // His personal calendar, saved by the agent from the Calendar connector. The same
 // meeting is often on a work calendar too, so only what is missing is added.
-const connectorEvents = loadConnectorEvents();
+const connectorEvents = reads('calendar') ? loadConnectorEvents() : [];
 for (const { event, calendar } of connectorEvents) {
   const e = buildEvent(event, calendar);
   calendarsRead.add(calendar.id);
@@ -288,6 +286,10 @@ for (const { event, calendar } of connectorEvents) {
   if (Date.parse(e.end || e.start) > now && Date.parse(e.start) < addDays(now, 30) && missingFrom(upcoming)) upcoming.push({ ...e, readOnly: isImported(calendar.id) });
 }
 console.log(`Personal calendar: ${connectorEvents.length} events supplied`);
+
+// ── STEP 4B: Files in Google Drive ────────────────────────────────────────────
+const drive = reads('drive') ? loadDriveFiles({ mine: benEmails, now }) : { read: false, files: [] };
+if (reads('drive')) console.log(drive.read ? `Drive: ${drive.files.length} files changed lately or with a comment waiting` : 'WARN Google Drive was not read — say so in the bottom line');
 
 scheduleEvents.sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
 weekEvents.sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
@@ -621,8 +623,7 @@ if (imessageData && imessageStatus === 'fresh') {
       handle: '',
       chat: 'system',
       date: now.toISOString(),
-      summary: `iMessage export is ${imessageAgeHours.toFixed(1)}h old (uploaded ${imessageData.exportedAt}); ` +
-        `texts after that are not in this brief. The Mac has not uploaded since — it may be asleep.`,
+      summary: `The Mac last sent texts ${imessageAgeHours.toFixed(1)} hours ago (${imessageData.exportedAt}). Later ones are not in this brief. It may be asleep.`,
       priority: 'low',
       needsReply: false,
       todoText: null
@@ -750,71 +751,6 @@ if (imessageData && imessageStatus === 'fresh') {
       });
     }
   }
-} else if (imessageStatus === 'stale') {
-  const ageDays = imessageAgeHours != null ? (imessageAgeHours / 24).toFixed(1) : '?';
-  imessageSection.push({
-    id: 'imsg-stale-notice',
-    sender: 'System',
-    handle: '',
-    chat: 'system',
-    date: now.toISOString(),
-    summary: `iMessage export is stale — last upload ${imessageData?.exportedAt || 'unknown'} (${ageDays} days ago). ` +
-      `The Mac exporter has stopped. On the Mac, run: ${REPAIR_COMMAND}`,
-    priority: imessageAgeHours != null && imessageAgeHours > 48 ? 'high' : 'low',
-    needsReply: false,
-    todoText: null
-  });
-} else if (imessageStatus === 'error') {
-  imessageSection.push({
-    id: 'imsg-error-notice',
-    sender: 'System',
-    handle: '',
-    chat: 'system',
-    date: now.toISOString(),
-    summary: `iMessage export could not be decrypted (${imessageResult.error}). ` +
-      `The Mac exporter is running, but its encryption_key does not match this ` +
-      `environment's key (STATE_ENCRYPTION_KEY, or BRIEFING_PASSWORD when unset). ` +
-      `On the Mac, run: ${REPAIR_COMMAND}`,
-    priority: 'high',
-    needsReply: false,
-    todoText: null
-  });
-}
-
-// Token expiry is the likeliest scheduled failure in the whole chain, and the
-// only one that can be caught BEFORE it bites. Warned on any export that
-// carries the date, stale ones included, and raised as an action item so it
-// lands on the checklist rather than only in the texts section.
-const tokenWarning = tokenExpiryWarning(imessageData, now);
-if (tokenWarning) {
-  const { daysLeft } = tokenWarning;
-  const overdue = daysLeft <= 0;
-  imessageSection.unshift({
-    id: 'imsg-token-expiry',
-    sender: 'System',
-    handle: '',
-    chat: 'system',
-    date: now.toISOString(),
-    summary: overdue
-      ? `The Mac exporter's GitHub token has EXPIRED. Texts have stopped. On the Mac, run: ${REPAIR_COMMAND}`
-      : `The Mac exporter's GitHub token expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'}. ` +
-        `Make a new one with Contents: Read and write and Expiration "No expiration", so this is the last time, then set it as github_token ` +
-        `in ~/.config/daily-briefing/imessage-export.json.`,
-    priority: daysLeft <= 7 ? 'high' : 'medium',
-    needsReply: false,
-    todoText: null
-  });
-  todos.push({
-    id: 'todo-imsg-token-expiry',
-    priority: daysLeft <= 7 ? 'high' : 'medium',
-    text: overdue
-      ? 'Renew the expired GitHub token for the Mac iMessage exporter'
-      : `Renew the Mac iMessage exporter's GitHub token (${daysLeft} days left)`,
-    context: 'Without it the Mac stops publishing texts and the briefing loses them silently. Pick "No expiration" for the new one, and this will not come back.',
-    status: 'open',
-    origin: 'imessage'
-  });
-  console.log(`Token expiry warning: ${daysLeft} days left`);
 }
 
 console.log(`iMessages: scanned=${imessagesScanned}, actionable=${imessagesActionable}`);
@@ -942,7 +878,7 @@ const mail = sortMail({
   threadOf: c => linksFor.get(c)?.viewThreadId
 });
 fs.writeFileSync(SORT_FILE, sortText(mail, choices.moves));
-const cite = buildRefs({ conversations, texts: freshTexts, events: [...weekEvents, ...laterEvents], tasks: todos.filter(t => !isOwn(t) && !(t.later?.until > scheduleISO)), benEmails });
+const cite = buildRefs({ conversations, texts: freshTexts, events: [...weekEvents, ...laterEvents], tasks: todos.filter(t => !isOwn(t) && !(t.later?.until > scheduleISO)), files: drive.files, benEmails });
 // An update is a small change to a briefing, not the briefing he last read.
 const lastBriefAt = Math.max(0, ...(assistantState.recentRuns || []).filter(r => r.kind !== 'update').map(r => Date.parse(r.completedAt) || 0));
 const partOf = id => [...lastActions, ...pastActions].find(a => a.id === id) || todos.find(t => t.id === id) || listed.find(i => `todo-${i.conversationKey}` === id);
@@ -957,23 +893,23 @@ fs.writeFileSync('/tmp/threads.md', wishesText(choices) + buildDigest(conversati
     aside: todos.filter(t => ticks.moved.get(t.id)?.aside && ticks.moved.get(t.id).at >= (Date.parse(t.askedAt || '') || 0)),
     back: todos.filter(t => t.wanted && !isOwn(t) && !t.later && t.status !== 'completed')
   },
-  cite: { ...cite, chats, events: weekEvents, later: laterEvents, tasks: todos }
+  cite: { ...cite, chats, events: weekEvents, later: laterEvents, tasks: todos, files: drive.files, reads }
 }));
 fs.writeFileSync('/tmp/refs.json', JSON.stringify({ now: now.toISOString(), refs: cite.refs, threads: cite.threads, mine: benEmails, settled: Object.fromEntries(settled), calendars: [...calendarsRead] }));
 fs.writeFileSync('/tmp/own-answers.json', JSON.stringify(answerIndex(conversations)));
 // What merge-narrative checks a proposed action against: the event it corrects,
 // the page it opens, the number it rings.
 fs.writeFileSync(EVENTS_FILE, JSON.stringify(upcoming, null, 1));
-fs.writeFileSync(SOURCES_FILE, JSON.stringify(sourceIndex([...allMessages.map(m => m.body), ...(imessageData?.messages || []).map(m => m.text)])));
+fs.writeFileSync(SOURCES_FILE, JSON.stringify(sourceIndex([...allMessages.map(m => m.body), ...(imessageData?.messages || []).map(m => m.text), ...drive.files.map(f => f.link)])));
 for (const e of [...weekEvents, ...scheduleEvents, ...invitations]) e.who = cite.refs[cite.tagOf(e)]?.who || guestNames(e, benEmails, new Map());
 // ── What to read before writing ──────────────────────────────────────────────
 const toRead = personalToRead(activeConvos, connectorMessages.incomplete, updating ? Date.parse(assistantState.lastBrief.writtenAt) - 600000 : lastBriefAt || now - 2 * 86400000, isBulk);
 if (toRead.length) console.log(`READ IN FULL with get_thread, then save and run this step once more: ${toRead.join(', ')}`);
 if (updating) {
-  const update = buildUpdate({ last: assistantState.lastBrief, conversations, texts: freshTexts, upcoming, calendars: [...calendarsRead], lastActions, settled, projectPart, ownPart, started: projects.list.filter(isNew).length, alerts: assistantState.alerts, tagOf: cite.tagOf, now });
+  const update = buildUpdate({ last: assistantState.lastBrief, conversations, texts: freshTexts, files: drive.files, upcoming, calendars: [...calendarsRead], lastActions, settled, projectPart, ownPart, started: projects.list.filter(isNew).length, alerts: assistantState.alerts, tagOf: cite.tagOf, now });
   fs.writeFileSync('/tmp/update.md', wishesText(choices) + update.text);
   fs.writeFileSync('/tmp/update.json', JSON.stringify({ last: assistantState.lastBrief, watch: watched, changed: update.changed }));
-  const changed = mail.memory.mark !== assistantState.sorting?.mark;
+  const changed = reads('mail') && mail.memory.mark !== assistantState.sorting?.mark;
   console.log(update.news ? `UPDATE: ${update.news} new. READ /tmp/update.md, then follow prompts/update-prompt.md`
     : changed ? 'UPDATE: ONLY THE BUCKETS CHANGED. Sort the mail as below, then write {} as the brief and go on from step 4.' : 'UPDATE: NOTHING NEW. Stop here: publish nothing.');
 } else {
@@ -982,7 +918,7 @@ if (updating) {
 }
 
 if (mail.open.length || mail.tell.length) console.log(`SORT ${mail.open.length} messages into the buckets and write a line for ${mail.tell.length} conversations: read ${SORT_FILE}, write /tmp/sorted.json, run src/sort-mail.mjs`);
-else console.log('SORT: every message has its bucket and its line.');
+else if (reads('mail')) console.log('SORT: every message has its bucket and its line.');
 if (choices.state === 'unread' || choices.state === 'off') console.warn(`WARN the choices made on the page were ${choices.state === 'off' ? 'not kept: the page has no store. See "The page does not keep choices" in prompts/help.md' : 'not read, so the ones from last time count'}`);
 
 // Observed {{NAME}}-replies (correspondent + latency) for the habit profile.
@@ -1008,6 +944,8 @@ const briefing = {
     liveUrl,
     // How far each source was read, for the line at the foot of the page.
     sources: {
+      chosen: sources,
+      drive: { read: drive.read, files: drive.files.length },
       mailboxes: mailboxResults.map(m => m.account.email),
       personalMail: connectorMessages.length > 0,
       personalCalendar: connectorEvents.length > 0,

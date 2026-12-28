@@ -12,6 +12,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { copyFor } from './new-person.mjs';
+import { IDS } from '../template/src/sources.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HOUR = 3600000;
@@ -30,7 +31,7 @@ export function workshop(person, { maker } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'briefing-practice-'));
   const home = path.join(dir, 'home'), work = path.join(home, 'daily-briefing'), tmp = path.join(dir, 'tmp');
   for (const d of [home, tmp]) fs.mkdirSync(d, { recursive: true });
-  copyFor(work, person);
+  copyFor(work, { sources: ['mail', 'calendar'], ...person });
   if (maker) fs.writeFileSync(path.join(work, 'src/maker.mjs'), `export const maker = ${JSON.stringify({ kit: 'example/kit', name: '', support: '', contact: '', ...maker })};\n`);
   const prompts = Object.fromEntries(fs.readdirSync(path.join(work, 'prompts')).map(f => [f, fs.readFileSync(path.join(work, 'prompts', f), 'utf8')]));
   for (const f of fs.readdirSync(path.join(work, 'src')).filter(n => n.endsWith('.mjs'))) {
@@ -52,10 +53,10 @@ export function workshop(person, { maker } = {}) {
   // The session was started in the folder above, so its record is filed under that one.
   const record = path.join(home, '.claude/projects', home.replace(/[^A-Za-z0-9]/g, '-'));
   fs.mkdirSync(record, { recursive: true });
-  /** What the tools gave back, as the session writes it down. `choices` is what the page's store holds. */
+  /** What the tools gave back, as the session writes it down: `{ asked, files }` is a search in Drive. `choices` is what the page's store holds. */
   const received = (results, choices = null) => {
     const line = content => JSON.stringify({ timestamp: new Date().toISOString(), message: { content: [content] } });
-    const said = results.map((r, i) => line({ type: 'tool_result', tool_use_id: `toolu_${i}`, content: [{ type: 'text', text: JSON.stringify(r) }] }));
+    const said = results.flatMap(({ asked, ...r }, i) => [...(asked ? [line({ type: 'tool_use', id: `toolu_${i}`, name: 'mcp__Google_Drive__search_files', input: { query: asked } })] : []), line({ type: 'tool_result', tool_use_id: `toolu_${i}`, content: [{ type: 'text', text: JSON.stringify(r) }] })]);
     if (choices) {
       const docs = Object.entries(choices).map(([id, data]) => JSON.stringify({ data, id, updatedAt: new Date().toISOString(), version: 1 }).replace(/</g, '\\u003c'));
       said.push(line({ type: 'tool_use', id: 'toolu_db', name: 'mcp__claude-artifacts__db_list', input: { slug: 'x', collection: 'choices' } }),
@@ -65,8 +66,16 @@ export function workshop(person, { maker } = {}) {
     }
     fs.writeFileSync(path.join(record, 'session.jsonl'), said.join('\n'));
   };
+  /** What a Mac would send (setup/mac/texts.py): one sealed file on a branch without a past. */
+  const sendTexts = messages => {
+    const at = path.join(tmp, 'texts.enc'), git = (args, input) => execFileSync('git', args, { cwd: work, env: { ...env }, input, stdio: ['pipe', 'pipe', 'pipe'] }).toString().trim();
+    fs.writeFileSync(path.join(tmp, 'texts.json'), JSON.stringify({ exportedAt: new Date().toISOString(), windowHours: 48, messages }));
+    run(process.execPath, ['--input-type=module', '-e', `import fs from 'node:fs'; const { encryptState } = await import(${JSON.stringify(pathToFileURL(path.join(work, 'src/state-store.mjs')).href)}); fs.writeFileSync(${JSON.stringify(at)}, encryptState(JSON.parse(fs.readFileSync(${JSON.stringify(path.join(tmp, 'texts.json'))}, 'utf8'))));`]);
+    const tree = git(['mktree'], `100644 blob ${git(['hash-object', '-w', at])}\ttexts.enc\n`);
+    git(['push', '-q', '--force', 'origin', `${git(['commit-tree', tree, '-m', 'x'])}:refs/heads/texts`]);
+  };
   const read = f => fs.readFileSync(path.join(tmp, f), 'utf8');
-  return { dir, work, tmp, prompts, run, node, received, read, page: () => fs.readFileSync(path.join(work, 'dist/stories.plain.html'), 'utf8'), close: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  return { dir, work, tmp, prompts, run, node, received, sendTexts, read, page: () => fs.readFileSync(path.join(work, 'dist/stories.plain.html'), 'utf8'), close: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
 /** What a fresh session finds: only what was saved to the repository, and a download of the main branch alone. */
@@ -156,6 +165,84 @@ export async function practise(person, { keep = '' } = {}) {
     return out;
   } catch (err) {
     err.message = `${err.message}\n${err.stdout || ''}\n${err.stderr || ''}`;
+    throw err;
+  } finally { shop.close(); }
+}
+
+/** Something of each source that can be told apart on the page, in the digest and in the memory. */
+export const SIGNS = { mail: 'gate hinges', calendar: 'Planting day', drive: 'Greenhouse budget', texts: 'folding chairs' };
+
+/**
+ * A first briefing and an update for someone who chose these sources. What was not chosen lies
+ * ready as well, and must not be used: not on the page, not in the files the run reads, not in the memory.
+ */
+export async function practiseWith(person, sources) {
+  const shop = workshop({ ...person, sources, calendars: [] }), { work, tmp, node, run, received, sendTexts } = shop;
+  const now = Date.now(), me = person.email, iso = ms => new Date(ms).toISOString(), out = { sources };
+  const need = (yes, what) => { if (!yes) throw new Error(`the practice run with ${sources.join(', ')} failed: ${what}`); };
+  const { decryptState } = await import(pathToFileURL(path.join(work, 'src/state-store.mjs')));
+  const mail = (id, body, at) => ({ id, messageCount: 1, messages: [{ id: `m${id}`, threadId: id, sender: 'Joan Reyes <joan@farm.example>', toRecipients: [me], subject: SIGNS.mail, snippet: body, plaintextBody: body, date: iso(at), labelIds: ['INBOX'] }] });
+  const drive = (id, at, more) => ({ id, title: SIGNS.drive, mimeType: 'application/vnd.google-apps.spreadsheet', modifiedTime: iso(at), lastModifyingUserEmail: 'tomas@seed.example', lastModifyingUserName: 'Tomas Berg', viewUrl: `https://docs.google.com/spreadsheets/d/${id}/edit?usp=drivesdk`, ...more });
+  const text = (id, body, at) => ({ id, chat_id: '+15550104477', chat_name: '', handle: '+15550104477', sender_name: 'Rosa Lind', is_from_me: false, date: iso(at), text: body });
+  const event = (summary, hours) => ({ summary, status: 'confirmed', start: { dateTime: iso(now + hours * HOUR) }, end: { dateTime: iso(now + (hours + 1) * HOUR) } });
+  const only = (what, where) => { for (const id of IDS) need(what.includes(SIGNS[id]) === sources.includes(id), `${SIGNS[id]} ${sources.includes(id) ? 'is missing from' : 'was not chosen but is in'} ${where}`); };
+  const words = html => html.replace(/base64,[A-Za-z0-9+/=]+/g, '').replace(/<style>[\s\S]*?<\/style>/g, '');
+  const briefFile = path.join(tmp, 'brief.json');
+  const lines = () => {
+    const sort = shop.read('sort.md'), answer = {}, ids = [...sort.matchAll(/^- ([\w-]+): /gm)].map(m => m[1]);
+    const toSort = [...sort.matchAll(/^(s\w+) \| /gm)].map(m => m[1]);
+    if (toSort.length) answer[ids[0]] = toSort;
+    answer.lines = Object.fromEntries([...sort.matchAll(/^## (s\w+) /gm)].map(m => [m[1], 'Joan asks about the gate and wants to hear which one it should be.']));
+    fs.writeFileSync(path.join(tmp, 'sorted.json'), JSON.stringify(answer));
+    if (toSort.length || Object.keys(answer.lines).length) node('sort-mail', path.join(tmp, 'sorted.json'));
+  };
+  const refs = () => Object.values(JSON.parse(shop.read('refs.json')).refs);
+  const step = () => { node('merge-narrative', briefFile); run('npm', ['run', '--silent', 'build']); };
+  try {
+    sendTexts([text(1, `Can you bring the ${SIGNS.texts} on Friday?`, now - 3 * HOUR)]);
+    received([{ threads: [mail('t1', `Which ${SIGNS.mail} do you want?`, now - 20 * HOUR)] }, { summary: me, events: [event(SIGNS.calendar, 26)] },
+      { asked: "modifiedTime > 'x'", files: [drive('d1', now - 5 * HOUR), drive('old', now - 200 * HOUR, { title: 'Too old' })] }, { asked: "followUp = 'actionitems'", files: [drive('d1', now - 5 * HOUR)] }], {});
+    node('save-connector-results', '--fresh');
+    out.log = node('run-full-briefing');
+    need(!/\bWARN\b/.test(out.log), `it warns: ${out.log.match(/.*WARN.*/)?.[0]}`);
+    out.digest = shop.read('threads.md');
+    only(out.digest, 'what the run reads');
+    need(!out.digest.includes('Too old'), 'an old file is listed');
+    if (sources.includes('mail')) lines();
+    const cited = refs().filter(r => ['email', 'text', 'event', 'file'].includes(r.kind)).map(r => r.ref);
+    fs.writeFileSync(briefFile, JSON.stringify({ bottomLine: 'A practice day.', keyPoints: [], otherDevelopments: [], items: [{ id: 'practice', title: 'Practice', synopsis: 'A story that rests on everything there is.', account: me, status: 'action_required', priority: 3, development: 'Something happened.', action: 'Look at it', memory: 'Practice.', conversationKeys: [], sources: { development: cited }, steps: [{ id: 'look', text: 'Look at it', from: cited[0] }], trail: cited.map(from => ({ from, text: 'did something.' })) }] }));
+    step();
+    out.page = shop.page();
+    only(words(out.page), 'the page');
+    need(!/\{\{|undefined|NaN/.test(words(out.page).replace(/<script>[\s\S]*?<\/script>/g, '')), 'the page has a gap');
+    node('run-state-update');
+    node('save-memory');
+    const kept = JSON.stringify(decryptState(fs.readFileSync(path.join(work, 'state.enc'))));
+    for (const id of IDS.filter(x => !sources.includes(x))) need(!kept.includes(SIGNS[id]), `${SIGNS[id]} was not chosen but is remembered`);
+
+    // Nothing new, and then something new in each.
+    freshStart(shop);
+    out.quiet = node('run-full-briefing', '--update');
+    need(/NOTHING NEW/.test(out.quiet), 'an update without news was not quiet');
+    sendTexts([text(1, `Can you bring the ${SIGNS.texts} on Friday?`, now - 3 * HOUR), text(2, 'Second news by text?', Date.now() + 1000)]);
+    received([{ threads: [mail('t1', `Which ${SIGNS.mail} do you want?`, now - 20 * HOUR), mail('t2', 'Second news by mail?', Date.now() + 1000)] }, { summary: me, events: [event(SIGNS.calendar, 26), event('Second news in the calendar', 30)] },
+      { asked: "modifiedTime > 'x'", files: [drive('d1', now - 5 * HOUR), drive('d2', Date.now() + 1000, { title: 'Second news in Drive' })] }], {});
+    freshStart(shop);
+    node('save-connector-results', '--fresh');
+    out.updateLog = node('run-full-briefing', '--update');
+    out.update = shop.read('update.md');
+    for (const [id, sign] of Object.entries({ mail: 'news by mail', calendar: 'news in the calendar', drive: 'news in Drive', texts: 'news by text' })) need(out.update.includes(sign) === sources.includes(id), `${id}: the update ${sources.includes(id) ? 'misses' : 'uses'} it`);
+    if (sources.includes('mail')) lines();
+    fs.writeFileSync(briefFile, JSON.stringify({ bottomLine: 'More has come in.', items: [], unaffected: ['practice'] }));
+    step();
+    out.updated = shop.page();
+    need(out.updated.includes('More has come in.'), 'the update did not reach the page');
+    node('run-state-update');
+    out.saved = node('save-memory');
+    need(/saved to claude\/briefing/.test(out.saved), 'the memory was not saved');
+    return out;
+  } catch (err) {
+    err.message = `[${sources}] ${err.message}\n${err.stdout || ''}\n${err.stderr || ''}`;
     throw err;
   } finally { shop.close(); }
 }

@@ -134,7 +134,7 @@ await check('photos, PDFs and text are taken, and anything else says where it ca
 });
 
 // ── the briefings after it ───────────────────────────────────────────────────
-const maria = { name: 'Maria', email: 'maria@gmail.com', timezone: 'America/Chicago' }, me = maria.email, now = Date.now();
+const maria = { name: 'Maria', email: 'maria@gmail.com', timezone: 'America/Chicago', sources: ['mail', 'calendar', 'drive', 'texts'] }, me = maria.email, now = Date.now();
 const mail = (id, thread, from, to, subject, body, at) => ({ id, threadId: thread, sender: from, toRecipients: [to], subject, snippet: body.slice(0, 90), plaintextBody: body, date: iso(at), labelIds: from.includes(me) ? ['SENT'] : ['INBOX'] });
 const threads = [
   { id: 't1', messages: [mail('m1', 't1', 'Joan Reyes <joan@farm.example>', me, 'Fence quote', 'Hi Maria,\n\nThe fence comes to $1,250. Can you tell me by Friday if we should order it?\n\nJoan', now - 20 * HOUR)] },

@@ -1,7 +1,7 @@
 /**
  * Turn what the analysis step wrote into stories the page can show.
  *
- * The brief cites its evidence by short name (e12, t3, c2, k4; see refs.mjs).
+ * The brief cites its evidence by short name (e12, t3, c2, k4, f2; see refs.mjs).
  * Here each name becomes "Email from Lena Ortiz, Friday 2:10 PM" with a link,
  * taken from the message itself. A link (l7) is a button to what somebody sent
  * him, never an address the brief wrote. A name that does not exist, a quote nobody
@@ -19,6 +19,8 @@ import { checkWatch, resolveProof } from './proof.mjs';
 
 const FIELDS = ['background', 'development', 'assessment'];
 const KIND_WORD = { email: 'Email', text: 'Text' };
+/** "Google Drive: “Budget 2027”, changed by Joan, Monday 3 PM" */
+export const fileLabel = (r, now) => `Google Drive: “${clip(r.title, 60)}”, changed by ${r.fromMe ? 'you' : r.who}, ${spokenWhen(r.at, now)}`;
 const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n).trimEnd()}…` : t; };
 const plain = s => String(s || '').toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
 
@@ -52,7 +54,7 @@ export function resolveStories(brief, evidence, links = []) {
   const linkOf = key => links.find(l => [key, ...(threads[key]?.aliases || [])].some(k => l.names.includes(k)))?.links;
 
   /** The cited piece of evidence, or null with an error on record. */
-  const cite = (ref, at, kinds = ['email', 'text', 'event']) => {
+  const cite = (ref, at, kinds = ['email', 'text', 'event', 'file']) => {
     const r = refs[ref];
     if (!r) errors.push(`${at}: "${ref}" is not one of the names in /tmp/threads.md`);
     else if (!kinds.includes(r.kind)) errors.push(`${at}: "${ref}" is a ${r.kind}, but this needs ${kinds.join(' or ')}`);
@@ -62,6 +64,7 @@ export function resolveStories(brief, evidence, links = []) {
 
   const source = r => {
     if (r.kind === 'event') return { kind: 'event', label: `On your calendar, ${spokenWhen(r.at, now, { allDay: r.allDay })}`, href: r.link || '' };
+    if (r.kind === 'file') return { kind: 'file', label: fileLabel(r, now), href: r.link || '' };
     const link = r.kind === 'email' ? linkOf(r.thread) : null;
     return {
       kind: r.kind,
@@ -213,7 +216,7 @@ export function resolveStories(brief, evidence, links = []) {
 
     item.story = {
       due: itemDue, sources, steps: list, links: shown, questions, people: people.length > 2 ? people : [], trail, quiet,
-      counts: { email: emails.length, text: count('text'), event: count('event') },
+      counts: { email: emails.length, text: count('text'), event: count('event'), file: count('file') },
       size: Math.max(0, ...keys.map(k => threads[k]?.people || 0)),
       turnSince: asked ? spokenWhen(asked, now, { allDay: true }) : '',
       threads: keys.map(k => ({ key: k, aliases: threads[k].aliases || [] })),

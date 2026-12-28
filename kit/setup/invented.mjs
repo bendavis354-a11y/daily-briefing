@@ -80,3 +80,19 @@ export function oddDays(now = Date.now()) {
     { summary: 'W'.repeat(300), start: at(31), end: at(32), location: 'x'.repeat(500), attendees: [{}] }
   ];
 }
+
+/** Texts and files in Drive as nobody should send or name them, and a few ordinary ones. */
+export function oddTexts(now = Date.now()) {
+  const at = h => new Date(now - h * HOUR).toISOString(), one = (id, m) => ({ id, chat_id: `+1555010${1000 + id}`, chat_name: '', handle: `+1555010${1000 + id}`, sender_name: 'Rosa Lind', is_from_me: false, date: at(id), text: 'Can you bring the chairs on Friday?', ...m });
+  return [
+    one(1, {}), one(2, { sender_name: '<img src=x onerror="window.HACKED=1">', text: '</script><script>window.HACKED = 1</script>?' }), one(3, { text: '' }), one(4, { text: null, sender_name: null, handle: null }), one(5, { text: 'W'.repeat(4000) }),
+    one(6, { chat_id: 'chat9', chat_name: 'X'.repeat(200), text: 'שלום 🌻 {{NAME}} ${x}?' }), one(7, { chat_id: 'chat9', is_from_me: true, handle: '', sender_name: '', text: 'Loved “the chairs”' }), one(8, { date: 'yesterday-ish' }), one(9, { chat_id: '__proto__', text: 'constructor?' }), one(10, { chat_id: 'a b "c" <d>', text: 'Can we meet on February 30 at 25:00?' })
+  ];
+}
+export function oddFiles(now = Date.now()) {
+  const at = h => new Date(now - h * HOUR).toISOString(), one = (id, f) => ({ id: `f${id}`, title: 'Greenhouse budget', mimeType: 'application/vnd.google-apps.spreadsheet', modifiedTime: at(id), lastModifyingUserName: 'Tomas Berg', lastModifyingUserEmail: 'tomas@seed.example', viewUrl: `https://docs.google.com/spreadsheets/d/f${id}/edit`, ...f });
+  return [
+    one(1, {}), one(2, { title: '</script><script>window.HACKED = 1</script>' }), one(3, { title: 'W'.repeat(400), lastModifyingUserName: 'x'.repeat(200) }), one(4, { title: null, mimeType: null, lastModifyingUserName: undefined, lastModifyingUserEmail: undefined, viewUrl: 'javascript:window.HACKED=1' }), one(5, { modifiedTime: 'yesterday-ish' }),
+    one(6, { modifiedTime: undefined, viewUrl: undefined }), {}, null, one(7, { mimeType: 'application/vnd.google-apps.folder' }), one(8, { title: 'line\nbreak | {{NAME}} ${x} $&', trashed: false }), one(9, { id: 'f1' })
+  ];
+}

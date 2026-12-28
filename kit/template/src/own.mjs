@@ -87,13 +87,13 @@ export function takeRelated(related, tasks, { refs = {}, threads = {} }, links =
   (related || []).forEach((given, i) => {
     const at = `related[${i}]`, t = tasks.find(x => x.id === given.task && isOwn(x) && x.status !== 'completed'), r = refs[given.from];
     if (!t) errors.push(`${at}.task: "${given.task}" is not one of the tasks {{NAME}} added himself`);
-    if (!r || !['email', 'text', 'event'].includes(r.kind)) errors.push(`${at}.from: "${given.from}" is not a message or event in the file you read`);
+    if (!r || !['email', 'text', 'event', 'file'].includes(r.kind)) errors.push(`${at}.from: "${given.from}" is not a message, event or file in the file you read`);
     const named = [].concat(given.links ?? (r?.links || []).filter(l => ['file', 'app'].includes(refs[l].opens)).slice(0, 1));
     for (const l of named) if (refs[l]?.kind !== 'link') errors.push(`${at}.links: "${l}" is not one of the links in the file you read`);
     if (errors.length) return;
     const names = [r.thread, ...(threads[r.thread]?.aliases || [])], l = r.kind === 'email' && links.find(x => x.names.some(n => names.includes(n)))?.links;
     t.help = {
-      kind: r.kind, who: r.fromMe ? 'You' : r.kind === 'event' ? r.title : r.who, mine: Boolean(r.fromMe), at: r.at, allDay: Boolean(r.allDay), href: l ? gmailThreadUrl(l.viewThreadAccount, l.viewThreadId) : r.link || '',
+      kind: r.kind, ...(r.kind === 'file' ? { title: r.title } : {}), who: r.fromMe ? 'You' : r.kind === 'event' ? r.title : r.who, mine: Boolean(r.fromMe), at: r.at, allDay: Boolean(r.allDay), href: l ? gmailThreadUrl(l.viewThreadAccount, l.viewThreadId) : r.link || '',
       links: named.slice(0, 2).map(n => ({ url: refs[n].url, title: refs[n].title, app: refs[n].app, kind: refs[n].opens, account: refs[n].account }))
     };
   });

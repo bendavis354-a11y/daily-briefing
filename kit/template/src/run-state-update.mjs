@@ -7,6 +7,7 @@
 import './trouble.mjs';
 import fs from 'node:fs';
 import { remember } from './buckets.mjs';
+import { onlyChosen } from './chosen.mjs';
 import { isSetAside, retainTasks, updatePatterns } from './tasks.mjs';
 import { loadDurableState, saveStateLocal, STATE_FILE } from './state-store.mjs';
 import { ownWords } from './own.mjs';
@@ -19,7 +20,7 @@ const nextStateOut = process.env.NEXT_STATE_FILE || '/tmp/next-state.json';
 const updateData = JSON.parse(fs.readFileSync('/tmp/briefing-state-update.json', 'utf8'));
 
 // Load the current state to merge onto (encrypted repo store; see state-store.mjs).
-const currentState = loadDurableState();
+const currentState = onlyChosen(loadDurableState());
 
 // Rebuild conversations map (durable memory for ignore/snooze/done + continuity).
 const newConversations = { ...currentState.conversations };

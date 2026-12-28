@@ -11,7 +11,7 @@ import { conversationIndex } from './tasks.mjs';
 import { isBulkSender } from './continuity.mjs';
 import { linkNames } from './links.mjs';
 import { displayName, eventKey, groupTexts, hasWords, isTapback } from './refs.mjs';
-import { settledMark, unescapeHtml } from './thread-digest.mjs';
+import { driveLines, settledMark, unescapeHtml } from './thread-digest.mjs';
 import { clockAt, spokenWhen } from './when.mjs';
 
 const oneLine = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
@@ -53,7 +53,7 @@ export function calendarChanges(before = [], after = [], now = new Date()) {
  *   `news` counts what is new; `changed` lists, per story, the messages from
  *   others that its write-up has not taken into account.
  */
-export function buildUpdate({ last, conversations = [], texts = [], upcoming = [], calendars = [], lastActions = [], settled = new Map(), projectPart = [], ownPart = [], started = 0, alerts = [], tagOf = () => '', now = new Date() }) {
+export function buildUpdate({ last, conversations = [], texts = [], files = [], upcoming = [], calendars = [], lastActions = [], settled = new Map(), projectPart = [], ownPart = [], started = 0, alerts = [], tagOf = () => '', now = new Date() }) {
   const { brief } = last;
   const index = conversationIndex(conversations);
   const tag = m => { const t = tagOf(m); return t ? `[${t}] ` : ''; };
@@ -106,9 +106,11 @@ export function buildUpdate({ last, conversations = [], texts = [], upcoming = [
   const calendar = calendarChanges((last.calendar || []).filter(e => read.has(e.calendarId)), upcoming, now);
   const reported = new Set(last.signs || []);
   const done = lastActions.filter(a => a.done && !reported.has(signKey({ id: a.id, ...a.done })));
+  // A file somebody else changed, or one where a comment waits.
+  const drive = files.filter(f => f.at > since() && (!f.mine || f.comment));
   // The page already shows what he ticked. It is news only where a story, and so
   // perhaps the bottom line, still asks for it.
-  news += mail.length + chats.length + calendar.length + done.filter(a => !a.done.byHand || !a.id.startsWith('step:other:')).length;
+  news += mail.length + drive.length + chats.length + calendar.length + done.filter(a => !a.done.byHand || !a.id.startsWith('step:other:')).length;
 
   // A project he started himself has no overview until a run has looked for what belongs to it.
   news += started;
@@ -128,6 +130,7 @@ export function buildUpdate({ last, conversations = [], texts = [], upcoming = [
         ...chat.messages.slice(Math.max(0, first - 3)).map(m => `- ${chat.messages.indexOf(m) < first ? '(earlier) ' : ''}${tag(m)}${spokenWhen(Date.parse(m.date), now.getTime())}, ${m.is_from_me ? '{{NAME_CAPS}}' : m.sender_name || m.handle}${linkNames(m, tagOf)}: ${oneLine(m.text, 500) || '(no words)'}`), '');
     }
   }
+  if (drive.length) out.push(...driveLines(drive, tagOf, '## Changed in Google Drive'));
   if (calendar.length) out.push('## Calendar changes', '', ...calendar.map(c => `- ${c}`), '');
   if (done.length) {
     out.push('## Actions that now look done', '', 'The page ticks these, or asks about them, by itself. {{NAME_CAPS}} TICKED IT is his own word that it is done, perhaps by phone: rewrite the bottom line or story that still asks for it, and never ask again. If nothing written still asks for it, his tick alone is no reason to publish.', '',

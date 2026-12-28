@@ -12,7 +12,9 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HEALTH_FILE, isPublic, repository } from './health.mjs';
-import { person, version } from './person.mjs';
+import { loadImessageExport } from './imessage-store.mjs';
+import { person, reads, sources, version } from './person.mjs';
+import { SOURCES } from './sources.mjs';
 import { STATE_BRANCH, STATE_FILE, decryptState } from './state-store.mjs';
 import { clockAt, localDate, longDay } from './when.mjs';
 
@@ -51,6 +53,14 @@ function main() {
   try { settings = fs.readFileSync('.claude/settings.json', 'utf8'); } catch { /* reported next */ }
   if (/guard\.mjs/.test(settings) && fs.existsSync('.claude/guard.mjs')) add('OK', 'The lock on sending mail is in place.');
   else add('FIX', 'The lock on sending mail is missing: .claude/settings.json and .claude/guard.mjs must be as they were set up.');
+
+  add('OK', `It may read: ${SOURCES.filter(s => sources.includes(s.id)).map(s => s.name).join(', ')}. Everything else is refused.`);
+  if (reads('texts')) {
+    const { status, data } = loadImessageExport();
+    if (status === 'fresh') add('OK', `The Mac last sent texts on ${when(data.exportedAt)}.`);
+    else if (status === 'error') add('FIX', 'The texts from the Mac cannot be opened: see "Text messages" in prompts/help.md.');
+    else add('TO DO', `${data ? `The Mac has not sent texts since ${when(data.exportedAt)}` : 'The Mac has not sent any texts yet'}: see "Text messages" in prompts/help.md.`);
+  }
 
   if (person.page?.slug) add('OK', `The page is ${person.page.url || person.page.slug}`);
   else add('TO DO', 'There is no page yet: person.json names none.');

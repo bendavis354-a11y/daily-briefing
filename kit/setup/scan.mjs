@@ -16,7 +16,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { days, inbox, oddDays, oddMail } from './invented.mjs';
+import { days, inbox, oddDays, oddFiles, oddMail, oddTexts } from './invented.mjs';
 import { freshStart, workshop } from './practice.mjs';
 import { maker } from './new-person.mjs';
 import { tryCalendar } from './try-calendar.mjs';
@@ -42,11 +42,13 @@ const calendar = (me, events) => ({ summary: me, events });
 const MORNINGS = [
   { name: 'a busy day, 150 mails', who: maria, mail: () => inbox(maria.email, { seed }), events: () => days(maria.email), maker: { name: 'Ana’s son Robin', support: 'https://ko-fi.com/example', contact: 'robin@example.com' }, choices: { buckets: { list: BUCKETS }, page: { welcomed: '2026-01-05T08:00:00Z' } } },
   { name: 'an empty mailbox', who: { name: 'José', email: 'jose@school.example', timezone: 'Asia/Kolkata' }, mail: () => [], events: () => [], choices: {} },
-  { name: 'odd mail', who: { ...maria, timezone: 'Pacific/Auckland' }, mail: () => oddMail(maria.email), events: () => oddDays(), choices: { buckets: { list: [{ name: '</script><b>x' }, { name: 'x'.repeat(90), from: ['@example.com', 'nonsense', null] }, null, 'text'] }, moves: { map: { '0dd1': { to: 'gone', at: 'never' }, '0dd4': null } }, wishes: { always: '</script>', never: 7 }, page: null } },
+  { name: 'odd mail, texts and files', texts: oddTexts, files: oddFiles, who: { ...maria, timezone: 'Pacific/Auckland', sources: ['mail', 'calendar', 'drive', 'texts'] }, mail: () => oddMail(maria.email), events: () => oddDays(), choices: { buckets: { list: [{ name: '</script><b>x' }, { name: 'x'.repeat(90), from: ['@example.com', 'nonsense', null] }, null, 'text'] }, moves: { map: { '0dd1': { to: 'gone', at: 'never' }, '0dd4': null } }, wishes: { always: '</script>', never: 7 }, page: null } },
   { name: 'odd mail among ordinary mail', who: { ...maria, timezone: 'America/Los_Angeles' }, mail: () => [...inbox(maria.email, { seed: seed + 1, perDay: 40 }), ...oddMail(maria.email)], events: () => [...days(maria.email), ...oddDays()], choices: null },
   { name: 'choices that make no sense', who: { ...maria, timezone: 'Europe/London' }, mail: () => inbox(maria.email, { seed: seed + 2, perDay: 30 }), events: () => days(maria.email), choices: { buckets: { list: 'none' }, moves: [], wishes: 'x' } },
-  { name: 'no buckets at all', who: maria, mail: () => inbox(maria.email, { seed: seed + 3, perDay: 20 }), events: () => days(maria.email), choices: { buckets: { list: [] } } }
+  { name: 'no buckets at all', who: maria, mail: () => inbox(maria.email, { seed: seed + 3, perDay: 20 }), events: () => days(maria.email), choices: { buckets: { list: [] } } },
+  { name: 'only texts and files', texts: oddTexts, files: oddFiles, who: { ...maria, sources: ['drive', 'texts'] }, mail: () => [], events: () => [], choices: {} }
 ];
+const chose = (m, id) => (m.who.sources || ['mail', 'calendar']).includes(id);
 
 /** The stories, each about one of the invented conversations if there is one: the first unanswered, the second answered. */
 function about(shop, mail) {
@@ -63,7 +65,8 @@ function play(m) {
     const mail = m.mail(), events = m.events();
     for (const update of [false, true]) {
       if (update) freshStart(shop);
-      shop.received([...searches(mail), calendar(m.who.email, events)], m.choices);
+      if (m.texts) shop.sendTexts(m.texts());
+      shop.received([...searches(mail), calendar(m.who.email, events), ...(m.files ? [{ asked: "modifiedTime > 'x'", files: m.files() }, { asked: "followUp = 'actionitems'", files: m.files().slice(0, 3) }, { asked: 'nothing' }] : [])], m.choices);
       step('saving what was read', () => shop.node('save-connector-results', '--fresh'));
       const log = step('gathering', () => shop.node('run-full-briefing', ...(update ? ['--update'] : [])));
       const bad = log.match(/^.*(?:\bNaN\b|undefined|\[object Object\]|Invalid Date).*$/m);
@@ -94,7 +97,7 @@ function play(m) {
       const lost = [...want].filter(id => !have.has(id));
       if (lost.length) find(m.name, `${lost.length} of ${want.size} conversations are in no bucket, the first is ${lost[0]}`);
       step('writing the memory', () => shop.node('run-state-update'));
-      if (Object.keys(JSON.parse(shop.read('next-state.json')).conversations).length) step('saving the memory', () => shop.node('save-memory'));
+      if (!chose(m, 'mail') || Object.keys(JSON.parse(shop.read('next-state.json')).conversations).length) step('saving the memory', () => shop.node('save-memory'));
       else break; // with no mail at all there is nothing to remember
     }
   } catch (err) { if (!err.told) find(m.name, err.stack); } finally { shop.close(); }
@@ -140,7 +143,7 @@ async function look(browser, m, html, n) {
       await page.goto(`file://${file}`);
       await page.waitForTimeout(150);
       if (await page.locator('#start-page').evaluate(d => d.open)) {
-        for (const part of ['how it works', 'the buckets', 'what matters', 'the calendar', 'help']) { await check(`the introduction, ${part}`); await press('the introduction', () => page.click('#start-next')); }
+        for (const part of await page.locator('[data-step-tab]').allInnerTexts()) { await check(`the introduction, ${part}`); await press('the introduction', () => page.click('#start-next')); }
         if (!await page.evaluate(() => window.STORE['choices/page']?.welcomed)) find(where, 'the introduction would come again');
       }
       await check('the briefing');
@@ -162,7 +165,7 @@ async function look(browser, m, html, n) {
         if (!await page.evaluate(() => JSON.parse(localStorage.getItem('briefing.stories.all.v1')).on)) throw new Error('all open is not remembered');
         await all.click(); if (await bodies.count()) throw new Error('not all close');
       });
-      await press('one bucket at a time', async () => {
+      if (chose(m, 'mail')) await press('one bucket at a time', async () => {
         const seen = () => page.evaluate(() => {
           const shown = x => x.getClientRects().length > 0, of = s => [...document.querySelectorAll(s)];
           return { chosen: document.querySelector('#filters [aria-pressed="true"]')?.dataset.bucket, says: document.querySelector('#filter-says').textContent,
@@ -205,6 +208,8 @@ async function look(browser, m, html, n) {
         if (!await story.evaluate((s, to) => s.buckets.includes(to) && s.querySelector('.in-bucket').textContent, to)) throw new Error('it stays where it was');
         await page.evaluate(t => window.briefing.choices.change('moves', d => { delete d.map[t]; return d; }), t);
       });
+      for (const place of ['mail', 'calendar']) if (await page.locator(`.places [data-place="${place}"]`).isVisible() !== chose(m, place)) find(where, `the ${place} page ${chose(m, place) ? 'is missing' : 'shows, though it is not read'}`);
+      if (chose(m, 'mail')) {
       await press('the mail page', () => go('mail'));
       await press('the whole week', () => page.selectOption('#mail-since', 'week'));
       await check('the mail page');
@@ -238,6 +243,8 @@ async function look(browser, m, html, n) {
       });
       await check('the settings');
       await press('going back twice', async () => { await page.keyboard.press('Escape'); await page.waitForTimeout(80); if (await page.locator('#mail-page').isHidden()) throw new Error('the mail page did not come back'); await page.goBack(); await page.waitForTimeout(80); if (await page.locator('#view-briefing').isHidden()) throw new Error('the briefing did not come back'); });
+      }
+      if (chose(m, 'calendar'))
       await press('the calendar as the morning knew it', async () => {
         await go('calendar'); await check('the calendar page');
         for (const look of ['week', 'list']) { await page.click(`[data-look="${look}"]`); await check(`the calendar, ${look}`); }
@@ -255,7 +262,7 @@ async function look(browser, m, html, n) {
       await ctx.close();
     }
     // The first page of each morning is enough: the calendar is the same on the second.
-    if (n === 1) for (const [device, width] of [['phone', 375], ['computer', 1200]]) await tryCalendar({ browser, url: `file://${file}`, where: `${name}, the calendar on a ${device}`, find, store: STORE, me: m.who.email, events: m.events(), zone: m.who.timezone, width });
+    if (n === 1 && chose(m, 'calendar')) for (const [device, width] of [['phone', 375], ['computer', 1200]]) await tryCalendar({ browser, url: `file://${file}`, where: `${name}, the calendar on a ${device}`, find, store: STORE, me: m.who.email, events: m.events(), zone: m.who.timezone, width });
     if (n === 1 && /ordinary/.test(name)) await tryTasks({ browser, url: `file://${file}`, where: `${name}, a computer and a phone`, find });
     // Without the store, and in a browser that keeps nothing, it must still be readable.
     const bare = await (await browser.newContext({ viewport: { width: 375, height: 800 } })).newPage();

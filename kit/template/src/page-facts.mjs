@@ -30,7 +30,7 @@ const titleOf = e => String(e.title || '').replace(/ \(declined\)$/, '');
 export function storyOf(item) {
   return item.story || {
     due: null, sources: { background: [], development: [], assessment: [] }, questions: [], people: [], trail: [], quiet: [],
-    counts: { email: 0, text: 0, event: 0 }, size: 0, turnSince: '', events: [],
+    counts: { email: 0, text: 0, event: 0, file: 0 }, size: 0, turnSince: '', events: [],
     threads: (item.conversationKeys || []).map(key => ({ key, aliases: [] })),
     steps: item.action && item.status !== 'resolved' ? [{ id: `step:${item.id}:main`, text: item.action, due: null, source: null, tasks: [], byReply: false, thread: '', aliases: [], asked: 0, account: '' }] : []
   };
@@ -322,14 +322,18 @@ export function gaps(briefing, accountName) {
   const now = ms(meta.generatedAt);
   const out = [];
   const isPersonal = () => true; // the connector reads it, whatever its address
-  for (const a of accounts) {
+  const chosen = s.chosen || ['mail', 'calendar'];
+  for (const a of chosen.includes('mail') ? accounts : []) {
     const read = isPersonal(a) ? s.personalMail || s.mailboxes.includes(a.email) : s.mailboxes.includes(a.email);
     if (!read) out.push(`${accountName(a.email)} email could not be read, so nothing from it is here.`);
   }
   const sent = ms(s.texts?.exportedAt);
-  if (s.texts?.status !== 'fresh') out.push(sent ? `Your Mac last sent your texts ${spokenWhen(sent, now)}, so none are here.` : '');
+  if (!chosen.includes('texts')) { /* nothing is missing */ }
+  else if (s.texts?.status === 'error') out.push('Your texts arrived, but could not be opened. See “Help” under Settings.');
+  else if (s.texts?.status !== 'fresh') out.push(sent ? `Your Mac last sent your texts ${spokenWhen(sent, now)}, so none are here.` : 'Your Mac has not sent any texts yet, so none are here.');
   else if (now - sent > 6 * 3600000) out.push(`Your Mac last sent your texts ${spokenWhen(sent, now)}. Newer ones are not here.`);
-  if (accounts.some(isPersonal) && !s.personalCalendar) out.push('Your calendar was not read, so the week may be missing things.');
+  if (chosen.includes('drive') && !s.drive?.read) out.push('Your Google Drive was not read, so changed files may be missing.');
+  if (chosen.includes('calendar') && accounts.some(isPersonal) && !s.personalCalendar) out.push('Your calendar was not read, so the week may be missing things.');
   return out.filter(Boolean);
 }
 
@@ -339,6 +343,10 @@ export function freshness(briefing) {
   const sent = meta.sources?.texts?.status === 'fresh' && ms(meta.sources.texts.exportedAt);
   const s = meta.sources;
   const read = s ? s.mailboxes.length + (s.personalMail ? 1 : 0) : accounts.length;
-  return `Read for this briefing: ${read} mailbox${read === 1 ? '' : 'es'} and your Google calendars up to ${at}` +
-    `${sent ? `, and your texts up to ${localDate(sent) === meta.date ? clockAt(sent) : spokenWhen(sent, ms(meta.generatedAt))}, when your Mac last sent them` : ''}.`;
+  const chosen = s?.chosen || ['mail', 'calendar'];
+  const list = [chosen.includes('mail') && `${read} mailbox${read === 1 ? '' : 'es'}`, chosen.includes('calendar') && 'your Google calendars', s?.drive?.read && 'the list of files in your Google Drive'].filter(Boolean);
+  const now = list.length ? `${list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0]} up to ${at}` : '';
+  if (!now && !sent) return 'Nothing new could be read for this briefing.';
+  return `Read for this briefing: ${now}` +
+    `${sent ? `${now ? ', and ' : ''}your texts up to ${localDate(sent) === meta.date ? clockAt(sent) : spokenWhen(sent, ms(meta.generatedAt))}, when your Mac last sent them` : ''}.`;
 }

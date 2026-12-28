@@ -4,7 +4,7 @@
  * The new page says where each fact came from: "Email from Lena Ortiz, Friday
  * 2:10 PM". Written by the analysis step, such a label could be wrong and nobody
  * would know. So the digest gives each message, text, calendar event, open action
- * item and link a short name (e12, t3, c2, k4, l7), the brief cites the name, and
+ * item, link and file in Drive a short name (e12, t3, c2, k4, l7, f2), the brief cites the name, and
  * the label is filled in from the message itself (stories.mjs).
  *
  * The result holds private mail. It is written to /tmp only, never to the repo.
@@ -58,7 +58,7 @@ export const eventKey = e => `${String(e.title || '').replace(/ \(declined\)$/, 
  *   `tagOf` finds the short name of a message, text, event or task object, for
  *   the digest. The rest is plain data and goes to refs.json.
  */
-export function buildRefs({ conversations = [], texts = [], events = [], tasks = [], benEmails = [] }) {
+export function buildRefs({ conversations = [], texts = [], events = [], tasks = [], files = [], benEmails = [] }) {
   const refs = {};
   const threads = {};
   const tags = new Map();
@@ -114,6 +114,7 @@ export function buildRefs({ conversations = [], texts = [], events = [], tasks =
     });
     addLinks(r, e, e.openAccount || '');
   }
+  for (const f of files) add('f', f, { kind: 'file', id: f.id, at: f.at, fromMe: f.mine, who: f.mine ? 'You' : f.who || 'someone', title: f.title, link: openAs(benEmails[0], f.link), text: '' });
   for (const t of tasks) {
     if (t.status === 'completed') continue;
     add('k', t, { kind: 'task', id: t.id, task: t.id, thread: t.conversationKey || '', at: Date.parse(t.askedAt || t.addedAt || '') || 0, title: t.text || '', text: t.context || '' });

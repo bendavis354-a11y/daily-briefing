@@ -6,10 +6,13 @@
  */
 import { gmailThreadUrl, openAs } from './home-account.mjs';
 import { maker } from './maker.mjs';
-import { version } from './person.mjs';
+import { reads, version } from './person.mjs';
+import { SAFETY, SOURCES } from './sources.mjs';
 import { lines, noted } from './trouble.mjs';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+/** What belongs to something that is not read is not shown: page.css. */
+export const without = () => SOURCES.filter(s => !reads(s.id)).map(s => s.id).join(' ');
 const them = maker.name || 'the maker';
 /** The top of a page that opens over the briefing. */
 const top = (id, title, more = '') => `<div class="task-top"><div class="wrap"><div class="bar"><h2 id="${id}-title" tabindex="-1" autofocus>${title}</h2><button type="button" class="check" data-close>Back to the briefing</button></div>${more}</div></div>`;
@@ -36,10 +39,10 @@ export function troubleNote() {
 export const anyTrouble = () => noted().length > 0;
 
 /** Shows only what belongs to one bucket. page/filter.js puts the buckets in, by the names they have now. */
-export const bucketFilter = () => `<div id="filter-box" hidden><div class="filters" id="filters" role="group" aria-label="Show one bucket"></div><p class="small" id="filter-says" role="status"></p></div>`;
+export const bucketFilter = () => `<div id="filter-box" class="for-mail" hidden><div class="filters" id="filters" role="group" aria-label="Show one bucket"></div><p class="small" id="filter-says" role="status"></p></div>`;
 
 /** The new mail in a few lines, at the end of the briefing. */
-export const mailSide = () => `<section class="group" id="mail-box"><div class="group-top"><h2>New mail, <span class="mail-count">0</span></h2></div>
+export const mailSide = () => `<section class="group for-mail" id="mail-box"><div class="group-top"><h2>New mail, <span class="mail-count">0</span></h2></div>
       <p class="small" id="mail-hint">Sorted into your buckets. Press one to see its mail.</p>
       <ul id="mail-side"></ul>
       <div class="set"><button type="button" class="kit-btn open-mail">Open all mail</button><button type="button" class="link-btn open-start" data-at="buckets">Change the buckets</button></div></section>`;
@@ -94,23 +97,31 @@ export const calendarPage = () => `
 
 export const startPage = () => `
 <dialog id="start-page" aria-labelledby="start-page-title">
-  ${top('start-page', 'Settings', `<div class="pick" role="group" aria-label="Which part">${[['read', 'How it works'], ['buckets', 'Buckets'], ['matters', 'What matters'], ['calendar', 'Calendar'], ['help', 'Help']].map(([id, t], i) => `<button type="button" data-step-tab="${id}" aria-pressed="${!i}">${t}</button>`).join('')}</div>`)}
+  ${top('start-page', 'Settings', `<div class="pick" role="group" aria-label="Which part">${[['read', 'How it works'], ['reads', 'What it reads'], ['buckets', 'Buckets'], ['matters', 'What matters'], ['calendar', 'Calendar'], ['help', 'Help']].filter(([id]) => ({ buckets: reads('mail'), calendar: reads('calendar') })[id] ?? true).map(([id, t], i) => `<button type="button" data-step-tab="${id}" aria-pressed="${!i}">${t}</button>`).join('')}</div>`)}
   <div class="wrap task-body start-body">
     <div data-step-body="read">
       <h3>Hello {{NAME}}. This page is written for you.</h3>
-      <p>Your own Claude reads your mail and calendar and puts what matters here.</p>
+      <p>Your own Claude reads what you chose, and puts what matters here.</p>
       <dl>
         <dt>Bottom line</dt><dd>The day in two sentences, at the very top.</dd>
         <dt>Your turn</dt><dd>What is waiting on you, with who said what. Each source is a link to the message itself.</dd>
-        <dt>Tasks</dt><dd>Everything still open. Press the box when something is done, or the line to read more about it. When your mail or calendar shows that it is done, it is ticked for you. You can add tasks of your own, and put one off until a day you choose.</dd>
-        <dt>Projects</dt><dd>For work that runs over several emails and dates. Your Claude may suggest one, or you start it yourself under Tasks. It then keeps an overview of where it stands. You need not use this.</dd>
-        <dt>Mail</dt><dd>Every message, sorted into buckets that you choose. That is the next step.</dd>
-        <dt>One bucket at a time</dt><dd>Press a bucket above the stories, and the page shows only what belongs to it. Press “All” to see everything again.</dd>
-        <dt>Calendar</dt><dd>Your whole calendar. Add, move and delete things there, and your phone shows it too.</dd>
+        <dt>Tasks</dt><dd>Everything still open. Press the box when something is done, or the line to read more about it. When something it reads shows that it is done, it is ticked for you. You can add tasks of your own, and put one off until a day you choose.</dd>
+        <dt>Projects</dt><dd>For work that runs over several messages and dates. Your Claude may suggest one, or you start it yourself under Tasks. It then keeps an overview of where it stands. You need not use this.</dd>
+        ${reads('mail') ? `<dt>Mail</dt><dd>Every message, sorted into buckets that you choose, under “Buckets” here.</dd>
+        <dt>One bucket at a time</dt><dd>Press a bucket above the stories, and the page shows only what belongs to it. Press “All” to see everything again.</dd>` : ''}
+        ${reads('calendar') ? '<dt>Calendar</dt><dd>Your whole calendar. Add, move and delete things there, and your phone shows it too.</dd>' : ''}
         <dt>Search</dt><dd>Looks through everything on this page, and through earlier briefings.</dd>
       </dl>
       <p>What you tick and add is the same on your phone and your computer, and your next briefing goes by it.</p>
-      <p><b>By itself it only reads.</b> Where it suggests words for a reply, you copy them and send them yourself. It sends nothing, and it changes nothing in your mail. Your calendar changes only when you press Save or Delete in it yourself. The page is private: it is in your own Claude account.</p>
+      <p><b>By itself it only reads.</b> Where it suggests words for a reply, you copy them and send them yourself. It sends nothing and changes nothing.${reads('calendar') ? ' Your calendar changes only when you press Save or Delete in it yourself.' : ''} The page is private: it is in your own Claude account.</p>
+    </div>
+    <div data-step-body="reads" hidden>
+      <h3>You choose what it reads</h3>
+      <p>What is switched off, your briefing does not read.</p>
+      <ul class="reads">${SOURCES.map(s => `<li${reads(s.id) ? ' class="on"' : ''}><h4>${s.name} <span>${reads(s.id) ? 'On' : 'Off'}</span></h4><p>${s.reads}</p><p>${s.use}</p><p><b>${s.safe}</b></p>${s.needs ? `<p class="small">${s.needs}</p>` : ''}</li>`).join('')}</ul>
+      <p>To switch something on or off, open claude.ai/code, choose “daily-briefing” and write, for example: “${reads('drive') ? 'Stop reading my Google Drive' : 'Read my Google Drive too'}.” Claude does the rest and says what to press.</p>
+      <h3>How it is kept safe</h3>
+      <ul class="safety">${SAFETY.map(s => `<li>${s}</li>`).join('')}</ul>
     </div>
     <div data-step-body="buckets" hidden>
       <h3>Your buckets</h3>
