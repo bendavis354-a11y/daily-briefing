@@ -68,14 +68,21 @@ export function saveStateLocal(state, file = STATE_FILE) {
   return file;
 }
 
+/** What went wrong, in one line. Git often puts advice after it. */
+function reason(err) {
+  const lines = String(err.stderr || '').trim().split('\n');
+  return lines.find(l => /^(fatal|error):/.test(l)) || lines.at(-1) || err.message;
+}
+
 /**
  * Load durable state. Precedence:
  *   1. CONNECTOR_STATE_FILE (plain JSON handed in externally; kept for tests)
  *   2. local state.enc (already fetched/written this run)
- *   3. state.enc on origin/claude/briefing (git fetch + git show)
- * A missing file means first run → empty state (loud log). A file that exists
- * but fails to decrypt is a hard error: wrong key must never silently reset
- * memory.
+ *   3. state.enc on origin/claude/briefing
+ * Only a branch the remote says does not exist means first run → empty state
+ * (loud log). Anything else that keeps the memory from being read is a hard
+ * error, a wrong key included: a run that starts empty saves that over the real
+ * memory when it ends.
  */
 export function loadDurableState({ cwd = process.cwd() } = {}) {
   const connectorFile = process.env.CONNECTOR_STATE_FILE;
@@ -91,19 +98,24 @@ export function loadDurableState({ cwd = process.cwd() } = {}) {
     return state;
   }
 
+  const git = args => execFileSync('git', args, { cwd, stdio: 'pipe', maxBuffer: 64 * 1024 * 1024 });
+  const ref = `refs/remotes/origin/${STATE_BRANCH}`;
   try {
-    execFileSync('git', ['fetch', 'origin', STATE_BRANCH], { cwd, stdio: 'pipe' });
+    if (!git(['ls-remote', 'origin', `refs/heads/${STATE_BRANCH}`]).toString().trim()) {
+      console.warn(`There is no ${STATE_BRANCH} branch yet — starting with EMPTY state (first run).`);
+      return emptyState();
+    }
+    // Both sides named: a single-branch clone fetches a bare branch name without updating origin/….
+    git(['fetch', 'origin', `+refs/heads/${STATE_BRANCH}:${ref}`]);
   } catch (err) {
-    console.warn(`git fetch ${STATE_BRANCH} failed: ${err.message}`);
+    throw new Error(`The memory could not be reached, and starting without it would replace it. Try again. (${reason(err)})`);
   }
-  let buf;
+  let state;
   try {
-    buf = execFileSync('git', ['show', `origin/${STATE_BRANCH}:${STATE_FILE}`], { cwd, maxBuffer: 64 * 1024 * 1024 });
-  } catch {
-    console.warn(`No ${STATE_FILE} on origin/${STATE_BRANCH} — starting with EMPTY state (first run).`);
-    return emptyState();
+    state = decryptState(git(['show', `${ref}:${STATE_FILE}`]));
+  } catch (err) {
+    throw new Error(`The ${STATE_BRANCH} branch is there but its memory, ${STATE_FILE}, could not be read, and starting without it would replace it. (${reason(err)})`);
   }
-  const state = decryptState(buf); // throws on wrong key — intentional
   console.log(`State loaded from origin/${STATE_BRANCH}:${STATE_FILE} (updatedAt=${state.updatedAt})`);
   return state;
 }
