@@ -19,7 +19,7 @@ Never ask me for a password, a key or a code.
   report, mends it on a branch, and gives me a green button. It never merges by itself.
 
 Do not change anything in the project the kit comes from. Do not touch any other repository,
-page or scheduled task of mine. You do not need my mail or calendar for this.
+page or scheduled task of mine. You do not need my mail, calendar, files or texts for this.
 
 If this was started before, look at what is there and carry on from it. Never make a second
 repository, page or task. **If I already have a `daily-briefing-kit` with a `setup/release.json`,**
@@ -55,13 +55,13 @@ Then attach it with `add_repo` (access `push`). Check that it is public and that
 
 ```bash
 mkdir pickup && cd pickup && git init -q
-git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing e40ec7c9f1f4460bacc59be1765f2bfb9ea4b344
+git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing 1025a590dbef687dc82a0a17d1f2fa823d432991
 git checkout -q FETCH_HEAD
 ```
 
 If that is refused, attach that project with `add_repo` (access `read`) and fetch it again. If
 that fails too, ask me to open
-https://github.com/bendavis354-a11y/daily-briefing/archive/e40ec7c9f1f4460bacc59be1765f2bfb9ea4b344.zip ,
+https://github.com/bendavis354-a11y/daily-briefing/archive/1025a590dbef687dc82a0a17d1f2fa823d432991.zip ,
 which downloads one file, and to drop that file into this conversation.
 
 Copy everything inside its `kit` folder, hidden files included, to the top of my new
@@ -139,9 +139,10 @@ In a few short lines:
 
 Only if I moved the kit earlier. Look in my repository which version I have:
 
-- `template/src/page/sync.js` is there: I have the newest. Leave everything alone and say so.
-- `LICENSE.md` is there, but not that file: `HAVE` below is `1cbbdf68c090ec20257bfbd2b0e0d7350227a48e`.
-- `template/src/page/filter.js` is there, but neither of those: `HAVE` is `5126b34d23213125920cc7d8e6cdfc4b5de7128d`.
+- `template/src/sources.mjs` is there: I have the newest. Leave everything alone and say so.
+- `template/src/page/sync.js` is there, but not that file: `HAVE` below is `e40ec7c9f1f4460bacc59be1765f2bfb9ea4b344`.
+- `LICENSE.md` is there, but neither of those: `HAVE` below is `1cbbdf68c090ec20257bfbd2b0e0d7350227a48e`.
+- `template/src/page/filter.js` is there, but none of those: `HAVE` is `5126b34d23213125920cc7d8e6cdfc4b5de7128d`.
 - `template/src/page/calendar.js` is there, but none of those: `HAVE` is `c1d83e41d66153f37c79d474f5ea92ef9e4f8692`.
 - `setup/scan.mjs` is there, but none of those: `HAVE` is `948f28257e3503754729589d5e853f895a558c3d`.
 - none of them is there: `HAVE` is `49bb0b015e34511a347472f00295ab3065d1355e`.
@@ -151,8 +152,8 @@ In a new folder outside my repository:
 ```bash
 mkdir newest && cd newest && git init -q
 git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing HAVE
-git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing e40ec7c9f1f4460bacc59be1765f2bfb9ea4b344
-git diff --binary HAVE e40ec7c9f1f4460bacc59be1765f2bfb9ea4b344 -- kit ':!kit/setup/START.md' ':!kit/setup/project.json' > ../newest.patch
+git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing 1025a590dbef687dc82a0a17d1f2fa823d432991
+git diff --binary HAVE 1025a590dbef687dc82a0a17d1f2fa823d432991 -- kit ':!kit/setup/START.md' ':!kit/setup/project.json' > ../newest.patch
 ```
 
 Then in my repository, on a new branch: `git apply --3way -p2 /full/path/to/newest.patch`. It keeps
@@ -160,6 +161,9 @@ what I changed myself. If both changed the same place, keep what mine was meant 
 `setup/project.json` has no `maker`, `support` and `contact`, add them, each `""`. Leave the rest of it as it is.
 If the first sentence of `LICENSE.md` names nobody yet, step 5 asks me for that name. Then `npm install`, `npm run page`, `npm test` and `npm run scan` must all pass. Send it as
 `.claude/skills/send-to-everyone/SKILL.md` says, to me first if someone else already has a briefing.
+
+If `sources.mjs` was not there before: whoever already has a briefing keeps email and calendar as before, and everything new stays off. To add
+Google Drive or text messages they open https://claude.ai/code , choose `daily-briefing`, and write "What else can my briefing read?"
 
 If `sync.js` was not there before: whoever already has a briefing gets the tasks and projects with the update. Only photos need
 one more step. Tell me to pass this on: open https://claude.ai/code , choose `daily-briefing`, and write "I cannot add a
