@@ -201,12 +201,17 @@ export function buildActions(briefing, personal = '') {
     rows.push({ ...step, tasks, story: '', account: step.account || personal });
   }
 
+  // When, where and with whom, for a task that is about something on the calendar.
+  const calendar = [...(sections.invitations || []), ...(sections.weekSchedule || []), ...(sections.tomorrowSchedule || [])];
+  const happens = e => (e ? { title: titleOf(e), when: `${longDay(e.allDay ? String(e.start).slice(0, 10) : localDate(ms(e.start)))}, ${hours(e).replace(/^All/, 'all').replace(/^Noon/, 'noon')}`, about: [listNames(e.who || []), place(e.location)].filter(Boolean).join(', ') } : null);
+  for (const r of rows) if (r.event) r.happens = happens(calendar.find(e => eventKey(e) === r.event)) || (r.happens ? { ...r.happens, about: listNames(r.happens.who) } : null);
+
   const series = new Set();
   for (const e of [...(sections.invitations || [])].sort((a, b) => ms(a.start) - ms(b.start))) {
     if (coveredEvents.has(eventKey(e)) || series.has(titleOf(e)) || ms(e.start) < now) continue;
     series.add(titleOf(e));
     rows.push({
-      id: `invite:${eventKey(e)}`, text: `Answer the invite: ${titleOf(e)}`, due: { date: localDate(ms(e.start)), time: '' }, tasks: [], story: '', byReply: false, thread: '', aliases: [], asked: 0,
+      id: `invite:${eventKey(e)}`, text: `Answer the invite: ${titleOf(e)}`, due: { date: localDate(ms(e.start)), time: '' }, tasks: [], story: '', byReply: false, thread: '', aliases: [], asked: 0, happens: happens(e),
       account: e.openAccount || e.calendarId || personal, source: { kind: 'event', label: `On your calendar, ${spokenWhen(ms(e.start), now, { allDay: e.allDay })}`, href: openAs(e.openAccount, e.htmlLink) }
     });
   }
@@ -244,7 +249,7 @@ export function buildActions(briefing, personal = '') {
     const look = text
       ? { who: from || '', text: from ? `Answer ${from}’s text` : t.text, source: { kind: 'text', label: [t.context ? `“${clip(t.context, 110)}”` : '', at ? spokenWhen(at, now, { allDay: true }) : ''].filter(Boolean).join(' '), href: '' } }
       : t.origin === 'calendar' ? { who: '', text: t.text, source: { kind: 'event', label: 'From your calendar', href: '' } } : mail(t, thread);
-    loose.push({ id: t.id, wanted: t.wanted, ...look, due: null, tasks: [], story: '', byReply: true, thread: t.conversationKey || '', aliases: [...(t.aliases || thread?.aliases || []), ...(from ? [`imsg:name:${from}`] : [])], links: firstLink(t, thread), attached: t.attached || thread?.attached || [], quiet: quietReason(t, thread, now, mine), asked: newer(newest, at), high: t.priority === 'high', account: t.account || (text ? personal : ''), at, again: again(newest) });
+    loose.push({ id: t.id, wanted: t.wanted, ...look, due: null, tasks: [], story: '', byReply: true, thread: t.conversationKey || '', aliases: [...(t.aliases || thread?.aliases || []), ...(from ? [`imsg:name:${from}`] : [])], links: firstLink(t, thread), attached: t.attached || thread?.attached || [], words: t.words || thread?.words || [], since: ms(t.addedAt), quiet: quietReason(t, thread, now, mine), asked: newer(newest, at), high: t.priority === 'high', account: t.account || (text ? personal : ''), at, again: again(newest) });
     if (t.conversationKey && !(back && thread?.again)) cover([{ key: t.conversationKey, aliases: t.aliases || thread?.aliases || [] }]);
   }
   // Mail reported under "Good to know" is on the page already.
@@ -256,7 +261,7 @@ export function buildActions(briefing, personal = '') {
     if (i.status !== 'waiting_on_ben' || i.settled || names.some(k => coveredThreads.has(k)) || (subject.length >= 8 && subjects.has(subject))) continue;
     subjects.add(subject);
     cover([{ key: i.conversationKey, aliases: i.aliases || [] }]);
-    loose.push({ id: `todo-${i.conversationKey}`, wanted: i.wanted, ...mail(i, i), due: null, tasks: [], story: '', byReply: true, thread: i.conversationKey, aliases: i.aliases || [], links: firstLink(i), attached: i.attached || [], quiet: quietReason(i, i, now, mine), asked: newer(i.again, ms(i.askedAt || i.date)), high: false, account: i.account, at: ms(i.askedAt || i.date), again: again(i.again) });
+    loose.push({ id: `todo-${i.conversationKey}`, wanted: i.wanted, ...mail(i, i), due: null, tasks: [], story: '', byReply: true, thread: i.conversationKey, aliases: i.aliases || [], links: firstLink(i), attached: i.attached || [], words: i.words || [], quiet: quietReason(i, i, now, mine), asked: newer(i.again, ms(i.askedAt || i.date)), high: false, account: i.account, at: ms(i.askedAt || i.date), again: again(i.again) });
   }
   const aboutRow = (x, r) => x.task === r.id || (x.thread && [r.thread, ...r.aliases].includes(x.thread));
   // His own word outranks the reasons: what he moved back to his list stays there.
@@ -292,7 +297,7 @@ export function buildActions(briefing, personal = '') {
       id: e.id, text: e.text, how: `${e.how}${e.calendar ? '' : `, ${spokenWhen(e.at, now)}`}.`, doneAt: e.at, due: null, asked: e.asked || 0, story: e.story || '', about: e.about || '', byReply: false, thread: e.thread || '',
       // Taking it back frees what was ticked together with it.
       tasks: [...new Set([...(e.tasks || []), ...(e.thread && e.kind !== 'event' ? [e.thread.startsWith('imsg:') ? `todo-imsg-${e.thread.slice(5)}` : `todo-${e.thread}`] : [])])].filter(id => id !== e.id && !shown.has(id)),
-      aliases: e.aliases || [], account: e.account || personal, source: { kind: e.kind || 'email', label: !href ? '' : e.kind === 'event' ? 'Open in Calendar' : 'Open the email', href }
+      words: (thread && thread.words) || [], aliases: e.aliases || [], account: e.account || personal, source: { kind: e.kind || 'email', label: !href ? '' : e.kind === 'event' ? 'Open in Calendar' : 'Open the email', href }
     };
   });
   const carriedOn = items.filter(i => i.status === 'thread_continued' && !(brief?.items || []).some(x => (x.conversationKeys || []).some(k => k === i.conversationKey || (i.aliases || []).includes(k))));

@@ -88,7 +88,7 @@ export function buildRefs({ conversations = [], texts = [], events = [], tasks =
         kind: 'email', id: m.rfcMessageId || `${m.sourceAccount}:${m.gmailMessageId}`, thread: c.conversationKey,
         at: m.internalDate || 0, fromMe: Boolean(m.fromMe), aside: Boolean(m.isAside), who: m.fromMe ? 'You' : displayName(m.from),
         from: addressesIn(m.from).at(-1) || '', to: addressesIn(`${m.to || ''}, ${m.cc || ''}`), subject: m.subject || '',
-        text: String(m.body || unescapeHtml(m.snippet)).trim()
+        text: String(m.body || unescapeHtml(m.snippet)).trim(), ...(m.body ? {} : { cut: true })
       });
       if (m.links?.length) addLinks(r, m, messageHome(m, benEmails));
     }

@@ -51,7 +51,7 @@
   }
   function show(box, on) {
     box.checked = on;
-    var row = box.closest('.row, label');
+    var row = box.closest('.row, .step');
     if (row) row.classList.toggle('done', on);
   }
   // ── ticked for him ──────────────────────────────────────────────────────────
@@ -90,9 +90,8 @@
   function clearSign(box) {
     twins(box).forEach(function (b) {
       b.sign = null;
-      var host = b.closest('.row') || b.closest('label');
-      var old = b.closest('.row') ? host.querySelector('.sign') : host.nextElementSibling;
-      if (old && old.classList.contains('sign')) old.remove();
+      var old = b.closest('.row, .step').querySelector('.sign');
+      if (old) old.remove();
     });
     nextSteps();
   }
@@ -130,7 +129,7 @@
       }
       var row = b.closest('.row');
       if (row) row.querySelector('div').appendChild(note);
-      else { var label = b.closest('label'); label.parentNode.insertBefore(note, label.nextSibling); }
+      else b.closest('.step-line').after(note);
     });
     nextSteps();
   }
@@ -142,7 +141,7 @@
       story.querySelector('.next').textContent = undoneYet.length && !left.length ? 'Put off until ' + dayName(undoneYet.map(function (b) { return laterOf(b).until; }).sort()[0]) + '.'
         : !left.length ? (story.querySelector('.badge').hidden ? 'Nothing left for you to do here.' : 'What was asked before is done. Open it for what is new.')
         : left.some(function (b) { return b.sign && !b.sign.sure; }) ? 'This looks done. Open it to say if it is.'
-        : 'To do: ' + left[0].closest('label').querySelector('.what').textContent + (left.length > 1 ? ', and ' + (left.length - 1) + ' more' : '');
+        : 'To do: ' + left[0].closest('.step').querySelector('.what').textContent + (left.length > 1 ? ', and ' + (left.length - 1) + ' more' : '');
     });
   }
 
@@ -183,7 +182,7 @@
     });
     all('.open-count').forEach(function (el) { el.textContent = n.open; });
     // The briefing shows stories. What is on the list beside them gets one line there.
-    var first = more.sort(ORDER.due)[0], line = byId('more-tasks'), due = first && first.querySelector('label .small');
+    var first = more.sort(ORDER.due)[0], line = byId('more-tasks'), due = first && first.querySelector('.open-task .small');
     line.hidden = !first;
     if (first) line.querySelector('span').textContent = more.length + (more.length === 1 ? ' more task is' : ' more tasks are') + ' not part of these. ' + (more.length === 1 ? 'It is: ' : 'First: ') + first.querySelector('.what').textContent + (due ? ', ' + due.textContent : '') + '.';
     Object.keys(n).forEach(function (k) { document.querySelector('[data-tab="' + k + '"] .n').textContent = n[k]; });
@@ -215,7 +214,43 @@
     var byHand = function () { field.focus(); field.select(); var ok = false; try { ok = document.execCommand('copy'); } catch (x) {} say(ok ? 'Copied' : 'Press and hold the text to copy it'); };
     if (navigator.clipboard) navigator.clipboard.writeText(field.value).then(function () { say('Copied'); }, byHand); else byHand();
   });
-  function wordsOf(box) { return short(box.closest('.row, label').querySelector('.what').textContent, 60); }
+  // ── a task opened ───────────────────────────────────────────────────────────
+  // The box ticks it. The rest of the line opens it: what was written, how the matter
+  // stands, by when. The list under Tasks holds that once; an action in a story and a row
+  // in a project borrow it when they are opened.
+  var opened = 0;
+  function aboutOf(line) {
+    var panel = line.querySelector('.about'), id = line.querySelector('.tick').getAttribute('data-task-id');
+    if (!panel) {
+      var row = all('.row', list).filter(function (r) { return r.querySelector('.tick').getAttribute('data-task-id') === id; })[0], from = row && row.querySelector('.about');
+      panel = from ? from.cloneNode(true) : document.createElement('div');
+      panel.removeAttribute('id');
+      panel.className = 'about'; panel.hidden = true;
+      // In its own story that part is right beside it.
+      if (line.classList.contains('step')) { var story = panel.querySelector('[data-from-story]'); if (story) story.remove(); }
+      if (line.classList.contains('step')) line.querySelector('.step-line').after(panel); else line.querySelector('div').appendChild(panel);
+    }
+    if (!panel.firstElementChild) { var none = document.createElement('p'); none.textContent = 'There is nothing more to show for this one.'; panel.appendChild(none); }
+    if (!panel.id) panel.id = 'about-' + (++opened);
+    return panel;
+  }
+  function openTask(line, open) {
+    var b = line.querySelector('.open-task'), panel = aboutOf(line);
+    b.setAttribute('aria-expanded', String(open)); b.setAttribute('aria-controls', panel.id);
+    panel.hidden = !open;
+  }
+  document.addEventListener('click', function (e) {
+    var line = e.target.closest && e.target.closest('.row, .step'), b = line && line.querySelector('.open-task');
+    if (!b) return;
+    // Links, buttons and what is open already keep their own meaning, and marking words is not pressing.
+    if (!b.contains(e.target) && (e.target.closest('a, button, input, select, textarea, label, form, .about, .reply, .photo, .sign, .later-form, .kit') || String(getSelection()))) return;
+    openTask(line, b.getAttribute('aria-expanded') !== 'true');
+  });
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('[data-to-story]'), el = a && document.querySelector('.story[data-story="' + a.getAttribute('data-to-story') + '"]');
+    if (el) { e.preventDefault(); toStory(el); }
+  });
+  function wordsOf(box) { return short(box.closest('.row, .step').querySelector('.what').textContent, 60); }
 
   // ── taking back what was just pressed ───────────────────────────────────────
   // Everything as it was before, entry by entry, so nothing that came in from another
@@ -435,9 +470,9 @@
       row.setAttribute('data-back', l && l.until <= today && !row.querySelector('.tick').checked ? l.until : '');
     });
     all('.todo .tick').forEach(function (box) {
-      var label = box.closest('label'), l = laterOf(box), note = label.querySelector('.until'), off = l && l.until > today && !box.checked;
+      var words = box.closest('.step').querySelector('.open-task'), l = laterOf(box), note = words.querySelector('.until'), off = l && l.until > today && !box.checked;
       if (!off) { if (note) note.remove(); return; }
-      if (!note) { note = document.createElement('span'); note.className = 'small until'; label.querySelector('.what').parentNode.appendChild(note); }
+      if (!note) { note = document.createElement('span'); note.className = 'small until'; words.insertBefore(note, words.lastElementChild); }
       note.textContent = ' Put off until ' + dayName(l.until);
     });
   }
@@ -445,7 +480,7 @@
   // ── his own tasks ───────────────────────────────────────────────────────────
   // Kept like the ticks and drawn here, so that one he adds is on the list at once. The
   // next briefing takes it into its memory, and brings it along to his other devices.
-  var OWN = 'briefing.tasks.own.v1', ownForm = byId('own-form'), given = JSON.parse(list.getAttribute('data-own')), ownId = '', ownIn = '', rowsMade = 0;
+  var OWN = 'briefing.tasks.own.v1', ownForm = byId('own-form'), given = JSON.parse(list.getAttribute('data-own')), ownId = '', ownIn = '';
   /** All he says about a task. What he leaves out is empty, so that it can be taken away again. */
   function allOf(o) { return { text: o.text, due: o.due || '', time: o.time || '', repeat: o.repeat || '', note: o.note || '', files: o.files || [], project: o.project || '' }; }
   /** What is kept of it: without what is empty. */
@@ -488,7 +523,6 @@
       if (!row) {
         row = byId('own-blank').content.firstElementChild.cloneNode(true);
         var box = row.querySelector('.tick');
-        box.id = 'own-row-' + (++rowsMade); row.querySelector('label').setAttribute('for', box.id);
         box.setAttribute('data-task-id', encodeURIComponent(id));
         if (t.doneAt) box.setAttribute('data-done', t.doneAt);
         if (t.until) { box.setAttribute('data-until', t.until); box.setAttribute('data-put', t.put); }
@@ -497,19 +531,34 @@
         show(box, !!doneAt(box));
       }
       row.querySelector('.what').textContent = t.text;
-      var label = row.querySelector('label'), by = label.querySelector('.small');
+      row.querySelector('.tick').setAttribute('aria-label', 'Done: ' + t.text);
+      var words = row.querySelector('.open-task'), by = words.querySelector('.small');
       if (by) by.remove();
-      if (t.due) { by = document.createElement('span'); by.className = 'small'; by.textContent = (t.due < today ? 'was due ' : 'by ') + dayName(t.due) + (t.time ? ', ' + clockOf(t.time) : '') + (t.repeat ? '. ' + AGAIN[t.repeat] : ''); label.appendChild(document.createTextNode(' ')); label.appendChild(by); }
+      if (t.due) { by = document.createElement('span'); by.className = 'small'; by.textContent = (t.due < today ? 'was due ' : 'by ') + dayName(t.due) + (t.time ? ', ' + clockOf(t.time) : '') + (t.repeat ? '. ' + AGAIN[t.repeat] : ''); words.insertBefore(by, words.lastElementChild); words.insertBefore(document.createTextNode(' '), by); }
       var more = row.querySelector('.extras');
       if (more) more.remove();
       more = extrasOf(t);
-      if (more) label.parentNode.appendChild(more);
+      if (more) words.parentNode.appendChild(more);
+      aboutOwn(row.querySelector('.about'), t);
       row.setAttribute('data-due', t.due ? t.due + 'T' + (t.time || '24:00') : '');
       row.setAttribute('data-group', groupOf(t.due));
       row.setAttribute('data-when', t.made || 0);
       row.setAttribute('data-place', -(t.made || 0));
       row.setAttribute('data-from', t.project || '');
     });
+  }
+  /** What one of his own opens to. His notes and files stand in the row already. */
+  function aboutOwn(panel, t) {
+    var add = function (name, words) {
+      var field = el('div', 'field'), side = el('div');
+      field.appendChild(el('h4', '', name)); side.appendChild(el('p', '', words)); field.appendChild(side); panel.appendChild(field);
+    };
+    panel.textContent = '';
+    if (t.due) add('Due', dayName(t.due, true) + (t.time ? ', ' + clockOf(t.time) : ''));
+    if (t.repeat) add('Comes back', AGAIN[t.repeat] + (t.doneAt ? '' : '. When you tick it, the next one is due ' + dayName(nextOn(t.due, t.repeat), true)) + '.');
+    if (kept(t.project)) add('Project', kept(t.project));
+    if (t.made) add('Added', 'By you, ' + new Date(Number(t.made)).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'long', day: 'numeric' }) + '.');
+    if (!t.note && !(t.files || []).length && !t.doneAt) add('Add more', 'Press “Change” under Tasks to write a note or attach a link, a file or a photo.');
   }
   // ── what a task of his own holds: when it comes back, notes, links and files ─
   var AGAIN = { day: 'Every day', week: 'Every week', weeks: 'Every two weeks', month: 'Every month', year: 'Every year' };
@@ -920,17 +969,18 @@
       var id = body.getAttribute('data-project-page'), here = {};
       all('.row', body).forEach(function (r) { here[r.querySelector('.tick').getAttribute('data-task-id')] = r; });
       rows.forEach(function (row) {
-        var box = row.querySelector('.tick'), key = box.getAttribute('data-task-id'), own = row.hasAttribute('data-own-task'), is = here[key];
+        var box = row.querySelector('.tick'), key = box.getAttribute('data-task-id'), own = row.hasAttribute('data-own-task'), is = here[key], wasOpen = is && is.querySelector('.open-task').getAttribute('aria-expanded') === 'true';
         if (is && (own || text(row, 'project') !== id)) { is.remove(); is = null; }
         delete here[key];
         if (is || text(row, 'project') !== id) return;
-        var li = document.createElement('li'), copy = box.cloneNode(), div = document.createElement('div'), label = row.querySelector('label').cloneNode(true);
-        li.className = 'row'; copy.id = 'in-project-' + (++rowsMade); label.setAttribute('for', copy.id);
-        div.appendChild(label);
+        var li = document.createElement('li'), wide = box.parentNode.cloneNode(true), copy = wide.firstElementChild, div = document.createElement('div'), words = row.querySelector('.open-task').cloneNode(true);
+        li.className = 'row'; words.setAttribute('aria-expanded', 'false'); words.removeAttribute('aria-controls');
+        div.appendChild(words);
         all('.why, .how, .extras', row).concat(row.querySelector('.meta .src') || []).forEach(function (el) { div.appendChild(el.cloneNode(true)); });
-        li.appendChild(copy); li.appendChild(div);
+        li.appendChild(wide); li.appendChild(div);
         body.querySelector('[data-rows="open"]').appendChild(li);
         show(copy, box.checked);
+        if (wasOpen) openTask(li, true);
       });
       // Gone from the list altogether: a task of his own that he removed.
       Object.keys(here).forEach(function (key) { here[key].remove(); });
@@ -1048,7 +1098,8 @@
   function saying(el) {
     var copy = el.cloneNode(true);
     all('.open-link', copy).forEach(function (x) { if (x.tagName === 'BUTTON') x.replaceWith(x.textContent + ' '); });
-    all('button:not(.toggle), form, .suggested, .later-form, .chooser, .kit-copy, svg, .vh, [data-name][data-none]', copy).forEach(function (x) { x.remove(); });
+    all('.open-task', copy).forEach(function (x) { x.replaceWith(x.textContent + ' '); });
+    all('button:not(.toggle), form, [data-from-story], .suggested, .later-form, .chooser, .kit-copy, svg, .vh, [data-name][data-none]', copy).forEach(function (x) { x.remove(); });
     return copy;
   }
   function flash(el) {
@@ -1073,9 +1124,12 @@
     nameOpenAll();
     flash(spot || el);
   }
-  function toTask(row) {
+  function toTask(row, spot) {
     picks.find.value = picks.kind.value = picks.project.value = ''; if (picks.acct) picks.acct.value = '';
-    go('tasks'); showTab(stateOf(row)); flash(row);
+    go('tasks'); showTab(stateOf(row));
+    // Found in what the row opens to: open it.
+    if (spot && spot.closest('.about')) openTask(row, true);
+    flash(row);
     row.querySelector('.tick').focus({ preventScroll: true });
   }
   var STATE = { done: 'Done', aside: 'Set aside', later: 'Put off' };
@@ -1084,7 +1138,7 @@
     var trailOf = function (el) { return function (spot) { toStory(el, spot); }; };
     return [
       ['Stories in this briefing', all('.story').map(function (el) { return { el: el, name: el.querySelector('.toggle').textContent, open: trailOf(el) }; })],
-      ['Tasks', all('.row', list).map(function (row) { return { el: row, name: row.querySelector('.what').textContent, tag: STATE[stateOf(row)] || '', open: function () { toTask(row); } }; })],
+      ['Tasks', all('.row', list).map(function (row) { return { el: row, name: row.querySelector('.what').textContent, tag: STATE[stateOf(row)] || '', open: function (spot) { toTask(row, spot); } }; })],
       ['Projects', bodies.filter(function (b) { return named(b.getAttribute('data-project-page')); }).map(function (b) { var id = b.getAttribute('data-project-page'); return { el: b, name: named(id), tag: standing(id).state === 'done' ? 'Finished' : '', open: function (spot) { go('project-' + id); if (spot) flash(spot); } }; })],
       ['Good to know', all('.know-list > *').map(function (el) { return { el: el, name: '', open: trailOf(el) }; })],
       ['Maybe a plan', all('.proposal').filter(function (p) { return !p.hidden; }).map(function (el) { return { el: el, name: el.querySelector('b').textContent, open: trailOf(el) }; })],
@@ -1110,8 +1164,8 @@
   /** The smallest part that holds the most of the words, to show and to go to. */
   function spotIn(el, words) {
     var best = null, most = 0;
-    all('p, li, label, h3, h4', el).forEach(function (part) {
-      if (part.closest('.later-form, form, .chooser')) return;
+    all('p, li, label, .open-task, h3, h4', el).forEach(function (part) {
+      if (part.closest('.later-form, form, .chooser, .suggested, [data-from-story]')) return;
       var says = plain(part.textContent), n = words.filter(function (w) { return says.indexOf(w) >= 0; }).length;
       if (n > most || (n === most && n && best.contains(part))) { best = part; most = n; }
     });

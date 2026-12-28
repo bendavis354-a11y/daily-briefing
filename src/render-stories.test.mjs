@@ -50,6 +50,23 @@ check('Tasks holds every task once', () => {
   assert.strictEqual(new Set(ids(list)).size, ids(list).length);
   has(words(list), /Answer June Alder: Photos from the barn raising “Which one should I frame for you\?”/, 'a row quotes the question');
 });
+check('the box of a task ticks it, its line opens to what was written and how it stands', () => {
+  const rows = [...view('tasks').match(/<ul id="task-list"[\s\S]*?<\/ul>/)[0].matchAll(/<li class="row"[\s\S]*?<\/li>/g)].map(m => m[0]);
+  for (const r of rows) {
+    // The words must not be a label: pressing them would tick the box.
+    has(r, /<label class="tick-box"><input type="checkbox" class="tick" aria-label="Done: [^"]+"[^>]*><\/label><div><button type="button" class="open-task" aria-expanded="false"><span class="what">/);
+    hasNot(r.replace(/<label class="tick-box">/, '').replace(/<label for="reply[\s\S]*?<\/label>/g, ''), /<label/);
+    has(r, /<div class="about" hidden><div class="field"/);
+  }
+  const about = name => words(rows.find(r => words(r).includes(name)).match(/<div class="about" hidden>([\s\S]*?)<p class="meta">/)[1]);
+  has(about('Answer June Alder'), /The email June Alder, .*Here are the photos: .*Which one should I frame for you\?/);
+  has(about('Tell Martin which grant rule'), /The email Martin Hale, [\s\S]*The story [\s\S]*Open the whole story[\s\S]*Due [A-Z][a-z]+day, March \d+/);
+  has(about('Answer Dana’s invite'), /The event Supper planning Thursday, March 18, 7 to 7:30 PM Dana Whit/);
+  has(about('Answer Dana Whit’s text'), /The texts Dana Whit, .*How many chairs .* You, .*I can bring 20\./);
+  has(about('Fence estimate'), /Its words are not kept here\./);
+  hasNot(rows.map(words).join(' '), /undefined|\[object|NaN|Invalid Date|\bnull\b/);
+  for (const m of view('briefing').matchAll(/<div class="step">[\s\S]*?class="what"/g)) has(m[0], /<label class="tick-box">[\s\S]*<\/label><button type="button" class="open-task"/);
+});
 check('the briefing shows each story as one closed row, his turn first, and leaves tasks and projects to their own places', () => {
   const briefing = view('briefing'), rows = [...briefing.matchAll(/<article class="story"[\s\S]*?<\/article>/g)].map(m => m[0]);
   assert.strictEqual(rows.length, day.briefing.brief.items.length);

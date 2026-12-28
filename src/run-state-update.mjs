@@ -148,7 +148,7 @@ for (const t of updateData.todos || []) {
     subject: t.subject || prior?.subject || '',
     ...Object.fromEntries(['viewThreadAccount', 'viewThreadId', 'missingFrom', 'copyAccount', 'copyThreadId']
       .map(k => [k, (t.viewThreadId ? t[k] : prior?.[k]) || ''])),
-    ...Object.fromEntries(['links', 'attached'].map(k => [k, t[k] || prior?.[k]]).filter(([, v]) => v?.length)),
+    ...Object.fromEntries(['links', 'attached', 'words'].map(k => [k, t[k] || prior?.[k]]).filter(([, v]) => v?.length)),
     addedAt: t.addedAt || prior?.addedAt || now.toISOString(),
     lastSeenAt: now.toISOString(),
     ...(t.putBack && t.status !== 'completed' ? { putBack: true } : {}),

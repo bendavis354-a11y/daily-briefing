@@ -13,7 +13,8 @@
  */
 import { gmailThreadUrl } from './home-account.mjs';
 import { linkOut, sameLink } from './links.mjs';
-import { parseDue, spokenWhen, localDate, monthDay } from './when.mjs';
+import { wordsAround } from './words.mjs';
+import { clockAt, parseDue, spokenWhen, localDate, longDay, monthDay } from './when.mjs';
 import { checkWatch, resolveProof } from './proof.mjs';
 
 const FIELDS = ['background', 'development', 'assessment'];
@@ -139,6 +140,8 @@ export function resolveStories(brief, evidence, links = []) {
       source: from ? source(from) : null, tasks: task ? [task.task] : [], byReply, since, proof,
       thread, aliases: threads[thread]?.aliases || [], asked: from?.at || task?.at || 0, event: from?.kind === 'event' ? from.key : '',
       account: s.account || linkOf(thread)?.viewThreadAccount || '',
+      ...(from?.kind === 'event' ? { happens: { title: from.title, when: `${longDay(localDate(from.at))}${from.allDay ? '' : `, ${clockAt(from.at).replace('Noon', 'noon')}`}`, who: [].concat(from.who || []) } } : {}),
+      words: wordsAround(from, Object.values(refs).filter(r => r.thread && r.thread === from?.thread)),
       links: buttons(s.links, `${at}.links`, 1, linksOf(from)), reply: suggestion(s.reply, `${at}.reply`)
     };
   };

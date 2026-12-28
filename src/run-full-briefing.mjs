@@ -14,6 +14,7 @@ import { loadImessageExport, tokenExpiryWarning, REPAIR_COMMAND, LAGGING_AFTER_H
 import { isSetAside, carryForwardTasks, answeredInAnotherChat, applyReplyCompletions, retainTasks, dedupeTasks, extractReplyObservations, conversationIndex } from './tasks.mjs';
 import { messageHome, threadLinks, threadFiles } from './home-account.mjs';
 import { attachedTo, bestLinks, linksInEvent, linksInText } from './links.mjs';
+import { excerpts } from './words.mjs';
 import { buildDigest, answerIndex, isBulk, lookupIds, unescapeHtml } from './thread-digest.mjs';
 import { askOfMail, askOfTexts } from './asks.mjs';
 import { buildRefs, displayName, eventKey, groupTexts, guestNames, hasWords, isShortcode, isTapback } from './refs.mjs';
@@ -907,6 +908,16 @@ for (const c of chats) {
 }
 console.log(`Finished things on record: ${record.length}`);
 console.log(`Actions from the last brief: ${lastActions.length} watched, ${lastActions.filter(a => a.done?.sure).length} done, ${lastActions.filter(a => a.done && !a.done.sure).length} to confirm`);
+// The words themselves, for when he opens a task: what came in since he last wrote.
+const mailWords = c => {
+  const said = c.messages.filter(m => !m.isAside), since = said.slice(said.findLastIndex(m => m.fromMe) + 1);
+  return excerpts((since.length ? since : said).slice(-3).map(m => ({ who: displayName(m.from), at: m.internalDate || 0, text: m.body || unescapeHtml(m.snippet), mine: m.fromMe, cut: !m.body })));
+};
+for (const c of conversations) for (const i of listed) if (i.conversationKey === c.conversationKey) i.words = mailWords(c);
+for (const c of chats) {
+  const words = excerpts(c.messages.filter(m => !isTapback(m.text)).slice(-6).map(m => ({ who: m.sender_name || m.handle || c.name, at: Date.parse(m.date) || 0, text: m.text, mine: Boolean(m.is_from_me) })));
+  for (const t of merged) if (t.conversationKey === c.key && t.status !== 'completed') t.words = words;
+}
 const convoByKey = conversationIndex(conversations);
 for (const t of merged) {
   const convo = convoByKey.get(t.conversationKey);
@@ -914,7 +925,7 @@ for (const t of merged) {
   if (!linksFor.has(convo)) continue;
   // Remembered with the task, which outlives the scan that found its thread.
   const { home, viewThreadAccount, viewThreadId, missingFrom, copyAccount, copyThreadId, best, attached } = linksFor.get(convo);
-  Object.assign(t, { account: home || t.account, viewThreadAccount, viewThreadId, missingFrom, copyAccount, copyThreadId, links: best, attached });
+  Object.assign(t, { account: home || t.account, viewThreadAccount, viewThreadId, missingFrom, copyAccount, copyThreadId, links: best, attached, words: mailWords(convo) });
 }
 todos.length = 0;
 // Dedupe before capping: dedupe keeps the first (carried, dated) copy of an

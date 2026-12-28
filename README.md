@@ -117,6 +117,9 @@ published as `classic.html`. All use the same password.
   if it asks Ben something; the rest go to "Set aside" with the reason.
 - Tasks has search, sort by due date, age, person or type, filter by type and account,
   and the tabs To do, Put off, Done and Set aside. He can move a task between them. That is kept with the ticks.
+- The box ticks a task, the rest of its line opens it, on every page. It shows the words of the
+  message that asks (`src/words.mjs`), the event, how the story stands, and by when. The words
+  are an excerpt, kept with the task in the encrypted memory, so they outlast the scan.
 - `src/render-stories.mjs` and `src/page/` draw the page. If it fails to build,
   the classic page is published at `index.html` instead.
 
