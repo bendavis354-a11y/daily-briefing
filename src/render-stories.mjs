@@ -1,16 +1,15 @@
 /**
- * The new briefing page: one story per matter, whatever app it arrived in.
+ * The new briefing page: one story per matter, whatever app it arrived in. It has three
+ * places, each with the full width, under one row of names at the top:
  *
- *   Bottom line, then the week (press a day for its details)
- *   Your turn        Background, Development, Assessment, Action items, and a
- *                    fold with the whole trail: what was asked, where people
- *                    stand, how it got here
- *   Tasks            what comes first, and the task page: everything still open, to
- *                    search, sort and filter, with what was done and set aside
- *   Projects         only if he uses them: what he keeps, each with a page of its own, and
- *                    one Claude suggests
- *   Good to know     minor matters, routine mail in one line
- *   Waiting on others
+ *   Briefing    the bottom line and the week, then every story as one closed row: what it
+ *               is, the next thing to do, by when. Opened, it holds Background, Development,
+ *               Assessment, Action items and the whole trail. First his turn, then what waits
+ *               on others, then what is good to know
+ *   Tasks       everything still open, to search, sort and filter, with what was done and
+ *               set aside
+ *   Projects    only if he uses them: what he keeps, each with its overview, and one
+ *               Claude suggests
  *
  * Built beside the current page (render-briefing.mjs) from the same
  * briefing.json, and does not touch it. Links only: nothing here writes,
@@ -40,6 +39,7 @@ const icon = kind => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><
 const ext = (href, label, cls = '') => `<a${cls ? ` class="${cls}"` : ''} href="${esc(href)}" target="_blank" rel="noopener">${label}</a>`;
 const src = s => s && s.label ? `<span class="src">${icon(s.kind)}<span>${s.href ? ext(s.href, esc(s.label)) : esc(s.label)}</span></span>` : '';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const CHEVRON = '<svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 const names = list => esc(list.map(encodeURIComponent).join(' '));
 
 export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDULE_DAY || briefing.metadata?.schedule } = {}) {
@@ -77,19 +77,12 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
   const tick = (r, id = '') => `<input type="checkbox" class="tick"${id ? ` id="${id}"` : ''} data-task-id="${esc(encodeURIComponent(r.id))}" data-asked="${r.event ? 0 : r.asked || 0}"${r.doneAt ? ` data-done="${r.doneAt}"` : ''}` +
     `${r.tasks?.length ? ` data-tasks="${names(r.tasks)}"` : ''}${r.byReply && r.thread ? ` data-thread="${names([r.thread, ...r.aliases])}"` : ''}>`;
   let boxes = 0;
-  const row = (r, group = '') => {
-    const id = `do-${++boxes}`;
-    // The heading names the day, except where a group holds several.
-    const when = !r.due ? '' : group === 'Overdue' ? `was due ${dueWords(r.due, today)}` : group === 'Later' ? `by ${dueWords(r.due, today)}` : r.due.time ? `by ${clock(r.due.time).replace('Noon', 'noon')}` : '';
-    const by = when ? ` <span class="small">${esc(when)}</span>` : '';
-    return `<li class="row"${owner(r.account)}>${tick(r, id)}<div><label for="${id}"><span class="what">${esc(r.text)}</span>${by}</label>${src(r.source)}${r.again ? `<p class="why">${esc(r.again)}</p>` : ''}</div></li>`;
-  };
   // ── projects ───────────────────────────────────────────────────────────────
   // The page shows a project, its name and its rows by what he chose (page.js), so all of
   // it starts hidden here.
   const projects = actions.projects;
   const nameOf = p => `<span data-name="${p.id}">${esc(p.name)}</span>`;
-  const inProject = id => `<button type="button" class="link-btn in-project" data-project-link="${id}" hidden>${nameOf(projects.find(p => p.id === id))}</button>`;
+  const inProject = id => `<a class="in-project" href="#project-${id}" data-project-link="${id}" hidden>${nameOf(projects.find(p => p.id === id))}</a>`;
   const rename = (p, label) => `<form class="rename" data-rename="${p.id}" hidden><label><span>Name</span><input type="text" maxlength="40" required value="${esc(p.name)}" autocomplete="off"></label><button type="submit" class="kit-btn">${label}</button><button type="button" class="link-btn" data-cancel>Cancel</button></form>`;
   const projectRow = (r, where) => {
     const id = `part-${++boxes}`;
@@ -99,18 +92,19 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     const part = (title, body, more = '') => `<section class="project-part"${more}><h3>${title}</h3>${body}</section>`;
     const mail = p.threads.length + p.texts.length;
     return `<article class="project-body" data-project-page="${p.id}" data-state="${p.state}" data-at="${p.at}" hidden>
-  <div class="task-top"><div class="wrap">
-    <div class="bar"><h2>${nameOf(p)}</h2><button type="button" class="check" data-project-close>Back</button></div>
+  <div class="band"><div class="wrap">
+    <a class="link" href="#projects">All projects</a>
+    <h2 tabindex="-1">${nameOf(p)}</h2>
+    <div class="stands"><h3 class="vh">Where it stands</h3><p>${esc(p.stands)}</p>${p.sources.length ? `<div class="sources">${p.sources.map(src).join('')}</div>` : ''}<p class="small">Written ${esc(p.written)}.</p></div>
+    <div data-about="${names([...new Set(p.threads.flatMap(t => [t.key, ...t.aliases]))])}" data-since="${new Date(p.writtenAt).toISOString()}"></div>
   </div></div>
-  <div class="wrap task-body">
-    ${part('Where it stands', `<p>${esc(p.stands)}</p>${p.sources.length ? `<div class="sources">${p.sources.map(src).join('')}</div>` : ''}<p class="small">Written ${esc(p.written)}.</p>
-      <div data-about="${names([...new Set(p.threads.flatMap(t => [t.key, ...t.aliases]))])}" data-since="${new Date(p.writtenAt).toISOString()}"></div>`)}
-    ${part('Waiting on you', `<ul data-rows="open">${[...p.open.map(r => projectRow(r, 'open')), ...p.aside.map(r => projectRow(r, 'aside')), ...p.done.map(r => projectRow(r, 'done'))].join('')}</ul><p class="none">Nothing in this project is waiting on you.</p>`)}
+  <div class="wrap body halves">
+    <div>${part('Waiting on you', `<ul data-rows="open">${[...p.open.map(r => projectRow(r, 'open')), ...p.aside.map(r => projectRow(r, 'aside')), ...p.done.map(r => projectRow(r, 'done'))].join('')}</ul><p class="none">Nothing in this project is waiting on you.</p>`)}
     ${part('Waiting on others', p.waiting.length ? `<ul>${p.waiting.map(w => `<li><p><b>${esc(w.who)}:</b> ${esc(w.what)}</p>${src(w.source)}</li>`).join('')}</ul>` : '<p>Nobody, as far as your mail and texts show.</p>')}
-    ${p.dates.length ? part('Key dates', `<ul>${p.dates.map(d => `<li><p><b>${esc(dayTitle(d))}:</b> ${esc(d.what)}</p>${src(d.source)}</li>`).join('')}</ul>`) : ''}
+    ${part('Finished', '<ul data-rows="done"></ul>', ' data-finished')}</div>
+    <div>${p.dates.length ? part('Key dates', `<ul>${p.dates.map(d => `<li><p><b>${esc(dayTitle(d))}:</b> ${esc(d.what)}</p>${src(d.source)}</li>`).join('')}</ul>`) : ''}
     ${mail ? part('The emails and texts behind it', `<ul>${p.threads.map(t => `<li><p>${t.href ? ext(t.href, esc(t.subject || '(no subject)')) : esc(t.subject || '(no subject)')}</p><p class="meta"><span class="src">${icon('email')}<span>${esc([t.who, `${plural(t.count, 'email')}, last ${t.when}`].filter(Boolean).join('. '))}</span></span>${tag(t.account)}</p></li>`).join('')}
-      ${p.texts.map(t => `<li><p>“${esc(t.text)}”</p><span class="src">${icon('text')}<span>${esc(t.who === 'You' ? `Your text to ${t.chat}` : `Text from ${t.who}`)}, ${esc(t.when)}</span></span></li>`).join('')}</ul>`) : ''}
-    ${part('Finished', '<ul data-rows="done"></ul>', ' data-finished')}
+      ${p.texts.map(t => `<li><p>“${esc(t.text)}”</p><span class="src">${icon('text')}<span>${esc(t.who === 'You' ? `Your text to ${t.chat}` : `Text from ${t.who}`)}, ${esc(t.when)}</span></span></li>`).join('')}</ul>`) : ''}</div>
     <div class="project-end"><button type="button" class="link-btn" data-rename-open="${p.id}">Rename</button><button type="button" class="link-btn" data-choose="no" data-for="${p.id}">Put this project away</button>${rename(p, 'Save')}
       <p class="small">Putting it away removes only the grouping. Your tasks stay on your list.</p></div>
   </div></article>`;
@@ -120,25 +114,24 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     const parts = [p.open.length && plural(p.open.length, 'task'), p.threads.length && plural(p.threads.length, 'email conversation'), p.texts.length && plural(p.texts.length, 'text'), p.dates.length && plural(p.dates.length, 'date')].filter(Boolean);
     return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] || '';
   };
-  const projectPart = projects.length ? `
-      <section class="rule" id="projects" hidden>
-        <h2>Projects</h2>
-        ${projects.map(p => {
-          const next = [...p.dates.map(d => d.date), ...p.open.map(r => r.due?.date)].filter(d => d >= today).sort()[0];
-          return `<button type="button" class="project" data-project-card="${p.id}" data-project-link="${p.id}" hidden><b>${nameOf(p)}</b><span class="small"><span data-open-in="${p.id}"></span>${next ? `. Next date: ${esc(dayWord(next, today))}` : ''}</span></button>`;
-        }).join('')}
-        ${projects.map(p => `<div class="idea" data-idea="${p.id}" hidden>
-          <h3>Is “${nameOf(p)}” a project?</h3>
-          <p>${esc(p.why)}</p><p class="small">It would bring together ${esc(holdsWords(p))}.</p>
-          <div class="set"><button type="button" class="kit-btn" data-choose="kept" data-for="${p.id}">Keep</button><button type="button" class="link-btn" data-rename-open="${p.id}">Rename</button><button type="button" class="link-btn" data-choose="no" data-for="${p.id}">No thanks</button></div>
-          ${rename(p, 'Keep with this name')}</div>`).join('')}
-        <p id="project-said" role="status" hidden></p>
-        <p class="small" id="project-local" hidden>Only this device knows what you chose here. Claude keeps a project going only if your ticks count everywhere. Otherwise it goes away after two weeks. <button type="button" class="link-btn">Show me how</button></p>
-        <button type="button" class="link-btn small" id="project-off" hidden>Stop suggesting projects</button>
-      </section>` : '';
-  const projectPages = projects.length ? `\n<dialog id="project-page">${projects.map(projectPage).join('')}</dialog>` : '';
-  // The full list is the task page, a dialog over this one. The side column shows
-  // only what comes first; its boxes and the task page's are twins, ticked together.
+  const projectView = projects.length ? `
+<div class="view" id="view-projects" hidden>
+  <div id="project-list"><div class="wrap body">
+    <h2 class="vh">Projects</h2>
+    <p id="project-said" role="status" hidden></p>
+    <div class="rows">${projects.map(p => {
+      const next = [...p.dates.map(d => d.date), ...p.open.map(r => r.due?.date)].filter(d => d >= today).sort()[0];
+      return `<a class="project line" href="#project-${p.id}" data-project-card="${p.id}" data-project-link="${p.id}" hidden><span class="gist"><b>${nameOf(p)}</b><span class="next">${esc(p.stands)}</span></span><span class="side"><b data-open-in="${p.id}"></b>${next ? `<span>Next date: ${esc(dayWord(next, today))}</span>` : ''}</span>${CHEVRON}</a>`;
+    }).join('')}</div>
+    ${projects.map(p => `<div class="idea" data-idea="${p.id}" hidden>
+      <h3>Is “${nameOf(p)}” a project?</h3>
+      <p>${esc(p.why)}</p><p class="small">It would bring together ${esc(holdsWords(p))}.</p>
+      <div class="set"><button type="button" class="kit-btn" data-choose="kept" data-for="${p.id}">Keep</button><button type="button" class="link-btn" data-rename-open="${p.id}">Rename</button><button type="button" class="link-btn" data-choose="no" data-for="${p.id}">No thanks</button></div>
+      ${rename(p, 'Keep with this name')}</div>`).join('')}
+    <p class="small" id="project-local" hidden>Only this device knows what you chose here. Claude keeps a project going only if your ticks count everywhere. Otherwise it goes away after two weeks. <button type="button" class="link-btn">Show me how</button></p>
+    <button type="button" class="link-btn" id="project-off" hidden>Stop suggesting projects</button>
+  </div></div>${projects.map(projectPage).join('')}
+</div>` : '';
   const KIND = { email: 'Email', text: 'Text', event: 'Calendar' };
   const kindOf = r => r.story ? 'story' : r.source?.kind || (r.thread?.startsWith('imsg:') ? 'text' : 'email');
   let place = 0;
@@ -148,38 +141,12 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     const from = r.who || String(r.source?.label || '').replace(/^(?:Email|Text) from |^Your .*|^On your .*|, [^,]*$/g, '');
     return `<li class="row"${owner(r.account)} data-kind="${kind}" data-group="${esc(group)}" data-place="${++place}" data-when="${r.asked || 0}" data-due="${r.due ? `${r.due.date}T${r.due.time || '24:00'}` : ''}" data-who="${esc(from)}"${r.project ? ` data-project="${r.project}"` : ''}${why ? ' data-aside' : ''}>
       ${tick(r, id)}<div><label for="${id}"><span class="what">${esc(r.text)}</span>${due ? ` <span class="small">${esc(due)}</span>` : ''}</label>
-      ${r.said ? `<p class="said-short">“${esc(r.said)}”</p>` : ''}${[why, r.again].filter(Boolean).map(x => `<p class="why">${esc(x)}</p>`).join('')}${r.how ? `<p class="small how">${esc(r.how)}</p>` : ''}
-      <p class="meta">${src(r.source)}${tag(r.account)}${r.about ? `<span>${esc(r.about)}</span>` : ''}${r.project ? inProject(r.project) : ''}</p></div>
+      ${r.said ? `<p class="said-short">“${esc(r.said)}”</p>` : ''}${[why, r.again].filter(Boolean).map(x => `<p class="why">${esc(x)}</p>`).join('')}${r.how ? `<p class="small how">${esc(r.how)}</p>` : ''}</div>
+      <p class="meta">${src(r.source)}${tag(r.account)}${r.about ? `<span>${esc(r.about)}</span>` : ''}${r.project ? inProject(r.project) : ''}</p>
       <button type="button" class="link-btn move"></button></li>`;
   };
   const choice = (name, label, options) => `<div class="pick" role="group" aria-label="${label}">${options.map(([v, text], i) => `<button type="button" data-${name}="${v}" aria-pressed="${!i}">${text}</button>`).join('')}</div>`;
   const inUse = [...new Set(accounts.map(a => acct(a.email)).map(a => `${a.id}|${a.name}`))].map(x => x.split('|'));
-  const taskPage = `
-<dialog id="task-page" aria-labelledby="task-title">
-  <div class="task-top"><div class="wrap">
-    <div class="bar"><h2 id="task-title">Tasks</h2><button type="button" class="check" id="task-close">Back to the briefing</button></div>
-    ${choice('tab', 'Which tasks', [['open', 'To do <span class="n"></span>'], ['done', 'Done <span class="n"></span>'], ['aside', 'Set aside <span class="n"></span>']])}
-    <div class="tools">
-      <label><span>Search</span><input type="search" id="task-find" placeholder="Name or word" autocomplete="off"></label>
-      <label><span>Sort by</span><select id="task-sort"><option value="due">Due date</option><option value="new">Newest first</option><option value="old">Oldest first</option><option value="who">Person</option><option value="kind">Type</option></select></label>
-      ${projects.length ? '<label id="task-project-pick" hidden><span>Project</span><select id="task-project"><option value="">All tasks</option></select></label>' : ''}
-      <label><span>Type</span><select id="task-kind"><option value="">All types</option><option value="story">From the stories</option>${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
-      ${inUse.length > 1 ? `<label><span>Account</span><select id="task-acct"><option value="">All accounts</option>${inUse.map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join('')}</select></label>` : ''}
-    </div></div></div>
-  <div class="wrap task-body">
-    <p class="small" id="task-note"></p>
-    <ul id="task-list">${actions.groups.flatMap(g => g.rows.map(r => task(r, g.name))).join('')}${actions.aside.map(r => task(r, 'When you can', r.why)).join('')}${actions.done.map(r => task(r, 'When you can')).join('')}</ul>
-    <p id="task-none" hidden></p>
-  </div>
-</dialog>`;
-
-  let room = 6;
-  const first = [];
-  for (const g of actions.groups) {
-    const rows = g.rows.slice(0, room);
-    room -= rows.length;
-    if (rows.length) first.push({ name: g.name, rows });
-  }
   // Optional, so it is one line until he asks for it (page/sync.js).
   const [repoOwner, repoName] = TICKS.repo.split('/');
   const keyForm = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({ name: 'Briefing ticks', description: 'Lets the daily briefing save which boxes are ticked. It can write issues and nothing else.', target_name: repoOwner, expires_in: '366', issues: 'write' })}`;
@@ -200,15 +167,27 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
           <p class="small">The key can only save your ticks. It cannot read your mail or change the briefing. Do not send it to anyone.</p>
         </div>
       </div>`;
-  const actionList = `
-    <section class="rule">
-      <h2>Tasks, <span class="open-count">${actions.total}</span> open</h2>
-      <p class="small">When your mail, texts or calendar show one is done, it is ticked for you, with the reason. Tick the rest yourself.</p>
-      ${first.map(g => `<div class="group" data-holds=".row"><h3>${esc(g.name)}</h3><ul>${g.rows.map(r => row(r, g.name)).join('')}</ul></div>`).join('')}
-      ${!actions.total ? '<p class="know-list">Nothing is waiting on you.</p>' : ''}
-      <button type="button" class="open-tasks">Open the task page</button>
-      ${syncPart}
-    </section>`;
+  const extra = `${projects.length ? '<label class="extra" id="task-project-pick" hidden><span>Project</span><select id="task-project"><option value="">All tasks</option></select></label>' : ''}
+        <label class="extra"><span>Type</span><select id="task-kind"><option value="">All types</option><option value="story">From the stories</option>${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+        ${inUse.length > 1 ? `<label class="extra"><span>Account</span><select id="task-acct"><option value="">All accounts</option>${inUse.map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join('')}</select></label>` : ''}`;
+  const taskView = `
+<div class="view" id="view-tasks" hidden>
+  <div class="band"><div class="wrap">
+    <h2 class="vh">Tasks</h2>
+    ${choice('tab', 'Which tasks', [['open', 'To do <span class="n"></span>'], ['done', 'Done <span class="n"></span>'], ['aside', 'Set aside <span class="n"></span>']])}
+    <div class="tools" id="task-tools">
+      <label class="find"><span>Search</span><input type="search" id="task-find" placeholder="Name or word" autocomplete="off"></label>
+      <label><span>Sort by</span><select id="task-sort"><option value="due">Due date</option><option value="new">Newest first</option><option value="old">Oldest first</option><option value="who">Person</option><option value="kind">Type</option></select></label>
+      <button type="button" class="check" id="task-more" aria-expanded="false" aria-controls="task-tools">Filter</button>
+      ${extra}
+    </div></div></div>
+  <div class="wrap body">
+    ${syncPart}
+    <p class="small" id="task-note"></p>
+    <ul id="task-list">${actions.groups.flatMap(g => g.rows.map(r => task(r, g.name))).join('')}${actions.aside.map(r => task(r, 'When you can', r.why)).join('')}${actions.done.map(r => task(r, 'When you can')).join('')}</ul>
+    <p id="task-none" hidden></p>
+  </div>
+</div>`;
 
   // ── stories ────────────────────────────────────────────────────────────────
   const TURN = { awaiting_reply: 'Their turn', monitoring: 'Watching', new: 'New', resolved: 'Settled' };
@@ -240,7 +219,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     const at = s.trail.findIndex(t => t.at > lastQuiet);
     const steps = s.trail.map(t => `<p><span class="src">${icon(t.kind)}<span>${esc(t.when.charAt(0).toUpperCase() + t.when.slice(1))}</span></span><br><b>${esc(t.who)}</b> ${esc(t.text)}</p>`);
     if (quiet) steps.splice(at < 0 ? steps.length : at, 0, quiet);
-    const part = (title, body) => body ? `<div><h3>${title}</h3><div class="stack">${body}</div></div>` : '';
+    const part = (title, body) => body ? `<div><h4>${title}</h4><div class="stack">${body}</div></div>` : '';
     return {
       label: `Show the whole trail: ${counts.join(', ')}`,
       body: `
@@ -257,33 +236,31 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
 
   const story = (item, yours) => {
     const s = storyOf(item);
-    const h = yours ? 3 : 4;
     const due = s.due ? `${s.due.date < today ? 'Was due' : 'Due'} ${dueWords(s.due, today)}` : item.due ? item.due.charAt(0).toUpperCase() + item.due.slice(1) : '';
-    const dev = field(h, 'Development', item.development, { cls: ' dev', sources: s.sources.development });
-    const back = field(h, 'Background', item.background, { sources: s.sources.background });
-    const read = field(h, 'Assessment', item.assessment, { sure: item.sure, sources: s.sources.assessment });
+    const dev = field(4, 'Development', item.development, { cls: ' dev', sources: s.sources.development });
+    const back = field(4, 'Background', item.background, { sources: s.sources.background });
+    const read = field(4, 'Assessment', item.assessment, { sure: item.sure, sources: s.sources.assessment });
     const kit = kitOf(item.actionKit, slug(item.id));
     const same = s.steps.length && s.steps.every(x => x.due && x.due.date === s.steps[0].due?.date && x.due.time === s.steps[0].due?.time);
     const steps = s.steps.length ? `
-      <div class="todo"><h3>Action items${same ? ` <span>by ${esc(dueWords(s.steps[0].due, today))}</span>` : ''}</h3>
+      <div class="todo"><h4>Action items${same ? ` <span>by ${esc(dueWords(s.steps[0].due, today))}</span>` : ''}</h4>
         ${s.steps.map(x => `<label>${tick({ ...x, tasks: [] })}<span><span class="what">${esc(x.text)}</span>${!same && x.due ? ` <span class="small">by ${esc(dueWords(x.due, today))}</span>` : ''}</span></label>`).join('')}${kit.button}${kit.panel}</div>` : '';
     const t = trail(item);
     const trailId = `trail-${++folds}`;
     const partOf = projects.find(p => p.stories.includes(item.id));
-    const head = `<div><div class="tags"><span class="turn">${yours ? 'Your turn' : TURN[item.status] || 'Watching'}</span>${tag(item.account)}<span>${esc(due)}</span>${partOf ? inProject(partOf.id) : ''}</div>
-      ${yours ? `<h2>${esc(item.title)}</h2>` : `<h3 class="title">${esc(item.title)}</h3>`}</div>`;
-    if (yours) {
-      return `<article class="story" data-yours${owner(item.account)}${threadsOf(item)} data-tasks="${names(actions.tasksByStory.get(item.id) || [])}">${head}
-      <div class="fields">${back}${dev}${read}</div>${steps}
-      <div class="links">${t ? `<button type="button" class="link-btn" aria-expanded="false" data-opens="${trailId}" data-more="${esc(t.label)}" data-less="Hide the trail">${esc(t.label)}</button>` : ''}${openLinks(item)}</div>
-      ${t ? `<section class="trail" id="${trailId}" aria-label="The whole trail" hidden>${t.body}</section>` : ''}</article>`;
-    }
-    const more = [back && 'background', read && 'assessment'].filter(Boolean).join(' and ');
-    const ids = [back && `${trailId}-a`, read && `${trailId}-b`].filter(Boolean).join(' ');
-    return `<article class="story"${owner(item.account)}${threadsOf(item)}>${head}
-      ${back ? `<div id="${trailId}-a" hidden>${back}</div>` : ''}${dev}${read ? `<div id="${trailId}-b" hidden>${read}</div>` : ''}
-      ${kit.button ? `<div class="todo">${item.action ? `<p>${esc(item.action)}</p>` : ''}${kit.button}${kit.panel}</div>` : ''}
-      <div class="links">${more ? `<button type="button" class="link-btn" aria-expanded="false" data-opens="${ids}" data-more="Show ${more}" data-less="Show less">Show ${more}</button>` : ''}${openLinks(item)}</div></article>`;
+    // Closed, a story is one row: its name, the next thing to do (page.js keeps that up to
+    // date) or else the news, and by when.
+    const next = yours && s.steps.length ? `To do: ${s.steps[0].text}${s.steps.length > 1 ? `, and ${s.steps.length - 1} more` : ''}` : item.development || item.background || '';
+    const kitBox = !steps && kit.button ? `<div class="todo">${item.action ? `<p>${esc(item.action)}</p>` : ''}${kit.button}${kit.panel}</div>` : '';
+    const links = openLinks(item) + (partOf ? inProject(partOf.id) : '');
+    return `<article class="story"${yours ? ' data-yours' : ''}${owner(item.account)}${threadsOf(item)}${yours ? ` data-tasks="${names(actions.tasksByStory.get(item.id) || [])}"` : ''}>
+      <div class="line"><div class="gist"><h3><button type="button" class="toggle" aria-expanded="false" data-opens="${trailId}-in">${esc(item.title)}</button> <span class="badge" hidden></span></h3><p class="next">${esc(next)}</p></div>
+        <p class="side">${due ? `<b>${esc(due)}</b>` : ''}<span><span class="turn"${yours ? ' hidden' : ''}>${yours ? 'Done' : TURN[item.status] || 'Watching'}</span>${tag(item.account)}</span></p>${CHEVRON}</div>
+      <div class="inside" id="${trailId}-in" hidden>
+        <div class="fields">${back}${dev}${read}</div>
+        ${steps || kitBox || links ? `<div class="do">${steps}${kitBox}<div class="links">${links}</div></div>` : ''}
+        ${t ? `<div class="whole"><button type="button" class="link-btn" aria-expanded="false" data-opens="${trailId}" data-more="${esc(t.label)}" data-less="Hide the trail">${esc(t.label)}</button><section class="trail" id="${trailId}" aria-label="The whole trail" hidden>${t.body}</section></div>` : ''}
+      </div></article>`;
   };
   // Every name of the threads a part of the page is about, so that a message sent
   // after this was written can be shown there and not only as new mail.
@@ -345,6 +322,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
 
   const missing = gaps(page, email => acct(email).name);
   const filters = [...new Map(accounts.map(a => [acct(a.email).id, acct(a.email).name]))];
+  const planNames = proposals.map(p => p.title);
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -360,28 +338,39 @@ ${asset('page/page.css')}</style>
 <body data-written="${esc(meta.generatedAt)}" data-date="${esc(today)}" data-schedule="${esc(schedule || '')}" data-signs="${esc(JSON.stringify((sections.signs || []).filter(s => !s.byHand)))}">
 <header><div class="wrap">
   <div class="bar"><div><span class="name">Daily briefing</span><span class="date">${esc(longDay(today))}</span></div>
-    <div><span class="small" id="state" role="status">${meta.kind === 'update' ? 'Updated' : 'Written'} at ${esc(clockAt(Date.parse(meta.generatedAt)))}</span><button type="button" class="check open-tasks">Tasks (<span class="open-count">${actions.total}</span>)</button><button type="button" class="check" id="check">Check for updates</button></div></div>
+    <div><span class="small" id="state" role="status">${meta.kind === 'update' ? 'Updated' : 'Written'} at ${esc(clockAt(Date.parse(meta.generatedAt)))}</span><button type="button" class="check" id="check">Check for updates</button></div></div>
   <div class="newer" id="newer" role="status" hidden><p>A newer briefing is ready.</p><button type="button" class="kit-btn" id="show-newer">Show it now</button></div>
-  <div class="note"${missing.length ? '' : ' hidden'}><p id="late" hidden></p>${missing.map(m => `<p>${esc(m)}</p>`).join('')}</div>
-  <div class="bottom-line"><p>Bottom line</p><h1>${esc(brief.bottomLine)}</h1></div>
-  <div><div class="week" tabindex="0" role="group" aria-label="The week ahead. Pick a day."><div class="days">${strip}</div></div>${panels}</div>
 </div></header>
+<nav class="places" aria-label="Parts of this page"><div class="wrap">
+  <a href="#briefing" data-place="briefing" aria-current="page">Briefing</a>
+  <a href="#tasks" data-place="tasks">Tasks <span class="n open-count">${actions.total}</span></a>
+  ${projects.length ? '<a href="#projects" data-place="projects" hidden>Projects <span class="n" id="project-count"></span><span class="badge" id="project-new" hidden></span></a>' : ''}
+</div></nav>
 <main>
-  ${filters.length > 1 ? `<div class="filters" role="group" aria-label="Show one account"><button type="button" data-show="all" aria-pressed="true">All accounts</button>${filters.map(([id, name]) => `<button type="button" data-show="${id}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>` : ''}
-  <div class="columns">
-    <div class="stories">${mine.map(i => story(i, true)).join('') || '<p class="rule empty">No story is waiting on you today.</p>'}${mine.length ? '<p class="rule empty" id="none-here" hidden>No story is waiting on you in this account.</p>' : ''}</div>
-    <aside>
-      <section class="rule" id="new-mail" hidden><h2>New since this was written</h2><div class="know-list" id="new-list"></div><p class="small">Not weighed in the briefing. Where a story covers it, the message is shown there too.</p></section>
-      ${actionList}
-      ${projectPart}
-      ${proposals.length ? `<section class="rule"><h2>Maybe a plan</h2><p class="small">These messages seem to suggest a time. Nothing is added until you save it in Calendar.</p>${proposals.map(proposal).join('')}<p id="prop-none" hidden>None left to look at.</p></section>` : ''}
-      ${known.length ? `<section class="rule"><h2>Good to know</h2><div class="know-list">${known.join('')}</div></section>` : ''}
-    </aside>
-  ${theirs.length ? `<section class="rule others" data-holds=".story"><h2>Waiting on others</h2><div class="grid">${theirs.map(i => story(i, false)).join('')}</div></section>` : ''}
+<div class="view" id="view-briefing">
+  <div class="band"><div class="wrap">
+    <div class="note"${missing.length ? '' : ' hidden'}><p id="late" hidden></p>${missing.map(m => `<p>${esc(m)}</p>`).join('')}</div>
+    <div class="bottom-line"><p>Bottom line</p><h1>${esc(brief.bottomLine)}</h1></div>
+    <div><div class="week" tabindex="0" role="group" aria-label="The week ahead. Pick a day."><div class="days">${strip}</div></div>${panels}
+      ${proposals.length ? `<section class="plans" id="plans"><h2><button type="button" aria-expanded="false" data-opens="plans-in"><span><b>Maybe a plan:</b> <span id="plan-names">${esc(planNames.join(', '))}</span></span>${CHEVRON}</button></h2>
+        <div id="plans-in" hidden><p class="small">These messages seem to suggest a time. Nothing is added until you save it in Calendar.</p><div class="proposals">${proposals.map(proposal).join('')}</div><p id="prop-none" hidden>None left to look at.</p></div></section>` : ''}</div>
+  </div></div>
+  <div class="wrap body">
+    <section class="new-mail" id="new-mail" hidden><h2>New since this was written</h2><div id="new-list"></div><p class="small">Not weighed in the briefing. Where a story covers it, the message is shown there too.</p></section>
+    <section class="group">
+      <div class="group-top"><h2><span class="gold">Your turn</span></h2><div class="group-tools">
+        ${filters.length > 1 ? `<label><span class="vh">Show one account</span><select id="show-acct"><option value="all">All accounts</option>${filters.map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join('')}</select></label>` : ''}
+        ${mine.length + theirs.length > 1 ? '<button type="button" class="check" id="open-all">Open all</button>' : ''}</div></div>
+      <div class="rows stories">${mine.map(i => story(i, true)).join('') || '<p class="empty">No story is waiting on you today.</p>'}${mine.length ? '<p class="empty" id="none-here" hidden>No story is waiting on you in this account.</p>' : ''}</div>
+      <p class="more-tasks" id="more-tasks" hidden><span></span> <a class="link" href="#tasks">See all your tasks</a></p>
+    </section>
+    ${theirs.length ? `<section class="group others" data-holds=".story"><div class="group-top"><h2>Waiting on others</h2></div><div class="rows">${theirs.map(i => story(i, false)).join('')}</div></section>` : ''}
+    ${known.length ? `<section class="group"><div class="group-top"><h2>Good to know</h2></div><div class="know-list">${known.join('')}</div></section>` : ''}
   </div>
-  <footer>${esc(freshness(page))} Nothing is sent or scheduled for you.<p id="link-pref" hidden></p>${sections.projects ? `<p id="project-on" data-off="${sections.projects.off ? 1 : ''}" data-off-at="${sections.projects.offAt || 0}" hidden>Claude does not suggest projects. <button type="button" class="link-btn">Let it suggest them again</button></p>` : ''}</footer>
+</div>
+${taskView}${projectView}
+  <footer class="wrap">${esc(freshness(page))} Nothing is sent or scheduled for you.<p id="link-pref" hidden></p>${sections.projects ? `<p id="project-on" data-off="${sections.projects.off ? 1 : ''}" data-off-at="${sections.projects.offAt || 0}" hidden>Claude does not suggest projects. <button type="button" class="link-btn">Let it suggest them again</button></p>` : ''}</footer>
 </main>
-${taskPage}${projectPages}
 <script>${asset('page/sync.js')}
 ${asset('page/page.js')}</script>
 <script>${linkRoutingJs(personal).replaceAll('</', '<\\/')}</script>

@@ -91,7 +91,16 @@ work account; the chooser asks him to sign in and then continues.
 ## The two layouts
 
 The main page shows one story per matter, whether it came by email, text or
-calendar, and a task page with everything still open. `npm run build` makes it as
+calendar. It has three places under one row of names at the top, each with an address:
+
+- **Briefing** (`#briefing`): the bottom line, the week and any possible plans, then every
+  story as one closed row with its name, the next thing to do and by when. A tap opens
+  it. First his turn, then what waits on others, then what is good to know.
+- **Tasks** (`#tasks`): everything still open. The Briefing only says how many tasks
+  belong to no story, and which comes first.
+- **Projects** (`#projects`, and `#project-<id>` for each): there only if he uses them.
+
+Everything runs at full width; there is no side column. `npm run build` makes the page as
 `dist/new.html`, and `src/deploy-briefing.mjs` publishes it as `index.html` (and as
 `new.html`, for older links). The earlier layout, built as `dist/index.html`, is
 published as `classic.html`. All use the same password.
@@ -104,9 +113,8 @@ published as `classic.html`. All use the same password.
   no story covers still gets its own row, so nothing can be dropped.
 - `src/asks.mjs` decides which of those rows are tasks. A message stays on the list only
   if it asks Ben something; the rest go to "Set aside" with the reason.
-- The task page is a full-screen dialog at `#tasks`: search, sort by due date, age,
-  person or type, filter by type and account, and the tabs To do, Done and Set aside. He
-  can move a task between them. That is kept with the ticks.
+- Tasks has search, sort by due date, age, person or type, filter by type and account,
+  and the tabs To do, Done and Set aside. He can move a task between them. That is kept with the ticks.
 - `src/render-stories.mjs` and `src/page/` draw the page. If it fails to build,
   the classic page is published at `index.html` instead.
 
@@ -187,9 +195,9 @@ presses Keep, Rename or No thanks. `src/projects.mjs` does the rest:
 
 - **What it holds.** Threads, single texts, events, stories and tasks. New mail on its
   threads joins by itself, and the analysis step adds other threads about the same job.
-- **On the page.** His projects are listed under the tasks. Each opens an overview: where it
+- **On the page.** Projects is a place of its own, next to Tasks. Each project opens an overview: where it
   stands, what waits on him, what waits on others, key dates, the emails and texts behind
-  it, and what is finished. The task page can be sorted and filtered by project.
+  it, and what is finished. Tasks can be sorted and filtered by project.
 - **Kept true.** Every line cites a message. The merge step refuses a brief that skips a
   project with new mail, waits on someone who has written since, or says "tomorrow" in
   a text that stays up for days. A date taken from his calendar moves with the event.

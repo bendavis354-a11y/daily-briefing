@@ -42,14 +42,25 @@ check('a text that was only news is folded away with the reason, not dropped', (
   assert.ok(!rows(day.briefing).some(t => /Dana Whit/.test(t)));
   has(seen, /Answer Dana Whit’s text Dana was sharing news, not asking\./);
 });
-check('the task page holds every task once, and the side column only the first few', () => {
-  const list = day.page.match(/<ul id="task-list">[\s\S]*?<\/ul>/)[0], a = buildActions(day.briefing);
+const view = name => day.page.split('<div class="view" id="view-').find(v => v.startsWith(`${name}"`));
+check('Tasks holds every task once', () => {
+  const list = view('tasks').match(/<ul id="task-list">[\s\S]*?<\/ul>/)[0], a = buildActions(day.briefing);
   const ids = html => [...html.matchAll(/data-task-id="([^"]+)"/g)].map(m => m[1]);
   assert.strictEqual(ids(list).length, a.total + a.aside.length + a.done.length);
   assert.strictEqual(new Set(ids(list)).size, ids(list).length);
-  const side = ids(day.page.match(/<aside>[\s\S]*?<\/aside>/)[0]);
-  assert.ok(side.length && side.length <= 6 && side.every(id => ids(list).includes(id)));
   has(words(list), /Answer June Alder: Photos from the barn raising “Which one should I frame for you\?”/, 'a row quotes the question');
+});
+check('the briefing shows each story as one closed row, his turn first, and leaves tasks and projects to their own places', () => {
+  const briefing = view('briefing'), rows = [...briefing.matchAll(/<article class="story"[\s\S]*?<\/article>/g)].map(m => m[0]);
+  assert.strictEqual(rows.length, day.briefing.brief.items.length);
+  for (const r of rows) has(r, /class="toggle" aria-expanded="false" data-opens="(trail-\d+-in)"[\s\S]*<div class="inside" id="\1" hidden>/);
+  const line = r => words(r.split('<div class="inside"')[0]);
+  has(line(rows[0]), /Greenhouse plastic order To do: Choose 4-year or 1-year plastic with Rosa, and 1 more Due .* Heartspring/);
+  assert.ok(rows.findIndex(r => !/data-yours/.test(r)) > rows.findLastIndex(r => /data-yours/.test(r)), 'his turn comes first');
+  has(words(briefing), /Your turn[\s\S]*Waiting on others[\s\S]*Good to know/);
+  hasNot(briefing, /id="task-list"|class="idea"|id="sync"/);
+  hasNot(day.page, /<aside|<dialog/);
+  for (const place of ['briefing', 'tasks', 'projects']) has(day.page, new RegExp(`href="#${place}" data-place="${place}"`));
 });
 check('what he answered is reported as done', () => has(seen, /Answer Wes Cole: Tables for the plant sale You answered, today 9:30 AM\./));
 check('the week shows the clash, the note, the deadline and what he declined', () => {
@@ -113,8 +124,9 @@ check('late and far-off dates are spelled out', () => {
   const b = copy(day.briefing);
   Object.assign(b.brief.extraSteps[0], { due: { date: '2027-03-12', time: '' } });
   Object.assign(b.brief.extraSteps[1], { due: { date: '2027-03-31', time: '' } });
-  const page = words(renderStories(b));
-  has(page, /Overdue Tell Elise how much clover seed was due Friday/);
+  const html = renderStories(b), page = words(html);
+  has(html, /data-group="Overdue"[^>]*>(?:(?!<\/li>)[\s\S])*Tell Elise how much clover seed/);
+  has(page, /Tell Elise how much clover seed was due Friday/);
   has(page, /Pick a night for dinner with Ari by Mar 31/);
   assert.deepStrictEqual(buildActions(b).groups.find(g => g.name === 'Later').rows.map(r => r.text), ['Pick a night for dinner with Ari']);
 });

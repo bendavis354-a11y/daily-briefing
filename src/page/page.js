@@ -71,6 +71,7 @@
       var old = b.closest('.row') ? host.querySelector('.sign') : host.nextElementSibling;
       if (old && old.classList.contains('sign')) old.remove();
     });
+    nextSteps();
   }
   function when(iso) {
     var d = new Date(iso), days = Math.round((Date.parse(newYork(new Date())) - Date.parse(newYork(d))) / 86400000);
@@ -108,18 +109,30 @@
       if (row) row.querySelector('div').appendChild(note);
       else { var label = b.closest('label'); label.parentNode.insertBefore(note, label.nextSibling); }
     });
+    nextSteps();
+  }
+  /** The one line a closed story shows: what is left to do in it. */
+  function nextSteps() {
+    all('.story[data-yours]').forEach(function (story) {
+      var boxes = all('.todo .tick', story), left = boxes.filter(function (b) { return !b.checked; });
+      if (!boxes.length) return;
+      story.querySelector('.next').textContent = !left.length ? (story.querySelector('.badge').hidden ? 'Nothing left for you to do here.' : 'What was asked before is done. Open it for what is new.')
+        : left.some(function (b) { return b.sign && !b.sign.sure; }) ? 'This looks done. Open it to say if it is.'
+        : 'To do: ' + left[0].closest('label').querySelector('.what').textContent + (left.length > 1 ? ', and ' + (left.length - 1) + ' more' : '');
+    });
   }
 
   // When every step of a story is done, so are the older to-dos it stands for.
   function settleStories(write) {
     var map = load(), signs = auto();
+    nextSteps();
     all('.story[data-yours]').forEach(function (story) {
       var boxes = all('.todo .tick', story);
       if (!boxes.length) return;
       var done = boxes.every(function (b) { return b.checked; });
       var was = story.classList.contains('settled');
       story.classList.toggle('settled', done);
-      story.querySelector('.turn').textContent = done ? 'Done' : 'Your turn';
+      story.querySelector('.turn').hidden = !done;
       if (!write || done === was) return;
       // Ticked by itself only if each of its steps was; else it is his doing.
       var itself = done && boxes.every(function (b) { return signs[idsOf(b)[0]]; });
@@ -132,24 +145,27 @@
     save(map);
     try { localStorage.setItem(AUTO, JSON.stringify(signs)); } catch (e) {}
   }
-  // Every task has its row on the task page; the side column repeats the first few.
+  // Every task has its row under Tasks. Stories and projects repeat the ones they are about.
   function isAside(row) {
     var id = idsOf(row.querySelector('.tick'))[0], moved = put()[id];
     return moved && Date.parse(moved.at) >= askedAt(row.querySelector('.tick')) ? moved.aside : row.hasAttribute('data-aside');
   }
   function count() {
-    var shown = document.querySelector('.filters [aria-pressed="true"]'), want = shown ? shown.getAttribute('data-show') : 'all';
-    var rows = all('#task-list .row'), n = { open: 0, done: 0, aside: 0 }, here = 0;
+    var rows = all('#task-list .row'), n = { open: 0, done: 0, aside: 0 }, more = [];
     rows.forEach(function (r) {
-      var is = r.querySelector('.tick').checked ? 'done' : isAside(r) ? 'aside' : 'open';
+      var is = stateOf(r);
       n[is]++;
-      if (is === 'open' && (want === 'all' || r.getAttribute('data-acct') === want)) here++;
+      if (is === 'open' && text(r, 'kind') !== 'story') more.push(r);
     });
-    all('.open-count').forEach(function (el) { el.textContent = here; });
+    all('.open-count').forEach(function (el) { el.textContent = n.open; });
+    // The briefing shows stories. What is on the list beside them gets one line there.
+    var first = more.sort(ORDER.due)[0], line = byId('more-tasks'), due = first && first.querySelector('label .small');
+    line.hidden = !first;
+    if (first) line.querySelector('span').textContent = more.length + (more.length === 1 ? ' more task is' : ' more tasks are') + ' not part of these. ' + (more.length === 1 ? 'It is: ' : 'First: ') + first.querySelector('.what').textContent + (due ? ', ' + due.textContent : '') + '.';
     Object.keys(n).forEach(function (k) { document.querySelector('[data-tab="' + k + '"] .n').textContent = n[k]; });
     all('[data-open-in]').forEach(function (el) {
       var id = el.getAttribute('data-open-in');
-      var left = rows.filter(function (r) { return r.getAttribute('data-project') === id && !r.querySelector('.tick').checked && !isAside(r); }).length;
+      var left = rows.filter(function (r) { return text(r, 'project') === id && stateOf(r) === 'open'; }).length;
       el.textContent = left ? left + (left === 1 ? ' task' : ' tasks') : 'Nothing for you to do';
     });
   }
@@ -176,13 +192,12 @@
     settleStories(false); hideAside(); count(); placeRows();
   }
 
-  // ── the task page ───────────────────────────────────────────────────────────
-  // A dialog at #tasks, so the Back button closes it and it can be bookmarked.
+  // ── tasks ───────────────────────────────────────────────────────────────────
   // Moving a task to or from "Set aside" is kept in this browser, like the ticks,
   // and holds until someone writes there again.
   var PUT = 'briefing.tasks.aside.v1';
   function put() { try { return JSON.parse(localStorage.getItem(PUT)) || {}; } catch (e) { return {}; } }
-  var page = byId('task-page'), list = byId('task-list'), tab = 'open';
+  var list = byId('task-list'), tab = 'open';
   var picks = { find: byId('task-find'), sort: byId('task-sort'), kind: byId('task-kind'), acct: byId('task-acct'), project: byId('task-project') };
   var KINDS = { story: 'From the stories', email: 'Email', text: 'Texts', event: 'Calendar' };
   var NOTES = {
@@ -233,7 +248,13 @@
     none.textContent = narrowed ? 'Nothing matches. Clear the search or the filters to see the rest.' : { open: 'Nothing is waiting on you.', done: 'Nothing ticked yet.', aside: 'Nothing is set aside.' }[tab];
     byId('task-note').textContent = NOTES[tab];
     byId('task-note').hidden = !NOTES[tab];
+    // On a phone the filters are folded away, so the button says when one is on.
+    var on = [picks.kind, picks.acct, picks.project].filter(function (x) { return x && x.value; }).length;
+    byId('task-more').textContent = on ? 'Filter, ' + on + ' on' : 'Filter';
   }
+  byId('task-more').addEventListener('click', function () {
+    byId('task-more').setAttribute('aria-expanded', String(byId('task-tools').classList.toggle('all')));
+  });
   all('[data-tab]').forEach(function (b) {
     b.addEventListener('click', function () {
       tab = b.getAttribute('data-tab');
@@ -252,38 +273,40 @@
       (to || picks.find).focus({ preventScroll: true });
     });
   });
-  /** What he set aside leaves the side column too. */
+  /** What he set aside leaves its project too. */
   function hideAside() {
     all('#task-list .row').forEach(function (row) {
       var id = row.querySelector('.tick').getAttribute('data-task-id');
-      all('aside .row, #project-page .row').forEach(function (r) { if (r.querySelector('.tick').getAttribute('data-task-id') === id) r.hidden = isAside(row); });
+      all('.project-body .row').forEach(function (r) { if (r.querySelector('.tick').getAttribute('data-task-id') === id) r.hidden = isAside(row); });
     });
   }
-  // The two full-screen pages have an address each, so Back leads from one to the other
-  // and then to the briefing. `steps` counts the ones he opened from here.
-  var projectPage = byId('project-page'), steps = 0;
+  // ── the three places ────────────────────────────────────────────────────────
+  // Briefing, Tasks and Projects have an address each, and so has every project, so the
+  // links are plain links, Back works and any of them can be bookmarked. Each place is
+  // left where it was scrolled to; Tasks and Projects open at their top.
+  var projectTab = document.querySelector('[data-place="projects"]'), place = 'briefing', left = {};
+  try { history.scrollRestoration = 'manual'; } catch (e) {}
   function wanted() { var m = location.hash.match(/^#project-([a-z0-9-]+)$/); return m && kept(m[1]) ? m[1] : ''; }
   function follow() {
-    var tasks = location.hash === '#tasks', project = wanted();
-    if (!tasks && page.open) page.close();
-    if (projectPage && !project && projectPage.open) projectPage.close();
-    if (tasks && !page.open) { arrange(); page.showModal(); page.scrollTop = 0; }
-    if (project) {
+    var project = wanted(), view = location.hash === '#tasks' ? 'tasks' : /^#project/.test(location.hash) && projectTab && !projectTab.hidden ? 'projects' : 'briefing';
+    var to = view + (project ? ' ' + project : '');
+    if (to === place) return;
+    left[place] = window.scrollY;
+    place = to;
+    all('.view').forEach(function (v) { v.hidden = v.id !== 'view-' + view; });
+    all('[data-place]').forEach(function (a) { if (a.getAttribute('data-place') === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    if (view === 'tasks') arrange();
+    if (projectTab) {
+      byId('project-list').hidden = !!project;
       all('[data-project-page]').forEach(function (p) { p.hidden = p.getAttribute('data-project-page') !== project; });
-      projectPage.setAttribute('aria-label', kept(project));
       placeRows();
-      if (!projectPage.open) projectPage.showModal();
-      projectPage.scrollTop = 0;
+      // What was just said about a project is said once.
+      if (view !== 'projects' && !said.hidden) { said.hidden = true; drawProjects(); }
     }
+    window.scrollTo(0, view === 'briefing' ? left.briefing || 0 : Math.min(window.scrollY, document.querySelector('header').offsetHeight));
+    if (project) document.querySelector('[data-project-page="' + project + '"] h2').focus({ preventScroll: true });
   }
-  function go(name) { if (location.hash === '#' + name) return; steps++; location.hash = name; follow(); }
-  function leave() {
-    if (steps) { steps--; history.back(); } else { history.replaceState(null, '', location.pathname + location.search); follow(); }
-  }
-  all('.open-tasks').forEach(function (b) { b.addEventListener('click', function () { go('tasks'); }); });
-  byId('task-close').addEventListener('click', leave);
-  // Escape closes a dialog by itself; the address has to follow.
-  [page, projectPage].forEach(function (d) { if (d) d.addEventListener('cancel', function (e) { e.preventDefault(); leave(); }); });
+  function go(name) { location.hash = name; follow(); }
   window.addEventListener('hashchange', follow);
   window.addEventListener('popstate', follow);
   hideAside();
@@ -292,7 +315,7 @@
   // Claude suggests, he decides. What he chooses is kept like the ticks, with its moment:
   // a choice counts until a briefing that has taken it in says so itself.
   var CHOICES = 'briefing.projects.v1';
-  var section = byId('projects'), bodies = all('[data-project-page]'), said = byId('project-said'), local = byId('project-local'), shared = '';
+  var section = byId('view-projects'), bodies = all('[data-project-page]'), said = byId('project-said'), local = byId('project-local'), shared = '';
   function choices() { try { return JSON.parse(localStorage.getItem(CHOICES)) || {}; } catch (e) { return {}; } }
   /** What a project is now: { state, name }. */
   function standing(id) {
@@ -324,7 +347,7 @@
     b.addEventListener('click', function () { said.hidden = true; undo(); });
     said.appendChild(b);
     said.hidden = false;
-    section.hidden = false;
+    projectTab.hidden = false;
   }
   function drawProjects() {
     if (!section) { drawOff(); return; }
@@ -341,7 +364,11 @@
     });
     byId('project-off').hidden = !ideas;
     local.hidden = !(unknown && shared === 'off');
-    section.hidden = !ideas && !Object.keys(names).length && said.hidden;
+    var many = Object.keys(names).length, fresh = byId('project-new');
+    projectTab.hidden = !ideas && !many && said.hidden;
+    byId('project-count').textContent = many || '';
+    fresh.hidden = !ideas;
+    fresh.textContent = ideas + ' new';
     // The task page can group by project once there is one.
     var pickOne = picks.project, was = pickOne.value, group = picks.sort.querySelector('[value="project"]');
     while (pickOne.options.length > 1) pickOne.remove(1);
@@ -350,7 +377,7 @@
     byId('task-project-pick').hidden = !Object.keys(names).length;
     if (Object.keys(names).length && !group) picks.sort.add(new Option('Project', 'project'));
     if (!Object.keys(names).length && group) { if (picks.sort.value === 'project') picks.sort.value = 'due'; group.remove(); }
-    if (page.open) arrange();
+    if (place === 'tasks') arrange();
     drawOff();
   }
   function drawOff() { var line = byId('project-on'); if (line) line.hidden = !suggestionsOff(); }
@@ -366,15 +393,13 @@
       body.querySelector('[data-finished]').hidden = !done.children.length;
     });
   }
-  all('[data-project-link]').forEach(function (b) { b.addEventListener('click', function () { go('project-' + b.getAttribute('data-project-link')); }); });
-  all('[data-project-close]').forEach(function (b) { b.addEventListener('click', leave); });
   all('[data-choose]').forEach(function (b) {
     b.addEventListener('click', function () {
       var id = b.getAttribute('data-for'), before = standing(id), state = b.getAttribute('data-choose');
       choose(id, state);
       if (state === 'kept') { said.hidden = true; document.querySelector('[data-project-card="' + id + '"]').focus(); return; }
       tellProject('“' + before.name + '” ' + (before.state === 'kept' ? 'is put away. Your tasks are still on your list.' : 'will not be suggested again.'), function () { choose(id, before.state); });
-      if (before.state === 'kept') leave();
+      if (before.state === 'kept') go('projects');
     });
   });
   function renameForm(b) { return b.closest('.idea, .project-end').querySelector('.rename'); }
@@ -400,7 +425,7 @@
       choose('*', 'no');
       tellProject('Claude will not suggest projects any more.', function () { choose('*', 'kept'); });
     });
-    local.querySelector('button').addEventListener('click', function () { openSetup(true); share.scrollIntoView({ block: 'center' }); });
+    local.querySelector('button').addEventListener('click', function () { go('tasks'); openSetup(true); share.scrollIntoView({ block: 'center' }); });
   }
   if (byId('project-on')) byId('project-on').querySelector('button').addEventListener('click', function () { choose('*', 'kept'); });
 
@@ -411,29 +436,46 @@
   }
   all('.day').forEach(function (b) { b.addEventListener('click', function () { pick(b.getAttribute('data-day')); }); });
 
-  all('[data-opens]').forEach(function (b) {
-    b.addEventListener('click', function () {
-      var open = b.getAttribute('aria-expanded') !== 'true';
-      b.setAttribute('aria-expanded', String(open));
-      b.getAttribute('data-opens').split(' ').forEach(function (id) { byId(id).hidden = !open; });
-      if (b.getAttribute('data-less')) b.textContent = b.getAttribute(open ? 'data-less' : 'data-more');
-    });
+  function unfold(b, open) {
+    b.setAttribute('aria-expanded', String(open));
+    b.getAttribute('data-opens').split(' ').forEach(function (id) { byId(id).hidden = !open; });
+    if (b.getAttribute('data-less')) b.textContent = b.getAttribute(open ? 'data-less' : 'data-more');
+    if (b.classList.contains('toggle')) b.closest('.story').classList.toggle('open', open);
+  }
+  function isOpen(b) { return b.getAttribute('aria-expanded') === 'true'; }
+  var stories = all('.toggle'), openAll = byId('open-all');
+  function inSight() { return stories.filter(function (b) { return !b.closest('.story').classList.contains('off'); }); }
+  function nameOpenAll() { if (openAll) openAll.textContent = inSight().every(isOpen) ? 'Close all' : 'Open all'; }
+  all('[data-opens]').forEach(function (b) { b.addEventListener('click', function () { unfold(b, !isOpen(b)); nameOpenAll(); }); });
+  if (openAll) openAll.addEventListener('click', function () {
+    var open = !inSight().every(isOpen);
+    inSight().forEach(function (b) { unfold(b, open); });
+    nameOpenAll();
   });
 
-  all('.filters button').forEach(function (b) {
-    b.addEventListener('click', function () {
-      var want = b.getAttribute('data-show');
-      all('.filters button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
-      all('main [data-acct]').forEach(function (el) { el.classList.toggle('off', want !== 'all' && el.getAttribute('data-acct') !== want); });
-      // A heading with nothing left under it goes too.
-      all('[data-holds]').forEach(function (el) {
-        el.classList.toggle('off', want !== 'all' && !all(el.getAttribute('data-holds'), el).some(function (x) { return !x.classList.contains('off'); }));
-      });
-      var none = byId('none-here');
-      if (none) none.hidden = want === 'all' || all('.stories .story').some(function (x) { return !x.classList.contains('off'); });
-      count();
+  var account = byId('show-acct');
+  if (account) account.addEventListener('change', function () {
+    var want = account.value;
+    all('#view-briefing .group [data-acct]').forEach(function (el) { el.classList.toggle('off', want !== 'all' && el.getAttribute('data-acct') !== want); });
+    // A heading with nothing left under it goes too.
+    all('[data-holds]').forEach(function (el) {
+      el.classList.toggle('off', want !== 'all' && !all(el.getAttribute('data-holds'), el).some(function (x) { return !x.classList.contains('off'); }));
     });
+    var none = byId('none-here');
+    if (none) none.hidden = want === 'all' || all('.stories .story').some(function (x) { return !x.classList.contains('off'); });
+    if (openAll) openAll.hidden = !inSight().length;
+    nameOpenAll();
   });
+
+  /** The line about possible plans names the ones he has not dropped (link-routing.mjs), and goes with the last. */
+  function drawPlans() {
+    if (!byId('plans')) return;
+    var names = all('.proposal').filter(function (p) { return !p.hidden; }).map(function (p) { return p.querySelector('b').textContent; });
+    byId('plan-names').textContent = names.join(', ') || 'none left';
+    byId('plans').hidden = !names.length && byId('plans-in').hidden;
+  }
+  document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('.prop-drop')) setTimeout(drawPlans); });
+  setTimeout(drawPlans);
 
   all('.proposal input').forEach(function (input) {
     input.addEventListener('change', function () {
@@ -545,6 +587,7 @@
   // story itself. The write-up above it cannot take it into account, and says so.
   function showNews(byName) {
     all('.news').forEach(function (n) { n.remove(); });
+    all('.story .badge').forEach(function (b) { b.hidden = true; });
     all('[data-about]').forEach(function (part) {
       // An update leaves some stories as they were, so each knows its own time.
       var since = Date.parse(part.getAttribute('data-since')) || WRITTEN_AT;
@@ -566,10 +609,14 @@
         who.textContent = (m.me ? 'You' : m.from) + ', ' + when(m.at) + ':';
         p.insertBefore(who, p.firstChild);
       });
-      var story = part.classList.contains('story');
-      if (story) add('p', 'small', 'The rest of this story was written before that.');
-      part.insertBefore(box, story ? part.children[1] || null : null);
+      if (!part.classList.contains('story')) { part.appendChild(box); return; }
+      add('p', 'small', 'The rest of this story was written before that.');
+      var inside = part.querySelector('.inside'), badge = part.querySelector('.badge');
+      inside.insertBefore(box, inside.firstChild);
+      badge.textContent = said.length + (said.length === 1 ? ' new message' : ' new messages');
+      badge.hidden = false;
     });
+    nextSteps();
   }
 
   /** Tick, or ask about, whatever the signs and his answers show to be done. */
@@ -635,10 +682,12 @@
     storage: { getItem: function (k) { return localStorage.getItem(k); }, setItem: function (k, v) { localStorage.setItem(k, v); } },
     now: function () { return Date.now(); },
     password: function () { try { return sessionStorage.getItem('briefing.key'); } catch (e) { return null; } },
-    changed: function () { drawProjects(); redraw(); drawSteps(); hideDropped(); },
+    changed: function () { drawProjects(); redraw(); drawSteps(); hideDropped(); drawPlans(); follow(); },
     tell: function (state) {
       if (state !== 'saving') { shared = state; drawProjects(); }
       share.hidden = !SAYS[state];
+      // Above the list only while there is something for him to do about it.
+      share.classList.toggle('fine', state === 'on' || state === 'saving');
       if (!SAYS[state]) return;
       byId('sync-says').textContent = SAYS[state][0];
       opener.textContent = SAYS[state][1] || '';

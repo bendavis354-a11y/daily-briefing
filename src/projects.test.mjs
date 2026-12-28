@@ -144,7 +144,8 @@ const [tue, wed] = out.days;
 
 check('the first page only asks', () => {
   has(words(out.page), /Is “ Greenhouse ” a project\?/);
-  assert.match(out.page, /id="projects"[^>]* hidden/);
+  assert.match(out.page, /id="view-projects"[^>]* hidden/);
+  assert.match(out.page, /data-place="projects" hidden/, 'its name at the top waits for page.js');
   assert.strictEqual(buildActions(out.briefing).projects[0].state, 'suggested');
   has(out.digest, /You may suggest one project today/);
 });
@@ -166,7 +167,7 @@ check('left alone, the overview is carried on', () => {
 });
 check('without a project there is no trace of any on the page', () => {
   const bare = rehearse({ write: ref => ({ ...brief(ref), projects: undefined }) });
-  hasNot(bare.page, /id="projects"|id="project-page"|id="task-project"|data-project="/);
+  hasNot(bare.page, /id="view-projects"|href="#project|id="task-project"|data-project="/);
   hasNot(words(bare.page).replace(/Claude does not suggest projects\.[^.]*again/, ''), /\bprojects?\b/i);
 });
 console.log(`${passed} checks passed.`);
