@@ -217,7 +217,7 @@ export function buildActions(briefing, personal = '') {
     };
   };
   for (const t of open) {
-    if (coveredTasks.has(t.id)) continue;
+    if (coveredTasks.has(t.id) || rows.some(r => r.id === t.id)) continue;
     const thread = itemFor(t.conversationKey);
     const at = ms(t.askedAt || t.addedAt);
     const text = t.origin === 'imessage';
@@ -226,8 +226,8 @@ export function buildActions(briefing, personal = '') {
     const from = text && (t.text.match(/^Reply to iMessage from (.+)$/) || [])[1];
     const look = text
       ? { who: from || '', text: from ? `Answer ${from}’s text` : t.text, source: { kind: 'text', label: [t.context ? `“${clip(t.context, 110)}”` : '', at ? spokenWhen(at, now, { allDay: true }) : ''].filter(Boolean).join(' '), href: '' } }
-      : mail(t, thread);
-    loose.push({ id: t.id, ...look, due: null, tasks: [], story: '', byReply: true, thread: t.conversationKey || '', aliases: [...(t.aliases || thread?.aliases || []), ...(from ? [`imsg:name:${from}`] : [])], quiet: quietReason(t, thread, now, mine), asked: newer(newest, at), high: t.priority === 'high', account: t.account || (text ? personal : ''), at, again: again(newest) });
+      : t.origin === 'calendar' ? { who: '', text: t.text, source: { kind: 'event', label: 'From your calendar', href: '' } } : mail(t, thread);
+    loose.push({ id: t.id, wanted: t.wanted, ...look, due: null, tasks: [], story: '', byReply: true, thread: t.conversationKey || '', aliases: [...(t.aliases || thread?.aliases || []), ...(from ? [`imsg:name:${from}`] : [])], quiet: quietReason(t, thread, now, mine), asked: newer(newest, at), high: t.priority === 'high', account: t.account || (text ? personal : ''), at, again: again(newest) });
     if (t.conversationKey && !(back && thread?.again)) cover([{ key: t.conversationKey, aliases: t.aliases || thread?.aliases || [] }]);
   }
   // Mail reported under "Good to know" is on the page already.
@@ -239,10 +239,11 @@ export function buildActions(briefing, personal = '') {
     if (i.status !== 'waiting_on_ben' || i.settled || names.some(k => coveredThreads.has(k)) || (subject.length >= 8 && subjects.has(subject))) continue;
     subjects.add(subject);
     cover([{ key: i.conversationKey, aliases: i.aliases || [] }]);
-    loose.push({ id: `todo-${i.conversationKey}`, ...mail(i, i), due: null, tasks: [], story: '', byReply: true, thread: i.conversationKey, aliases: i.aliases || [], quiet: quietReason(i, i, now, mine), asked: newer(i.again, ms(i.askedAt || i.date)), high: false, account: i.account, at: ms(i.askedAt || i.date), again: again(i.again) });
+    loose.push({ id: `todo-${i.conversationKey}`, wanted: i.wanted, ...mail(i, i), due: null, tasks: [], story: '', byReply: true, thread: i.conversationKey, aliases: i.aliases || [], quiet: quietReason(i, i, now, mine), asked: newer(i.again, ms(i.askedAt || i.date)), high: false, account: i.account, at: ms(i.askedAt || i.date), again: again(i.again) });
   }
   const aboutRow = (x, r) => x.task === r.id || (x.thread && [r.thread, ...r.aliases].includes(x.thread));
-  const why = r => (brief?.asideTasks || []).find(x => aboutRow(x, r) && (!x.at || r.asked <= ms(x.at)))?.why ||
+  // His own word outranks the reasons: what he moved back to his list stays there.
+  const why = r => r.wanted ? '' : (brief?.asideTasks || []).find(x => aboutRow(x, r) && (!x.at || r.asked <= ms(x.at)))?.why ||
     (sections.setAside || []).find(x => aboutRow(x, r) && r.asked <= ms(x.at))?.why || r.quiet;
   const aside = loose.filter(why).map(r => ({ ...r, why: why(r) })).sort((a, b) => b.at - a.at);
   loose.splice(0, loose.length, ...loose.filter(r => !why(r)).sort((a, b) => b.high - a.high || b.at - a.at));

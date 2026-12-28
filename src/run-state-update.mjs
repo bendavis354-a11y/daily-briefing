@@ -97,7 +97,7 @@ for (const fix of updateData.corrections || []) {
 // What it set aside, so the next run does not have to. An item comes back by itself
 // when someone writes again (askedAt is then later than "at").
 const setAside = new Map((currentState.setAside || []).filter(a => now - Date.parse(a.at) < CUTOFF_MS).map(a => [a.task || a.thread, a]));
-for (const a of updateData.setAside || []) setAside.set(a.task || a.thread, { task: a.task || '', thread: a.thread || '', why: a.why, at: updateData.writtenAt || now.toISOString() });
+for (const a of updateData.setAside || []) setAside.set(a.task || a.thread, { ...setAside.get(a.task || a.thread), task: a.task || '', thread: a.thread || '', why: a.why, at: updateData.writtenAt || now.toISOString() });
 
 // Prune conversations nobody has seen in 90 days. The map only ever grew (2,612
 // entries, about two thirds of state.enc by 10/09), and each daily commit adds
@@ -129,8 +129,9 @@ for (const t of updateData.todos || []) {
   const id = t.id || `task-${t.account || ''}-${t.text || ''}`;
   let prior = tasksById.get(id);
   // A new message on a thread Ben had answered is a new ask, not the old one.
-  // Nor does it stay closed if he took his tick back, or said a sign was wrong.
-  if (prior?.status === 'completed' && t.status !== 'completed' && (t.askedAt > (prior.completedAt || '') || t.notDone)) prior = undefined;
+  // Nor does it stay closed if he took his tick back, or said a sign was wrong. How far a
+  // tick of his reaches was worked out by this run: the Mac may have sent an older text since.
+  if (prior?.status === 'completed' && t.status !== 'completed' && (t.askedAt > (prior.completedAt || '') || t.notDone || prior.completedBy === 'ben')) prior = undefined;
   tasksById.set(id, {
     id,
     text: t.text || prior?.text || '',
@@ -160,7 +161,14 @@ for (const t of updateData.todos || []) {
       : {})
   });
 }
-for (const [id, t] of tasksById) if (t.status !== 'completed' && isSetAside(t, [...setAside.values()])) tasksById.delete(id);
+// It is kept with the reason, in case he wants it back. What he moved back himself stays.
+const wanted = new Set((updateData.todos || []).filter(t => t.wanted).map(t => t.id));
+for (const [id, t] of tasksById) {
+  const a = t.status !== 'completed' && !wanted.has(id) && [...setAside.values()].find(x => isSetAside(t, [x]));
+  if (!a) continue;
+  a.item = t;
+  tasksById.delete(id);
+}
 const openTasks = retainTasks([...tasksById.values()], now);
 
 // Fold observed Ben-replies into the per-correspondent habit profile. The
@@ -168,7 +176,7 @@ const openTasks = retainTasks([...tasksById.values()], now);
 // stays in the scan window for 14 days) from double-counting.
 const patterns = updatePatterns(currentState.patterns, updateData.replyObservations || [], now);
 
-// Build recent runs (keep last 14)
+// Build recent runs
 const kind = updateData.kind || 'full';
 const thisRun = {
   date: today,
@@ -181,7 +189,8 @@ const thisRun = {
   emailsScanned: updateData.conversations.length,
   todos: (updateData.todos || []).length
 };
-const recentRuns = [thisRun, ...(currentState.recentRuns || [])].slice(0, 40);
+// Longer than a tick is kept (45 days, up to four runs a day): what it reaches is told from them.
+const recentRuns = [thisRun, ...(currentState.recentRuns || [])].slice(0, 200);
 
 function pastWatch() {
   const fresh = new Set(updateData.watch.map(w => w.id)), seen = new Set();

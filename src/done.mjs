@@ -52,14 +52,15 @@ export function keepRecord(before = [], { actions = [], past = [], tasks = [], t
   // ── what he took back ──────────────────────────────────────────────────────
   for (const e of [...record.values()]) {
     const again = ticks.ticked.get(e.id) || 0, no = ticks.undone.get(e.id);
-    if (e.byHand && again > e.at) Object.assign(e, { at: again, upTo: upTo(again, isText(e)) });
+    // Ticked once more: that says it is done, not that he has seen what was asked since.
+    if (e.byHand && again > e.at) e.at = again;
     const taken = Math.max(ms(no?.at), e.byHand ? ticks.unticked.get(e.id) || 0 : 0, no && e.calendar && no.how === e.how ? e.at : 0);
     if (!taken || taken < e.at || again >= taken) continue;
     record.delete(e.id);
     const his = tasks.filter(t => t.id === e.id || (e.tasks || []).includes(t.id));
     his.filter(t => t.status === 'completed').forEach(reopen);
     // Its message may have left the scan long ago, so the words are kept with it.
-    if (!his.length) tasks.push({ id: e.id, text: e.text, account: e.account || '', conversationKey: e.thread || '', priority: 'medium', origin: e.kind === 'text' ? 'text' : 'email', askedAt: iso(e.asked || e.at), addedAt: iso(taken), status: 'open', putBack: true, notDone: true });
+    if (!his.length) tasks.push({ id: e.id, text: e.text, account: e.account || '', conversationKey: e.thread || '', priority: 'medium', origin: { text: 'imessage', event: 'calendar' }[e.kind] || (e.id.startsWith('invite:') ? 'calendar' : 'email'), askedAt: iso(e.asked || e.at), addedAt: iso(taken), status: 'open', putBack: true, notDone: true });
   }
 
   // ── what the briefs asked for ──────────────────────────────────────────────
@@ -68,11 +69,13 @@ export function keepRecord(before = [], { actions = [], past = [], tasks = [], t
     const { done, ...rest } = a, was = record.get(a.id);
     // A calendar does not say when it was changed, so the first look counts.
     const at = done.calendar ? was?.at || now.getTime() : done.at;
-    // One of two things done on a thread leaves the other to do. "You answered" needs
-    // nothing here: a thread he wrote on last does not wait for him.
-    const alone = Boolean(a.thread) && done.how !== 'You answered' && !actions.some(x => !x.done?.sure && x.thread && share(namesOf(x), namesOf(a)));
+    // One of two things done on a thread leaves the other to do, also once a later brief
+    // lists neither. "You answered" needs nothing here: a thread he wrote on last does not
+    // wait for him.
+    const beside = [...actions, ...past.filter(x => (x.briefedAt || 0) >= (a.briefedAt || 0))];
+    const alone = Boolean(a.thread) && done.how !== 'You answered' && !beside.some(x => !x.done?.sure && x.thread && share(namesOf(x), namesOf(a)));
     const seen = Math.min(upTo(at, isText(a)), (past.includes(a) && a.briefedAt) || at);
-    record.set(a.id, { ...rest, at, upTo: was?.at === at ? was.upTo : seen, how: done.how, byHand: Boolean(done.byHand), calendar: Boolean(done.calendar), whole: Boolean(was?.whole) || alone });
+    record.set(a.id, { ...rest, at, upTo: was?.at === at ? was.upTo : seen, how: done.how, byHand: Boolean(done.byHand), calendar: Boolean(done.calendar), whole: was?.at === at ? Boolean(was.whole) : alone });
   }
 
   // ── the threads that settles ───────────────────────────────────────────────

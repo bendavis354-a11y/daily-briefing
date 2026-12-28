@@ -106,7 +106,9 @@ export const holdsRow = (p, r) => {
 
 // A relative day is wrong by tomorrow, and an overview stays for weeks. So is a weekday
 // without its date, unless it is every one of them.
-const RELATIVE = /\b(?:today|tonight|tomorrow|yesterday|(?:this|next|last) (?:morning|afternoon|evening|week|month))\b|(?<!\b(?:every|each) )\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b(?!,? (?:[A-Z][a-z]+ \d|the \d))/i;
+const RELATIVE = /\b(?:today|tonight|tomorrow|yesterday|(?:this|next|last) (?:morning|afternoon|evening|week|month))\b/i;
+// "Saturday Market" is a name, so a capital after the day lets it pass.
+const WEEKDAY = /(?<!\b(?:[Ee]very|[Ee]ach) )\b(?:[Mm]on|[Tt]ues|[Ww]ednes|[Tt]hurs|[Ff]ri|[Ss]atur|[Ss]un)day\b(?!,? (?:the )?\d)(?!,? (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d)(?! \p{Lu}\p{L})/u;
 
 /**
  * Take in what the analysis step wrote under "projects", check it, and bring every live
@@ -139,7 +141,8 @@ export function resolveProjects(brief, projects, evidence, links = [], { update 
     const said = String(value || '').trim();
     if (!said) errors.push(`${at}: missing`);
     if (said.length > most) errors.push(`${at} is ${said.length} characters (cap ${most}): tighten`);
-    if (RELATIVE.test(said)) errors.push(`${at}: "${said.match(RELATIVE)[0]}" will be wrong in a few days, and this stays on the page. Write the date`);
+    const passing = !at.endsWith('.name') && (said.match(RELATIVE) || said.match(WEEKDAY));
+    if (passing) errors.push(`${at}: "${passing[0]}" will be wrong in a few days, and this stays on the page. Write the date`);
     return said;
   };
 

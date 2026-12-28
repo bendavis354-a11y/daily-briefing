@@ -167,7 +167,10 @@ GitHub key and pasting it, once, on one device. From then on:
   be read, the run uses the ticks it read last and prints a `WARN` line.
 - The later change wins, entry by entry, so two devices without a connection do not
   overwrite each other. Entries are kept for 45 days.
-- With a new password, he sets it up once more. Close the old issue.
+- With a new password, he sets it up once more. The old password still opens the old issue
+  and its earlier versions, and the key is in there. So first delete the old key on GitHub
+  (Settings, Developer settings, Fine-grained tokens, "Briefing ticks"), then delete the
+  old issue. Closing it is not enough.
 
 ### What happens to finished things
 

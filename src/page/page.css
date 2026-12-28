@@ -91,6 +91,8 @@ h1 { max-width: 960px; font-size: clamp(27px, 3.2vw, 40px); line-height: 1.18; f
 /* The colour of an open row reaches into the margin, its line does not. */
 .story, .project { margin-inline: calc(-1 * var(--gut)); padding-inline: var(--gut); background: linear-gradient(var(--hair), var(--hair)) bottom / calc(100% - 2 * var(--gut)) 1px no-repeat; }
 .story h3 { font-size: 20px; line-height: 1.3; font-weight: 700; letter-spacing: -.005em; }
+/* A web address in a title may break anywhere, or it would widen the page. */
+h1, h2, h3, p, b, label, .what, .src, .toggle, .in-project { overflow-wrap: anywhere; min-width: 0; }
 .toggle { display: inline; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; }
 .toggle::after { content: ''; position: absolute; inset: 0 calc(-1 * var(--gut)); }
 .toggle:focus-visible { outline: none; }

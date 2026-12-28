@@ -25,7 +25,8 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 /**
  * `ticks` is what he ticked by hand after the briefing was written, as the page stores it.
  * `days` are full briefings that follow the first one, each on the memory the last one left:
- * `{ now, ticks, mail, write }`, where `mail` is what has come in since.
+ * `{ now, ticks, mail, texts, write }`, where `mail` is what has come in since and `texts`
+ * the whole export his Mac sends then, if not the evening's.
  */
 export function rehearse({ write = brief, texts: sent = texts, later = false, update = null, ticks = {}, days = [] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rehearsal-'));
@@ -70,7 +71,7 @@ export function rehearse({ write = brief, texts: sent = texts, later = false, up
     const memory = at('tmp', 'next-state.json');
     out.state = read('next-state.json');
     out.days = days.map(day => {
-      setLater(day.now, { CONNECTOR_STATE_FILE: memory, TICKS_FILE: save('day-ticks.json', day.ticks || {}), LATER_MAIL_FILE: save('later-mail.json', day.mail || []) });
+      setLater(day.now, { CONNECTOR_STATE_FILE: memory, TICKS_FILE: save('day-ticks.json', day.ticks || {}), LATER_MAIL_FILE: save('later-mail.json', day.mail || []), ...(day.texts ? { IMESSAGE_EXPORT_FILE: save('day-texts.json', day.texts) } : {}) });
       const seen = { log: step('run-full-briefing.mjs'), digest: fs.readFileSync(at('tmp', 'threads.md'), 'utf8') };
       save('brief.json', day.write(refIn(read('refs.json').refs)));
       step('merge-narrative.mjs', at('tmp', 'brief.json'));

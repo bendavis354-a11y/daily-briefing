@@ -24,7 +24,10 @@
   }
 
   function setTick(box, on) {
-    var map = load(), stamp = new Date().toISOString();
+    // Ticked again under Done, by a slip: it was finished when it was, not now. A newer
+    // question on the same thread would otherwise count as answered.
+    var known = on && Number(box.getAttribute('data-done')), map = load(), stamp = new Date(known || Date.now()).toISOString();
+    if (known) allow(box);
     idsOf(box).forEach(function (id) { if (on) map[id] = stamp; else delete map[id]; });
     save(map);
     all('.tick').forEach(function (b) { if (b.getAttribute('data-task-id') === box.getAttribute('data-task-id')) show(b, on); });
@@ -49,6 +52,11 @@
   function refuse(box, sign) {
     var map = undone();
     map[idsOf(box)[0]] = { how: sign.how, at: sign.at };
+    try { localStorage.setItem(UNDONE, JSON.stringify(map)); } catch (e) {}
+  }
+  function allow(box) {
+    var map = undone();
+    delete map[idsOf(box)[0]];
     try { localStorage.setItem(UNDONE, JSON.stringify(map)); } catch (e) {}
   }
   // Which ticks were made for him, and on what sign, so the reason outlives a reload.
@@ -197,7 +205,7 @@
   // and holds until someone writes there again.
   var PUT = 'briefing.tasks.aside.v1';
   function put() { try { return JSON.parse(localStorage.getItem(PUT)) || {}; } catch (e) { return {}; } }
-  var list = byId('task-list'), tab = 'open';
+  var list = byId('task-list'), current = 'open';
   var picks = { find: byId('task-find'), sort: byId('task-sort'), kind: byId('task-kind'), acct: byId('task-acct'), project: byId('task-project') };
   var KINDS = { story: 'From the stories', email: 'Email', text: 'Texts', event: 'Calendar' };
   var NOTES = {
@@ -219,16 +227,17 @@
     var days = Math.round((Date.parse(newYork(new Date())) - Date.parse(newYork(new Date(at)))) / 86400000);
     return days < 1 ? 'Today' : days === 1 ? 'Yesterday' : new Date(at).toLocaleDateString([], days < 7 ? { weekday: 'long' } : { month: 'long', day: 'numeric' });
   }
-  /** Put the rows in order under their headings and hide what does not match. */
-  function arrange() {
+  /** Put the rows in order under their headings and hide what does not match. On paper: all that is open. */
+  function arrange(paper) {
+    var tab = paper === true ? 'open' : current;
     var words = picks.find.value.trim().toLowerCase().split(/\s+/).filter(Boolean), sort = picks.sort.value, last = null, shown = 0;
     all('.head', list).forEach(function (h) { h.remove(); });
     // What is done has no due date left; what counts is when.
     picks.sort.options[0].textContent = tab === 'done' ? 'Date done' : 'Due date';
     all('.row', list).sort(tab === 'done' && sort === 'due' ? function (a, b) { return finished(b) - finished(a); } : ORDER[sort]).forEach(function (row) {
       var says = row.textContent.toLowerCase();
-      var fits = stateOf(row) === tab && (!picks.kind.value || text(row, 'kind') === picks.kind.value) && (!picks.acct || !picks.acct.value || text(row, 'acct') === picks.acct.value) && (!picks.project || !picks.project.value || text(row, 'project') === picks.project.value) &&
-        words.every(function (w) { return says.indexOf(w) >= 0; });
+      var fits = stateOf(row) === tab && (paper === true || (!picks.kind.value || text(row, 'kind') === picks.kind.value) && (!picks.acct || !picks.acct.value || text(row, 'acct') === picks.acct.value) && (!picks.project || !picks.project.value || text(row, 'project') === picks.project.value) &&
+        words.every(function (w) { return says.indexOf(w) >= 0; }));
       row.hidden = !fits;
       if (fits) {
         shown++;
@@ -257,12 +266,15 @@
   });
   all('[data-tab]').forEach(function (b) {
     b.addEventListener('click', function () {
-      tab = b.getAttribute('data-tab');
+      current = b.getAttribute('data-tab');
       all('[data-tab]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
       arrange();
     });
   });
   Object.keys(picks).forEach(function (k) { if (picks[k]) picks[k].addEventListener('input', arrange); });
+  // Printed from the Briefing, the tasks come after it: what is open, not every tab at once.
+  window.addEventListener('beforeprint', function () { if (place !== 'tasks') arrange(true); });
+  window.addEventListener('afterprint', arrange);
   all('.move', list).forEach(function (b) {
     b.addEventListener('click', function () {
       var row = b.closest('.row'), map = put(), next = row.nextElementSibling;
@@ -710,6 +722,7 @@
 
   drawProjects();
   redraw();
+  arrange();
   try { settle(JSON.parse(document.body.getAttribute('data-signs')), {}); } catch (e) {}
   follow();
   check(true);

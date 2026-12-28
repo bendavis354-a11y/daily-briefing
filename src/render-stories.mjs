@@ -164,7 +164,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
               <input type="password" id="sync-key" autocomplete="off" spellcheck="false" placeholder="github_pat_…"><button type="button" class="kit-btn" id="sync-save">Save</button>
               <p class="sync-wrong" id="sync-wrong" role="alert"></p></li>
           </ol>
-          <p class="small">The key can only save your ticks. It cannot read your mail or change the briefing. Do not send it to anyone.</p>
+          <p class="small">The key can only save your ticks. It cannot read your mail or change the briefing. Do not send it to anyone. Have you changed the briefing’s password, or does GitHub say the name is taken? ${ext('https://github.com/settings/personal-access-tokens', 'Delete the old “Briefing ticks” key')} first.</p>
         </div>
       </div>`;
   const extra = `${projects.length ? '<label class="extra" id="task-project-pick" hidden><span>Project</span><select id="task-project"><option value="">All tasks</option></select></label>' : ''}

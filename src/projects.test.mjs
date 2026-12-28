@@ -107,6 +107,8 @@ check('every line of the overview is checked', () => {
   const bad = more => run(none(), [idea(more)]).errors.join('\n');
   has(bad({ stands: 'Lena answers tomorrow.' }), /"tomorrow" will be wrong in a few days/);
   has(bad({ stands: 'The board votes Thursday.' }), /"Thursday" will be wrong/);
+  has(bad({ stands: 'Lena calls Thursday at 3 PM.' }), /"Thursday" will be wrong/);
+  for (const stands of ['The Saturday Market is on Mar 20.', 'The board votes Thursday, Mar 18.', 'Rosa comes every Friday.']) assert.ok(!/will be wrong/.test(bad({ stands })), stands);
   assert.strictEqual(bad({ stands: 'The board votes Thursday, Mar 18, and meets every Thursday.' }), '');
   has(bad({ sources: [] }), /needs "sources"/);
   has(bad({ sources: ['e77'] }), /"e77" is not one of the names/);

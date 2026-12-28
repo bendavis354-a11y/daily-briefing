@@ -4,7 +4,7 @@
  * Run: node src/done.test.mjs
  */
 import assert from 'node:assert';
-import { BD, HS } from '../examples/rehearsal/day.mjs';
+import { BD, HS, eveningTexts } from '../examples/rehearsal/day.mjs';
 import { rehearse } from '../examples/rehearsal/run.mjs';
 import { askOfMail } from './asks.mjs';
 import { keepRecord, readUpTo } from './done.mjs';
@@ -83,6 +83,31 @@ check('a later briefing may not ask again, by the old id or from the old message
   assert.doesNotThrow(run(quiet({}, ref => [{ id: 'notes', text: 'Send Coral the notes', from: ref('still have not had your notes') }])), 'but the reminder is a new request');
 });
 
+// Ari wrote again at 6:20 PM, ten minutes before he ticked the dinner on a page from 5:02 PM.
+const ARI = 'todo-imsg-+15550100004', DANA = 'todo-imsg-+15550100001';
+const sent = (exportedAt, late = true) => ({ exportedAt, messages: [...eveningTexts.messages, ...(late ? [{ ...eveningTexts.messages.find(m => m.sender_name === 'Ari Stone'), id: 90, date: '2027-03-15T22:20:00.000Z', text: 'Also, can you lend me the tiller this week?' }] : [])] });
+const ariTicks = { done: { 'step:other:ari-dinner': at(), [ARI]: at() } };
+const listed = d => buildActions(d.briefing).groups.flatMap(g => g.rows);
+check('a text that came in just before the tick stays on his list, also when the Mac sends it late', () => {
+  const inTime = rehearse({ days: [{ now: TUE_AM, ticks: ariTicks, texts: sent('2027-03-16T10:40:00Z'), write: quiet() }, { now: TUE_PM, ticks: ariTicks, texts: sent('2027-03-16T20:40:00Z'), write: quiet() }] });
+  const late = rehearse({ days: [{ now: '2027-03-16T01:00:00Z', ticks: ariTicks, texts: sent('2027-03-15T22:10:00Z', false), write: quiet() }, { now: TUE_AM, ticks: ariTicks, texts: sent('2027-03-16T10:40:00Z'), write: quiet() }, { now: TUE_PM, ticks: ariTicks, texts: sent('2027-03-16T20:40:00Z'), write: quiet() }] });
+  assert.ok(!listed(late.days[0]).some(r => /Ari/.test(r.text)), 'nothing new yet');
+  for (const d of [...inTime.days, ...late.days.slice(1)]) {
+    const r = listed(d).find(x => /Ari Stone/.test(x.text));
+    assert.ok(r && /tiller/.test(r.source.label) && r.asked > Date.parse(TICK), JSON.stringify(r));
+    assert.notStrictEqual(d.state.openTasks.find(t => t.id === ARI).status, 'completed');
+  }
+});
+check('what he moved back to his list stays there, though Claude had set it aside', () => {
+  const ticks = { aside: { [DANA]: [{ aside: false, at: TICK }, Date.parse(TICK)] } }, none = { exportedAt: '2027-03-18T10:40:00Z', messages: [] };
+  const run = t => rehearse({ days: [{ now: TUE_AM, ticks: t, write: quiet() }, { now: THU, ticks: t, texts: none, write: quiet() }] }).days;
+  for (const d of run(ticks)) {
+    assert.ok(listed(d).some(r => r.id === DANA), JSON.stringify(listed(d).map(r => r.id)));
+    assert.match(d.digest, /PUT BACK ON HIS LIST[^\n]*Dana Whit/);
+  }
+  for (const d of run({})) assert.ok(!listed(d).some(r => r.id === DANA), 'and otherwise it stays away');
+});
+
 // ── the rules by themselves ──────────────────────────────────────────────────
 const NOW = new Date('2027-03-16T21:00:00Z'), T = Date.parse(TICK);
 const mail = (key, ...list) => ({ conversationKey: key, aliases: [], status: 'waiting_on_ben', latestMessage: { subject: 'Fence', from: 'Gus <gus@x>' }, messages: list.map(([when, body, fromMe]) => ({ internalDate: when, body, fromMe: Boolean(fromMe), from: fromMe ? 'Ben <ben@x>' : 'Gus <gus@x>', to: 'ben@x', subject: 'Fence' })) });
@@ -101,6 +126,24 @@ check('one of two things done on a thread leaves the thread open', () => {
   assert.strictEqual(later.settled.size, 0);
   const both = settle([step('wood', T - 9000)], { done: { day: at(), wood: at() } }, { before: half.record });
   assert.deepStrictEqual([...both.settled.keys()], ['<f>']);
+});
+check('the other of two things stays open once a later brief lists neither', () => {
+  const both = () => [step('day', T - 9000), step('wood', T - 9000)], log = { done: { day: at() } };
+  const first = settle(both(), log);
+  assert.strictEqual(settle([], log, { before: first.record, past: both() }).settled.size, 0);
+  assert.strictEqual(settle([], log, { past: both() }).settled.size, 0, 'also if the tick is first seen then');
+  assert.strictEqual(settle([], { done: { day: at(), wood: at() } }, { before: first.record, past: both() }).settled.size, 1);
+});
+check('ticked again by a slip, it does not answer what was asked since', () => {
+  const late = '2027-03-16T20:00:00.000Z', before = [{ ...step('day', T - 9000), at: T, upTo: T, how: 'You ticked it', byHand: true, whole: true }];
+  const { settled } = settle([], { done: { day: at(late) } }, { before, threads: [mail('<f>', [T - 9000, 'Which day?'], [T + 9000, 'And which wood?'])] });
+  assert.strictEqual(settled.get('<f>').since, true);
+});
+check('a text or a calendar action comes back as what it was', () => {
+  const entry = (id, kind) => ({ ...step(id, T - 9000), kind, thread: kind === 'text' ? 'imsg:+1' : '', at: T, upTo: T, how: 'You ticked it', byHand: true });
+  const { tasks, record } = settle([], { done: { rosa: gone('2027-03-16T10:00:00Z'), call: gone('2027-03-16T10:00:00Z') } }, { before: [entry('rosa', 'text'), entry('call', 'event')], threads: [] });
+  const page = buildActions({ metadata: { generatedAt: iso(NOW), date: '2027-03-16' }, sections: { todos: tasks, done: record } });
+  assert.deepStrictEqual(page.groups.flatMap(g => g.rows).map(r => [r.id, r.source.kind]).sort(), [['call', 'event'], ['rosa', 'text']]);
 });
 check('a tick on a copy of the page left open since an earlier briefing still counts', () => {
   const { record, settled } = settle([], { done: { old: at() } }, { past: [step('old', T - 9000)] });

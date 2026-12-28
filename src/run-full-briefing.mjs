@@ -825,7 +825,15 @@ console.log(`iMessages: scanned=${imessagesScanned}, actionable=${imessagesActio
 // sent-mail scan is the evidence. Auto-completed items linger one day on the
 // page under "Recently completed". Detection uses the full conversation list
 // (pre-ignore/snooze) so a reply on a snoozed thread still completes its task.
+// What he ticked himself, on whichever device. It is the only sign of a phone call.
+const saved = loadTicks(assistantState.ticks);
+if (saved.status === 'failed') console.warn(`WARN his ticks could not be read, so the last ones known are used: ${saved.error}`);
+const ticks = readTicks(saved.log);
+// What he moved back to his list stays there until someone writes again, whoever set it aside.
+const wanted = (id, asked) => { const m = ticks.moved.get(id); return Boolean(m) && !m.aside && m.at >= (Date.parse(asked || '') || 0); };
 const merged = carryForwardTasks(todos, assistantState.openTasks || []);
+for (const { item } of assistantState.setAside || []) if (item && wanted(item.id, item.askedAt) && !merged.some(t => t.id === item.id)) merged.push({ ...item, carriedForward: true });
+for (const t of merged) t.wanted = wanted(t.id, t.askedAt);
 const putBack = new Set((assistantState.openTasks || []).filter(t => t.putBack).map(t => t.id));
 for (const t of merged) if (putBack.has(t.id)) t.putBack = true;
 // Email conversations plus the text chats, so a reply by either medium closes
@@ -844,10 +852,6 @@ const asAction = w => ({ ...Object.fromEntries(['id', 'text', 'account', 'story'
 const lastActions = watched.map(asAction);
 // Earlier briefs' actions, for a tick made on a copy of the page that was left open.
 const pastActions = (assistantState.pastWatch || []).map(asAction);
-// What he ticked himself, on whichever device. It is the only sign of a phone call.
-const saved = loadTicks(assistantState.ticks);
-if (saved.status === 'failed') console.warn(`WARN his ticks could not be read, so the last ones known are used: ${saved.error}`);
-const ticks = readTicks(saved.log);
 const upTo = readUpTo(assistantState.recentRuns);
 applyTicks(ticks, { actions: lastActions, tasks: merged, upTo });
 applyTicks(ticks, { actions: pastActions });
@@ -855,8 +859,10 @@ console.log(saved.status === 'off' ? 'Ticks: he keeps them on his own devices' :
 for (const a of lastActions.filter(x => x.done?.sure)) {
   for (const t of merged) {
     if (!a.tasks.includes(t.id) || t.status === 'completed') continue;
-    // A question asked after the proof is a new one.
-    if (Date.parse(t.askedAt || '') > a.done.at) continue;
+    // A question asked after the proof is a new one. So is one that came in after the
+    // page he ticked was written: he had not seen it there.
+    const reach = a.done.byHand && !t.putBack ? upTo(a.done.at, String(t.conversationKey || '').startsWith('imsg:')) : a.done.at;
+    if (Date.parse(t.askedAt || '') > reach) continue;
     Object.assign(t, { status: 'completed', completedAt: isoOf(a.done.at), completedBy: a.done.byHand ? 'ben' : 'proof', detectedAt: a.done.byHand ? isoOf(a.done.at) : now.toISOString() });
   }
 }
@@ -869,6 +875,7 @@ const { record, settled } = keepRecord(assistantState.done, { actions: lastActio
 const listed = [urgent, business, personal, financial].flat();
 for (const c of conversations) {
   const hit = settled.get(c.conversationKey);
+  for (const i of listed) if (i.conversationKey === c.conversationKey) i.wanted = wanted(`todo-${c.conversationKey}`, i.askedAt || i.date);
   for (const item of hit ? listed.filter(i => i.conversationKey === c.conversationKey) : []) {
     if (!hit.since) item.settled = true;
     else if (c.status === 'waiting_on_ben') Object.assign(item, askOfMail(c, hit.upTo), { again: hit });
@@ -898,7 +905,7 @@ todos.length = 0;
 // in favour of a fresh duplicate and lose its age.
 // What a briefing set aside stays aside, until someone writes again.
 const setAside = assistantState.setAside || [];
-todos.push(...retainTasks(dedupeTasks(merged.filter(t => t.status === 'completed' || !isSetAside(t, setAside))), now));
+todos.push(...retainTasks(dedupeTasks(merged.filter(t => t.status === 'completed' || t.wanted || !isSetAside(t, setAside))), now));
 const completedNow = todos.filter(t => t.status === 'completed').length;
 console.log(`Action items: ${todos.length} total, ${completedNow} auto-completed by replies`);
 
@@ -918,7 +925,7 @@ fs.writeFileSync('/tmp/threads.md', buildDigest(conversations, {
   onPage: {
     notDone: todos.filter(t => t.notDone),
     aside: todos.filter(t => ticks.moved.get(t.id)?.aside && ticks.moved.get(t.id).at >= (Date.parse(t.askedAt || '') || 0)),
-    back: todos.filter(t => ticks.moved.get(t.id)?.aside === false)
+    back: todos.filter(t => t.wanted && t.status !== 'completed')
   },
   cite: { ...cite, chats, events: weekEvents, later: laterEvents, tasks: todos }
 }));
