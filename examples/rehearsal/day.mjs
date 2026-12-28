@@ -185,6 +185,11 @@ export function brief(ref) {
     setAside: [{ ref: hall, why: 'Dana was sharing news, not asking.' }],
     eventNotes: [{ event: plan, note: 'Settle the plastic here. Lena’s price runs out two hours after you hang up.' }, { event: seed, note: 'Elise asked how much clover seed you want. Answer before you go.' }],
     otherDevelopments: [{ text: 'Seed potatoes shipped and should arrive Thursday.', account: HS, conversationKeys: ['<potato-1@mail.example>'], actionKit: { kind: 'link', label: 'Follow the parcel', link: { label: 'Open the tracking page', url: 'https://hillside.example/track/1042' } } }],
+    projects: [{
+      id: 'greenhouse', name: 'Greenhouse', why: 'Lena’s quote, Rosa’s text and the planning call are all about getting new plastic on both hoop houses.',
+      parts: ['greenhouse-plastic', plan], stands: 'Both hoop houses need new plastic. Lena’s quote is in: $2,340 for the 4-year, held until noon on Mar 16. Nothing is ordered yet.', sources: [quote, rosa],
+      waiting: [], dates: [{ date: '2027-03-16T12:00', what: 'Lena’s price runs out', from: quote }]
+    }],
     routineTraffic: { count: 12, note: 'Newsletters, receipts and ads.' }
   };
 }

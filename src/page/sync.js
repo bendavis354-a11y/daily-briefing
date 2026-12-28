@@ -20,7 +20,8 @@ function makeTickSync(env) {
   // What is shared, under the names the pages have always kept it by in the browser.
   var STORES = {
     done: 'briefing.tasks.done.v1', undone: 'briefing.tasks.undone.v1', auto: 'briefing.tasks.auto.v1',
-    aside: 'briefing.tasks.aside.v1', steps: 'briefing.kit.steps.v1', dropped: 'briefing.proposals.dismissed.v1'
+    aside: 'briefing.tasks.aside.v1', steps: 'briefing.kit.steps.v1', dropped: 'briefing.proposals.dismissed.v1',
+    projects: 'briefing.projects.v1'
   };
   var KEEP = 45 * 86400000; // as long as an open task lives
   var ROOM = 60000; // an issue holds 65,536 characters

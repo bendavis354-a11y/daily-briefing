@@ -57,6 +57,8 @@ export function readTicks(log = {}) {
     // Taken back: not the same as never ticked, or no longer kept.
     unticked: new Map(Object.entries(log.done || {}).filter(([, [value]]) => value === null).map(([id, [, at]]) => [id, at])),
     undone: new Map(live('undone').map(([id, [sign]]) => [id, sign])),
+    // What he said to each suggested project (projects.mjs).
+    projects: new Map(live('projects').map(([id, [choice]]) => [id, choice])),
     moved: new Map(live('aside').map(([id, [put]]) => [id, { aside: put.aside, at: ms(put.at) }]))
   };
 }

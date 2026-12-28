@@ -20,6 +20,7 @@ import { contradictions } from './thread-digest.mjs';
 import { resolveStories } from './stories.mjs';
 import { buildWatch } from './proof.mjs';
 import { fillUp, restore } from './keep.mjs';
+import { resolveProjects } from './projects.mjs';
 import { signKey } from './update-digest.mjs';
 import { EVENTS_FILE, KINDS, SOURCES_FILE, resolveKit } from './action-kit.mjs';
 
@@ -160,10 +161,18 @@ for (const entry of [...brief.items, ...(brief.otherDevelopments || [])]) {
 // ── Stories: sources, questions, steps and the trail (see stories.mjs) ───────
 const refsPath = process.env.REFS_JSON || '/tmp/refs.json';
 if (fs.existsSync(refsPath)) {
-  const { errors, warnings } = resolveStories(brief, { ...JSON.parse(fs.readFileSync(refsPath, 'utf8')), upcoming: gathered.events }, known);
+  const evidence = { ...JSON.parse(fs.readFileSync(refsPath, 'utf8')), upcoming: gathered.events };
+  const { errors, warnings } = resolveStories(brief, evidence, known);
   errors.push(...askedAgain(brief, briefing.sections?.done));
   for (const w of warnings) console.warn(`WARN ${w}`);
   if (kept && !errors.length) restore(brief, kept);
+  // An update's older actions are back only once the rest is right.
+  if (briefing.sections?.projects && !(kept && errors.length)) {
+    const done = resolveProjects(brief, briefing.sections.projects, evidence, known, { update: Boolean(kept) });
+    errors.push(...done.errors);
+    done.warnings.forEach(w => console.warn(`WARN ${w}`));
+    briefing.sections.projects = done.projects;
+  }
   if (errors.length) fail(`the evidence does not check out:\n  ${errors.join('\n  ')}`);
 }
 
@@ -196,6 +205,7 @@ try {
     actions: (it.steps || []).map(s => ({ id: s.id, text: s.text })),
     conversationKeys: it.conversationKeys || []
   }));
+  update.projects = briefing.sections?.projects;
   update.kind = run.kind || 'full';
   update.schedule = run.schedule;
   update.writtenAt = run.generatedAt;

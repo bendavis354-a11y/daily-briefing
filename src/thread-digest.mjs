@@ -44,7 +44,7 @@ export function lookupIds(tasks, storylines, now = new Date()) {
 export const isBulk = c => c.status === 'fyi' || (!c.benAnswer &&
   (c.latestMessage?.labelIds || []).some(l => ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL', 'CATEGORY_UPDATES', 'CATEGORY_FORUMS'].includes(l)));
 
-export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, now = new Date(), invitations = [], lastActions = [], record = [], settled = new Map(), onPage = {}, cite = null } = {}) {
+export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, now = new Date(), invitations = [], lastActions = [], record = [], settled = new Map(), projectPart = [], onPage = {}, cite = null } = {}) {
   const index = conversationIndex(conversations);
   const tickOn = key => settledMark(settled.get(key), fmt);
   // The short name the brief cites a message by (see refs.mjs): "[e12] ".
@@ -110,6 +110,8 @@ export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, n
     if (convos.length > 3) out.push(`(${convos.length - 3} older threads not shown)`);
     out.push('');
   }
+
+  out.push(...projectPart);
 
   if (cite) out.push(...otherSources(cite, tickOn));
 

@@ -24,6 +24,7 @@ import { scheduleFor } from './run-kind.mjs';
 import { buildUpdate } from './update-digest.mjs';
 import { applyTicks, loadTicks, readTicks } from './ticks.mjs';
 import { keepRecord, readUpTo } from './done.mjs';
+import { projectLines, startProjects } from './projects.mjs';
 
 // ── STEP 1: Dates ─────────────────────────────────────────────────────────────
 const TZ = 'America/New_York';
@@ -909,8 +910,11 @@ const laterEvents = upcoming.filter(e => !weekEvents.some(x => eventKey(x) === e
 const cite = buildRefs({ conversations, texts: freshTexts, events: [...weekEvents, ...laterEvents], tasks: todos, benEmails });
 // An update is a small change to a briefing, not the briefing he last read.
 const lastBriefAt = Math.max(0, ...(assistantState.recentRuns || []).filter(r => r.kind !== 'update').map(r => Date.parse(r.completedAt) || 0));
+const projects = startProjects(assistantState.projects, ticks.projects, now);
+console.log(`Projects: ${projects.list.filter(p => p.state === 'kept').length} kept, ${projects.list.filter(p => p.state === 'suggested').length} suggested`);
+const projectPart = projectLines(projects, cite, { now, full: !updating });
 fs.writeFileSync('/tmp/threads.md', buildDigest(conversations, {
-  storylines: assistantState.storylines, lastBriefAt, now, invitations, lastActions, record, settled,
+  storylines: assistantState.storylines, lastBriefAt, now, invitations, lastActions, record, settled, projectPart,
   onPage: {
     notDone: todos.filter(t => t.notDone),
     aside: todos.filter(t => ticks.moved.get(t.id)?.aside && ticks.moved.get(t.id).at >= (Date.parse(t.askedAt || '') || 0)),
@@ -918,7 +922,7 @@ fs.writeFileSync('/tmp/threads.md', buildDigest(conversations, {
   },
   cite: { ...cite, chats, events: weekEvents, later: laterEvents, tasks: todos }
 }));
-fs.writeFileSync('/tmp/refs.json', JSON.stringify({ now: now.toISOString(), refs: cite.refs, threads: cite.threads, mine: benEmails, settled: Object.fromEntries(settled) }));
+fs.writeFileSync('/tmp/refs.json', JSON.stringify({ now: now.toISOString(), refs: cite.refs, threads: cite.threads, mine: benEmails, settled: Object.fromEntries(settled), calendars: [...calendarsRead] }));
 fs.writeFileSync('/tmp/ben-answers.json', JSON.stringify(answerIndex(conversations)));
 // What merge-narrative checks a proposed action against: the event it corrects,
 // the page it opens, the number it rings.
@@ -929,7 +933,7 @@ for (const e of [...weekEvents, ...scheduleEvents, ...invitations]) e.who = cite
 const toRead = personalToRead(activeConvos, connectorMessages.incomplete, updating ? Date.parse(assistantState.lastBrief.writtenAt) - 600000 : lastBriefAt || now - 2 * 86400000, isBulk);
 if (toRead.length) console.log(`READ IN FULL with get_thread, then save and run this step once more: ${toRead.join(', ')}`);
 if (updating) {
-  const update = buildUpdate({ last: assistantState.lastBrief, conversations, texts: freshTexts, upcoming, calendars: [...calendarsRead], lastActions, settled, alerts: assistantState.alerts, tagOf: cite.tagOf, now });
+  const update = buildUpdate({ last: assistantState.lastBrief, conversations, texts: freshTexts, upcoming, calendars: [...calendarsRead], lastActions, settled, projectPart, alerts: assistantState.alerts, tagOf: cite.tagOf, now });
   fs.writeFileSync('/tmp/update.md', update.text);
   fs.writeFileSync('/tmp/update.json', JSON.stringify({ last: assistantState.lastBrief, watch: watched, changed: update.changed }));
   console.log(update.news ? `UPDATE: ${update.news} new. READ /tmp/update.md, then follow prompts/update-prompt.md` : 'UPDATE: NOTHING NEW. Stop here: publish nothing.');
@@ -992,6 +996,7 @@ const briefing = {
     todos,
     // What is finished, each with how that is known. He can take it back on the page.
     done: record,
+    projects,
     // Threads set aside earlier, with the reason, so they are not listed as waiting.
     setAside: setAside.filter(a => a.thread),
     // The same signs as the refresh publishes, for the actions an update leaves on the page.
@@ -1042,6 +1047,7 @@ fs.writeFileSync('/tmp/briefing-state-update.json', JSON.stringify({
   todos,
   ticks: saved.log,
   done: record,
+  projects,
   textsAt: imessageStatus === 'fresh' ? imessageData.exportedAt || '' : '',
   replyObservations
 }, null, 2));

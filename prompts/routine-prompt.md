@@ -306,6 +306,44 @@ Beside `items`:
 - Only Google calendars are read here, and he may keep others. Never write that
   he is free.
 
+#### Projects
+A project is a piece of work with an end that runs across several emails, texts or dates:
+redoing the greenhouse, a grant from application to report. Ben decides what is one. You
+may suggest, and you keep the overview of each one true. "Projects" in `threads.md` lists
+those he keeps, those he has not answered, and those he does not want.
+```json
+"projects": [{
+  "id": "greenhouse", "name": "Greenhouse", "why": "Lena's quote, Rosa's text and the call are all about new plastic.",
+  "parts": ["greenhouse-plastic", "e12", "t3", "c2", "k4", "clover"],
+  "stands": "Both houses need plastic. Lena quoted $2,340 on Mar 12. Nothing is ordered yet.", "sources": ["e12", "t3"],
+  "waiting": [{ "who": "Lena", "what": "a delivery date", "from": "e12" }],
+  "dates": [{ "date": "2027-03-16T12:00", "what": "Lena's price runs out", "from": "e12" }]
+}]
+```
+- **Suggest rarely.** At most one a day, only when `threads.md` says you may, and only if he
+  would call it a project himself: at least two threads, chats or events, one purpose,
+  several steps still ahead, and likely to last two weeks or more. Not a person, an
+  organization, an account, or a topic that never ends ("Board", "Family"). One thread is a
+  story already. When unsure, do not suggest. Most days have none.
+- `name`: one to three plain words he would use. `why`: one sentence that lets him say yes
+  or no without opening anything. Both only on a new one; the name is his from then on.
+- `parts`: names from `threads.md`, ids of stories in `items`, ids from `otherActions`. An
+  email brings its whole thread, and a story all of its threads. A text brings only itself,
+  because a chat covers many matters. On a project that exists, `parts` adds and `remove`
+  takes out what does not belong. New mail on its threads joins by itself.
+- **Look for what belongs.** Before you finish, check the new threads against each project
+  he keeps: the same job often goes on in another thread, with other people, or by text. Add
+  those. Leave out what merely shares a person or a word.
+- `stands`: one to three sentences on the whole project, not on today's news: what is
+  decided, what is still open, what comes next. It rests on `sources`.
+- `waiting`: what others owe, each from the message that shows it. What waits on Ben is a
+  step or an entry in `otherActions`; the page lists those by itself.
+- `dates`: only what someone set or a message states. Events among the parts are added.
+- It stays on the page for days, so write "Mar 18", never "Thursday" or "tomorrow".
+- One marked NEW must be in `projects`, even as only `{ "id": "greenhouse" }` if every line
+  of it still holds. `stands`, `waiting` and `dates` each replace the old one when given. The
+  merge step refuses an overview that waits on someone who has written since.
+
 #### Ticking actions for him
 `byReply` covers an action that answering its own thread finishes. For any other,
 add `doneWhen`: a list, any one of which is enough.

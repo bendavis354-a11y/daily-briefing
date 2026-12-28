@@ -147,6 +147,11 @@
     });
     all('.open-count').forEach(function (el) { el.textContent = here; });
     Object.keys(n).forEach(function (k) { document.querySelector('[data-tab="' + k + '"] .n').textContent = n[k]; });
+    all('[data-open-in]').forEach(function (el) {
+      var id = el.getAttribute('data-open-in');
+      var left = rows.filter(function (r) { return r.getAttribute('data-project') === id && !r.querySelector('.tick').checked && !isAside(r); }).length;
+      el.textContent = left ? left + (left === 1 ? ' task' : ' tasks') : 'Nothing for you to do';
+    });
   }
   all('.tick').forEach(function (box) {
     box.addEventListener('change', function () {
@@ -168,7 +173,7 @@
       else if (sign) { if (!box.hasAttribute('data-done') && (!box.sign || !box.sign.sure)) explain(box, sign); }
       else if (box.checked || (box.sign && box.sign.sure)) clearSign(box);
     });
-    settleStories(false); hideAside(); count();
+    settleStories(false); hideAside(); count(); placeRows();
   }
 
   // ── the task page ───────────────────────────────────────────────────────────
@@ -178,7 +183,7 @@
   var PUT = 'briefing.tasks.aside.v1';
   function put() { try { return JSON.parse(localStorage.getItem(PUT)) || {}; } catch (e) { return {}; } }
   var page = byId('task-page'), list = byId('task-list'), tab = 'open';
-  var picks = { find: byId('task-find'), sort: byId('task-sort'), kind: byId('task-kind'), acct: byId('task-acct') };
+  var picks = { find: byId('task-find'), sort: byId('task-sort'), kind: byId('task-kind'), acct: byId('task-acct'), project: byId('task-project') };
   var KINDS = { story: 'From the stories', email: 'Email', text: 'Texts', event: 'Calendar' };
   var NOTES = {
     open: '', done: 'What you ticked and what was ticked for you, in the last 30 days. Untick anything that is not done after all, and it goes back on your list.',
@@ -191,6 +196,7 @@
     new: function (a, b) { return text(b, 'when') - text(a, 'when'); },
     old: function (a, b) { return (Number(text(a, 'when')) || Infinity) - (Number(text(b, 'when')) || Infinity) || 0; },
     who: function (a, b) { return !text(a, 'who') - !text(b, 'who') || text(a, 'who').localeCompare(text(b, 'who')) || ORDER.new(a, b); },
+    project: function (a, b) { var x = kept(text(a, 'project')), y = kept(text(b, 'project')); return !x - !y || (x || '').localeCompare(y || '') || ORDER.due(a, b); },
     kind: function (a, b) { var k = Object.keys(KINDS); return k.indexOf(text(a, 'kind')) - k.indexOf(text(b, 'kind')) || ORDER.new(a, b); }
   };
   function finished(row) { return doneAt(row.querySelector('.tick')); }
@@ -206,12 +212,12 @@
     picks.sort.options[0].textContent = tab === 'done' ? 'Date done' : 'Due date';
     all('.row', list).sort(tab === 'done' && sort === 'due' ? function (a, b) { return finished(b) - finished(a); } : ORDER[sort]).forEach(function (row) {
       var says = row.textContent.toLowerCase();
-      var fits = stateOf(row) === tab && (!picks.kind.value || text(row, 'kind') === picks.kind.value) && (!picks.acct || !picks.acct.value || text(row, 'acct') === picks.acct.value) &&
+      var fits = stateOf(row) === tab && (!picks.kind.value || text(row, 'kind') === picks.kind.value) && (!picks.acct || !picks.acct.value || text(row, 'acct') === picks.acct.value) && (!picks.project || !picks.project.value || text(row, 'project') === picks.project.value) &&
         words.every(function (w) { return says.indexOf(w) >= 0; });
       row.hidden = !fits;
       if (fits) {
         shown++;
-        var head = sort === 'due' ? (tab === 'open' ? text(row, 'group') : tab === 'done' ? dayOf(finished(row)) : '') : sort === 'kind' ? KINDS[text(row, 'kind')] : sort === 'who' ? text(row, 'who') || 'No one in particular' : '';
+        var head = sort === 'due' ? (tab === 'open' ? text(row, 'group') : tab === 'done' ? dayOf(finished(row)) : '') : sort === 'kind' ? KINDS[text(row, 'kind')] : sort === 'who' ? text(row, 'who') || 'No one in particular' : sort === 'project' ? kept(text(row, 'project')) || 'Not in a project' : '';
         if (head && head !== last) {
           var li = document.createElement('li'), h = document.createElement('h3');
           li.className = 'head'; h.textContent = last = head; li.appendChild(h); list.appendChild(li);
@@ -221,7 +227,7 @@
       }
       list.appendChild(row);
     });
-    var narrowed = words.length || picks.kind.value || (picks.acct && picks.acct.value);
+    var narrowed = words.length || picks.kind.value || (picks.acct && picks.acct.value) || (picks.project && picks.project.value);
     var none = byId('task-none');
     none.hidden = shown > 0;
     none.textContent = narrowed ? 'Nothing matches. Clear the search or the filters to see the rest.' : { open: 'Nothing is waiting on you.', done: 'Nothing ticked yet.', aside: 'Nothing is set aside.' }[tab];
@@ -250,24 +256,153 @@
   function hideAside() {
     all('#task-list .row').forEach(function (row) {
       var id = row.querySelector('.tick').getAttribute('data-task-id');
-      all('aside .row').forEach(function (r) { if (r.querySelector('.tick').getAttribute('data-task-id') === id) r.hidden = isAside(row); });
+      all('aside .row, #project-page .row').forEach(function (r) { if (r.querySelector('.tick').getAttribute('data-task-id') === id) r.hidden = isAside(row); });
     });
   }
+  // The two full-screen pages have an address each, so Back leads from one to the other
+  // and then to the briefing. `steps` counts the ones he opened from here.
+  var projectPage = byId('project-page'), steps = 0;
+  function wanted() { var m = location.hash.match(/^#project-([a-z0-9-]+)$/); return m && kept(m[1]) ? m[1] : ''; }
   function follow() {
-    var want = location.hash === '#tasks';
-    if (want === page.open) return;
-    if (want) { arrange(); page.showModal(); page.scrollTop = 0; } else page.close();
+    var tasks = location.hash === '#tasks', project = wanted();
+    if (!tasks && page.open) page.close();
+    if (projectPage && !project && projectPage.open) projectPage.close();
+    if (tasks && !page.open) { arrange(); page.showModal(); page.scrollTop = 0; }
+    if (project) {
+      all('[data-project-page]').forEach(function (p) { p.hidden = p.getAttribute('data-project-page') !== project; });
+      projectPage.setAttribute('aria-label', kept(project));
+      placeRows();
+      if (!projectPage.open) projectPage.showModal();
+      projectPage.scrollTop = 0;
+    }
   }
-  var opened = false;
-  all('.open-tasks').forEach(function (b) { b.addEventListener('click', function () { opened = true; location.hash = 'tasks'; follow(); }); });
-  byId('task-close').addEventListener('click', function () { page.close(); });
-  page.addEventListener('close', function () {
-    if (location.hash !== '#tasks') return;
-    if (opened) history.back(); else history.replaceState(null, '', location.pathname + location.search);
-    opened = false;
-  });
+  function go(name) { if (location.hash === '#' + name) return; steps++; location.hash = name; follow(); }
+  function leave() {
+    if (steps) { steps--; history.back(); } else { history.replaceState(null, '', location.pathname + location.search); follow(); }
+  }
+  all('.open-tasks').forEach(function (b) { b.addEventListener('click', function () { go('tasks'); }); });
+  byId('task-close').addEventListener('click', leave);
+  // Escape closes a dialog by itself; the address has to follow.
+  [page, projectPage].forEach(function (d) { if (d) d.addEventListener('cancel', function (e) { e.preventDefault(); leave(); }); });
   window.addEventListener('hashchange', follow);
+  window.addEventListener('popstate', follow);
   hideAside();
+
+  // ── projects ────────────────────────────────────────────────────────────────
+  // Claude suggests, he decides. What he chooses is kept like the ticks, with its moment:
+  // a choice counts until a briefing that has taken it in says so itself.
+  var CHOICES = 'briefing.projects.v1';
+  var section = byId('projects'), bodies = all('[data-project-page]'), said = byId('project-said'), local = byId('project-local'), shared = '';
+  function choices() { try { return JSON.parse(localStorage.getItem(CHOICES)) || {}; } catch (e) { return {}; } }
+  /** What a project is now: { state, name }. */
+  function standing(id) {
+    var body = bodies.filter(function (b) { return b.getAttribute('data-project-page') === id; })[0], mine = choices()[id];
+    if (!body) return { state: '' };
+    var is = { state: body.getAttribute('data-state'), name: body.querySelector('[data-name]').getAttribute('data-was') || body.querySelector('[data-name]').textContent, at: Number(body.getAttribute('data-at')) || 0 };
+    if (mine && mine.on > is.at) { is.state = mine.state; is.name = mine.name || is.name; is.mine = true; }
+    return is;
+  }
+  /** The name of a project he keeps, or ''. */
+  function kept(id) { var is = id && standing(id); return is && is.state === 'kept' ? is.name : ''; }
+  function suggestionsOff() {
+    var line = byId('project-on'), mine = choices()['*'];
+    if (!line) return true;
+    return mine && mine.on > Number(line.getAttribute('data-off-at')) ? mine.state === 'no' : !!line.getAttribute('data-off');
+  }
+  function choose(id, state, name) {
+    var map = choices(), was = map[id];
+    map[id] = { state: state, on: Math.max(Date.now(), was ? was.on + 1 : 0) };
+    if (name || (was && was.name)) map[id].name = name || was.name;
+    try { localStorage.setItem(CHOICES, JSON.stringify(map)); } catch (e) {}
+    drawProjects();
+  }
+  /** One line on what just happened, with a way back. */
+  function tellProject(words, undo) {
+    said.textContent = words + ' ';
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'link-btn'; b.textContent = 'Undo';
+    b.addEventListener('click', function () { said.hidden = true; undo(); });
+    said.appendChild(b);
+    said.hidden = false;
+    section.hidden = false;
+  }
+  function drawProjects() {
+    if (!section) { drawOff(); return; }
+    var off = suggestionsOff(), names = {}, ideas = 0, unknown = false;
+    bodies.forEach(function (body) {
+      var id = body.getAttribute('data-project-page');
+      all('[data-name="' + id + '"]').forEach(function (n) { if (!n.hasAttribute('data-was')) n.setAttribute('data-was', n.textContent); });
+      var is = standing(id), idea = is.state === 'suggested' && !off;
+      all('[data-name="' + id + '"]').forEach(function (n) { n.textContent = is.name; });
+      all('[data-project-link="' + id + '"]').forEach(function (b) { b.hidden = is.state !== 'kept'; });
+      document.querySelector('[data-idea="' + id + '"]').hidden = !idea;
+      if (idea) ideas++;
+      if (is.state === 'kept') { names[id] = is.name; if (is.mine) unknown = true; }
+    });
+    byId('project-off').hidden = !ideas;
+    local.hidden = !(unknown && shared === 'off');
+    section.hidden = !ideas && !Object.keys(names).length && said.hidden;
+    // The task page can group by project once there is one.
+    var pickOne = picks.project, was = pickOne.value, group = picks.sort.querySelector('[value="project"]');
+    while (pickOne.options.length > 1) pickOne.remove(1);
+    Object.keys(names).sort(function (a, b) { return names[a].localeCompare(names[b]); }).forEach(function (id) { pickOne.add(new Option(names[id], id)); });
+    pickOne.value = names[was] ? was : '';
+    byId('task-project-pick').hidden = !Object.keys(names).length;
+    if (Object.keys(names).length && !group) picks.sort.add(new Option('Project', 'project'));
+    if (!Object.keys(names).length && group) { if (picks.sort.value === 'project') picks.sort.value = 'due'; group.remove(); }
+    if (page.open) arrange();
+    drawOff();
+  }
+  function drawOff() { var line = byId('project-on'); if (line) line.hidden = !suggestionsOff(); }
+  /** In each project: what is open, then what is finished. Done on opening, so nothing jumps as he ticks. */
+  function placeRows() {
+    bodies.forEach(function (body) {
+      var open = body.querySelector('[data-rows="open"]'), done = body.querySelector('[data-rows="done"]');
+      all('.row', body).forEach(function (row) {
+        var to = row.querySelector('.tick').checked ? done : open;
+        if (row.parentNode !== to) to.appendChild(row);
+      });
+      body.querySelector('.none').hidden = all('.row', open).some(function (r) { return !r.hidden; });
+      body.querySelector('[data-finished]').hidden = !done.children.length;
+    });
+  }
+  all('[data-project-link]').forEach(function (b) { b.addEventListener('click', function () { go('project-' + b.getAttribute('data-project-link')); }); });
+  all('[data-project-close]').forEach(function (b) { b.addEventListener('click', leave); });
+  all('[data-choose]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var id = b.getAttribute('data-for'), before = standing(id), state = b.getAttribute('data-choose');
+      choose(id, state);
+      if (state === 'kept') { said.hidden = true; document.querySelector('[data-project-card="' + id + '"]').focus(); return; }
+      tellProject('“' + before.name + '” ' + (before.state === 'kept' ? 'is put away. Your tasks are still on your list.' : 'will not be suggested again.'), function () { choose(id, before.state); });
+      if (before.state === 'kept') leave();
+    });
+  });
+  function renameForm(b) { return b.closest('.idea, .project-end').querySelector('.rename'); }
+  all('[data-rename-open]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var form = renameForm(b), field = form.querySelector('input');
+      form.hidden = !form.hidden;
+      if (!form.hidden) { field.value = standing(form.getAttribute('data-rename')).name; field.focus(); field.select(); }
+    });
+  });
+  all('.rename').forEach(function (form) {
+    form.querySelector('[data-cancel]').addEventListener('click', function () { form.hidden = true; });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var name = form.querySelector('input').value.replace(/\s+/g, ' ').trim();
+      if (!name) return;
+      form.hidden = true;
+      choose(form.getAttribute('data-rename'), 'kept', name);
+    });
+  });
+  if (section) {
+    byId('project-off').addEventListener('click', function () {
+      choose('*', 'no');
+      tellProject('Claude will not suggest projects any more.', function () { choose('*', 'kept'); });
+    });
+    local.querySelector('button').addEventListener('click', function () { openSetup(true); share.scrollIntoView({ block: 'center' }); });
+  }
+  if (byId('project-on')) byId('project-on').querySelector('button').addEventListener('click', function () { choose('*', 'kept'); });
 
   // ── the week, the folded parts and the account buttons ──────────────────────
   function pick(date) {
@@ -500,8 +635,9 @@
     storage: { getItem: function (k) { return localStorage.getItem(k); }, setItem: function (k, v) { localStorage.setItem(k, v); } },
     now: function () { return Date.now(); },
     password: function () { try { return sessionStorage.getItem('briefing.key'); } catch (e) { return null; } },
-    changed: function () { redraw(); drawSteps(); hideDropped(); },
+    changed: function () { drawProjects(); redraw(); drawSteps(); hideDropped(); },
     tell: function (state) {
+      if (state !== 'saving') { shared = state; drawProjects(); }
       share.hidden = !SAYS[state];
       if (!SAYS[state]) return;
       byId('sync-says').textContent = SAYS[state][0];
@@ -523,6 +659,7 @@
   // Whatever was pressed, compare what is kept with what was sent.
   ['click', 'change'].forEach(function (kind) { document.addEventListener(kind, function () { setTimeout(ticks.touched, 50); }); });
 
+  drawProjects();
   redraw();
   try { settle(JSON.parse(document.body.getAttribute('data-signs')), {}); } catch (e) {}
   follow();

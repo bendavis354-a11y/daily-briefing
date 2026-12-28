@@ -183,7 +183,8 @@ export function resolveStories(brief, evidence, links = []) {
       size: Math.max(0, ...keys.map(k => threads[k]?.people || 0)),
       turnSince: asked ? spokenWhen(asked, now, { allDay: true }) : '',
       threads: keys.map(k => ({ key: k, aliases: threads[k].aliases || [] })),
-      events: [...cited.values()].filter(r => r.kind === 'event').map(r => r.key)
+      events: [...cited.values()].filter(r => r.kind === 'event').map(r => r.key),
+      texts: [...cited.values()].filter(r => r.kind === 'text').map(r => ({ thread: r.thread, chat: threads[r.thread]?.subject || r.who, who: r.fromMe ? 'You' : r.who, at: r.at, text: clip(r.text, 140) }))
     };
     if (people.length && people.length < 3) warnings.push(`${at}.people: only for three or more people; not shown`);
   });

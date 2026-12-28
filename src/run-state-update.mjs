@@ -206,6 +206,8 @@ const updatedState = {
   pastWatch: updateData.watch ? pastWatch() : currentState.pastWatch || [],
   // What is finished (done.mjs).
   done: updateData.done || currentState.done || [],
+  // What he keeps as a project, what was suggested, and what he said no to (projects.mjs).
+  projects: updateData.projects || currentState.projects,
   // The finished brief and the calendar it was written on, for an update to build on.
   lastBrief: updateData.brief ? {
     kind, schedule: updateData.schedule, writtenAt: updateData.writtenAt, fullAt: kind === 'full' ? updateData.writtenAt : currentState.lastBrief?.fullAt,

@@ -48,6 +48,7 @@ word for word, with its sources.
   "unaffected": ["ids of stories with new messages that change nothing in them"],
   "drop": ["ids of stories, d1-style names of notes, ids of other actions that are over"],
   "otherDevelopments": [], "otherActions": [], "setAside": [], "eventNotes": [],
+  "projects": [{ "id": "a project marked NEW, with the fields that change, or only its id" }],
   "alert": "What you are about to send to his phone, if anything. See step 5."
 }
 ```
@@ -81,6 +82,11 @@ word for word, with its sources.
   and nothing is done, stop.
 - THERE IS A NEWER MESSAGE on a thread he ticked: a thank-you changes nothing, a new
   question is a new step with a new id, and "I have not had it" is worth telling him.
+
+- "Projects" in `/tmp/update.md`: one marked NEW must be in `projects`. Give what is no
+  longer true (`stands` with `sources`, `waiting`, `dates`), or only its `id` if all of it
+  still holds. A new thread about the same job goes in `parts`. Never suggest a new project
+  here. For the fields, see "Projects" in `prompts/routine-prompt.md`.
 
 ## 4. Merge, build and publish
 ```bash

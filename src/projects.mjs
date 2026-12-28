@@ -1,0 +1,307 @@
+/**
+ * Projects: work that runs across several emails, texts and dates.
+ *
+ * The analysis step may suggest one ("Greenhouse"). Ben answers on the page: Keep, Rename
+ * or No thanks. Nothing is grouped without his yes, and a no is final. A project is the
+ * set of threads, texts, events and actions it holds, so a new message on one of its
+ * threads belongs to it without anyone saying so.
+ *
+ * Each has an overview: where it stands, what waits on others, key dates, and the mail
+ * and texts behind it. It stays on the page for days while things move, so it is held to
+ * the same rules as the stories: it cites the messages it rests on (refs.mjs), a project
+ * with new mail must be looked at again, and it cannot wait on someone who has answered.
+ *
+ * Not everyone uses this. Without a project nothing about it is on the page.
+ *
+ * Kept in the encrypted memory as { off, offAt, list }. A project's `state` is
+ * 'suggested', 'kept', 'no', or 'lapsed' (never answered).
+ */
+import { gmailThreadUrl } from './home-account.mjs';
+import { localDate, parseDue, spokenWhen } from './when.mjs';
+
+const DAY = 86400000;
+/** An unanswered suggestion goes away by itself, and may be made again much later. */
+const ANSWER_DAYS = 14, LAPSED_DAYS = 90;
+const MOST_IDEAS = 2, MOST_NAME = 40, MOST_TEXTS = 40;
+
+const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n).trimEnd()}…` : t; };
+const plain = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const own = id => String(id || '').split(':').at(-1);
+const namesOf = t => [t.key || t.thread, ...(t.aliases || [])].filter(Boolean);
+const share = (a, b) => a.some(x => b.includes(x));
+const byDate = (a, b) => `${a.date}T${a.time || '24'}`.localeCompare(`${b.date}T${b.time || '24'}`);
+const isMessage = r => ['email', 'text'].includes(r.kind) && !r.aside;
+
+export const isLive = p => p.state === 'kept' || p.state === 'suggested';
+const empty = () => ({ stories: [], threads: [], texts: [], events: [], tasks: [], waiting: [], dates: [] });
+
+/**
+ * The projects at the start of a run: his choices taken in, and what is over left out.
+ * @param saved   as the last run left them
+ * @param choices id → { state, name, on }, from his page (ticks.mjs); "*" is all suggestions
+ */
+export function startProjects(saved, choices = new Map(), now = new Date()) {
+  const { off = false, offAt = 0, list = [] } = saved || {};
+  const all = choices.get('*');
+  const out = all?.on > offAt ? { off: all.state === 'no', offAt: all.on } : { off, offAt };
+  const today = localDate(now.getTime());
+  out.list = list.map(old => {
+    const p = { ...empty(), ...structuredClone(old) }, c = choices.get(p.id);
+    if (c?.on > p.at && ['kept', 'no', 'suggested'].includes(c.state)) {
+      Object.assign(p, { state: c.state, at: c.on });
+      if (c.name) p.name = clip(c.name, MOST_NAME);
+    }
+    // Its moment stays, so a "Keep" that reaches us late still counts.
+    if (p.state === 'suggested' && (out.off || now - p.suggestedAt > ANSWER_DAYS * DAY)) p.state = 'lapsed';
+    p.dates = p.dates.filter(d => d.date >= today);
+    return p;
+  }).filter(p => p.state !== 'lapsed' || now - p.suggestedAt < LAPSED_DAYS * DAY);
+  return out;
+}
+
+/** What was written on its mail threads since the overview last took them in, oldest first. */
+export const newsOf = (p, refs) => Object.values(refs).filter(r => r.kind === 'email' && !r.aside && p.threads.some(t => namesOf(t).includes(r.thread) && r.at > t.read)).sort((a, b) => a.at - b.at);
+
+/**
+ * The newest message from someone the overview waits on, on the thread it cites. Whether it
+ * is the answer or a thank-you is for the analysis step to say.
+ */
+const wroteSince = (w, { refs = {}, threads = {} }) => {
+  const words = plain(w.who).split(' ').filter(x => x.length > 2 && x !== 'the');
+  return Object.values(refs).filter(r => isMessage(r) && !r.fromMe && r.at > w.from.at && w.from.threads.includes(r.thread) &&
+    (threads[r.thread]?.people <= 2 || plain(r.who).split(' ').some(x => words.includes(x)))).sort((a, b) => b.at - a.at)[0];
+};
+
+const label = (s, now) => (s.kind === 'event' ? `On your calendar, ${spokenWhen(s.at, now, { allDay: s.allDay })}`
+  : `${s.mine ? `Your ${s.kind}` : `${s.kind === 'email' ? 'Email' : 'Text'} from ${s.who}`}, ${spokenWhen(s.at, now)}`);
+
+/** For the analysis step: each project as it stands, what is new in it, and what he does not want. */
+export function projectLines({ off, list }, evidence, { now = new Date(), full = true } = {}) {
+  const { refs } = evidence;
+  const live = list.filter(isLive), no = list.filter(p => !isLive(p)), ideas = live.filter(p => p.state === 'suggested');
+  if (!live.length && !full) return [];
+  const at = now.getTime(), out = ['## Projects', ''];
+  if (live.length) out.push('Ben decides what is a project and what it is called. See "Projects" in the instructions. One marked NEW must be in "projects": rewrite what is no longer true, or give only its id if all of it still is.', '');
+  for (const p of live) {
+    out.push(`### ${p.id} — ${p.name} (${p.state === 'kept' ? 'KEPT by Ben' : `suggested ${spokenWhen(p.suggestedAt, at, { allDay: true })}, he has not answered`})`, `stands: ${p.stands}`);
+    for (const w of p.waiting) out.push(`waiting on ${w.who}: ${w.what} (${label(w.from, at)})${wroteSince(w, evidence) ? ' — BUT THEY HAVE WRITTEN SINCE' : ''}`);
+    for (const d of p.dates) out.push(`date: ${d.date}${d.time ? ` ${d.time}` : ''} ${d.what}`);
+    const holds = [p.stories.length && `stories ${p.stories.join(', ')}`, p.threads.length && `mail ${p.threads.map(t => `"${clip(t.subject, 60)}"`).join(', ')}`, p.texts.length && `texts with ${[...new Set(p.texts.map(t => t.chat))].join(', ')}`, p.events.length && `events ${p.events.map(e => `"${e.title}"`).join(', ')}`, p.tasks.length && `actions ${p.tasks.map(own).join(', ')}`].filter(Boolean);
+    out.push(`holds: ${holds.join('; ')}`);
+    for (const r of newsOf(p, refs)) out.push(`NEW: [${r.ref}] ${r.fromMe ? 'BEN' : r.who}, ${spokenWhen(r.at, at)}, "${clip(r.subject, 80)}"`);
+    out.push('');
+  }
+  if (no.length) out.push(`Not projects, so never suggest them again under any name: ${no.map(p => p.name).join('; ')}.`);
+  if (full) out.push(off ? 'Ben does not want projects suggested.' : ideas.length >= MOST_IDEAS ? 'He has suggestions to answer. Make no new one.' : 'You may suggest one project today, if there is a good one.');
+  out.push('');
+  return out;
+}
+
+/** What a project's actions, mail and texts have in common with a row of the task list. */
+export const holdsRow = (p, r) => {
+  const names = [r.thread, ...(r.aliases || [])].filter(Boolean);
+  return (r.story && p.stories.includes(r.story)) || [r.id, ...(r.tasks || [])].some(id => p.tasks.includes(id)) || p.threads.some(t => share(namesOf(t), names)) ||
+    p.texts.some(t => names.includes(t.thread) && t.at === r.asked) || p.events.some(e => e.key === r.event || `invite:${e.key}` === r.id);
+};
+
+// A relative day is wrong by tomorrow, and an overview stays for weeks. So is a weekday
+// without its date, unless it is every one of them.
+const RELATIVE = /\b(?:today|tonight|tomorrow|yesterday|(?:this|next|last) (?:morning|afternoon|evening|week|month))\b|(?<!\b(?:every|each) )\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b(?!,? (?:[A-Z][a-z]+ \d|the \d))/i;
+
+/**
+ * Take in what the analysis step wrote under "projects", check it, and bring every live
+ * project up to date with this run's mail.
+ *
+ * @param brief    after resolveStories(), so its stories know their threads
+ * @param projects from startProjects()
+ * @param evidence refs.json
+ * @param links    thread-links.json, newest first
+ * @returns {{ projects: object, errors: string[], warnings: string[] }}
+ */
+export function resolveProjects(brief, projects, evidence, links = [], { update = false } = {}) {
+  const errors = [], warnings = [];
+  const { refs = {}, threads = {} } = evidence;
+  const now = Date.parse(evidence.now) || Date.now(), today = localDate(now);
+  const list = projects.list.map(p => structuredClone(p));
+  const threadKey = new Map();
+  for (const [key, t] of Object.entries(threads)) for (const k of [key, ...(t.aliases || [])]) if (!threadKey.has(k)) threadKey.set(k, key);
+  const linkOf = names => links.find(l => names.some(k => l.names.includes(k)))?.links;
+  const cite = (ref, at, kinds = ['email', 'text', 'event']) => {
+    const r = refs[ref];
+    if (r && kinds.includes(r.kind)) return r;
+    errors.push(r ? `${at}: "${ref}" is a ${r.kind}, but this needs ${kinds.join(' or ')}` : `${at}: "${ref}" is not one of the names in the file you read`);
+    return null;
+  };
+  const hrefOf = r => { const l = r.kind === 'email' && linkOf([r.thread, ...(threads[r.thread]?.aliases || [])]); return l ? gmailThreadUrl(l.viewThreadAccount, l.viewThreadId) : r.link || ''; };
+  // What is kept of a message, so that "today" can be worked out afresh each day.
+  const source = r => ({ kind: r.kind, who: r.fromMe ? 'You' : r.kind === 'event' ? r.title : r.who, mine: Boolean(r.fromMe), at: r.at, allDay: Boolean(r.allDay), href: hrefOf(r), ...(r.key ? { key: r.key, calendar: r.calendar || '' } : {}), threads: r.thread ? [r.thread, ...(threads[r.thread]?.aliases || [])] : [] });
+  const written = (value, at, most) => {
+    const said = String(value || '').trim();
+    if (!said) errors.push(`${at}: missing`);
+    if (said.length > most) errors.push(`${at} is ${said.length} characters (cap ${most}): tighten`);
+    if (RELATIVE.test(said)) errors.push(`${at}: "${said.match(RELATIVE)[0]}" will be wrong in a few days, and this stays on the page. Write the date`);
+    return said;
+  };
+
+  const addThread = (p, key) => {
+    const names = [key, ...(threads[key]?.aliases || [])];
+    let t = p.threads.find(x => share(namesOf(x), names));
+    if (!t) p.threads.push(t = { key, aliases: [], subject: '', who: '', account: '', href: '', last: 0, count: 0, read: 0 });
+    t.aliases = [...new Set([...t.aliases, ...names])].filter(k => k !== t.key);
+    return t;
+  };
+  const addText = (p, x) => { if (!p.texts.some(t => t.thread === x.thread && t.at === x.at)) p.texts.push(x); };
+  const textOf = r => ({ thread: r.thread, chat: threads[r.thread]?.subject || r.who, who: r.fromMe ? 'You' : r.who, at: r.at, text: clip(r.text, 140) });
+  const eventOf = r => ({ key: r.key, title: r.title, at: r.at, allDay: r.allDay, href: r.link || '', calendar: r.calendar || '' });
+  const addEvent = (p, r) => { if (!p.events.some(e => e.key === r.key)) p.events.push(eventOf(r)); };
+  const addTask = (p, id) => { if (!p.tasks.includes(id)) p.tasks.push(id); };
+  /** One name out of "parts": a message, an event, an open item, a story, an action or a thread. */
+  const addPart = (p, name, at) => {
+    const r = refs[name];
+    if (r?.kind === 'email') return addThread(p, r.thread);
+    if (r?.kind === 'text') return addText(p, textOf(r));
+    if (r?.kind === 'event') return addEvent(p, r);
+    if (r?.kind === 'task') { addTask(p, r.task); return threadKey.has(r.thread) && threads[threadKey.get(r.thread)].kind === 'email' ? addThread(p, threadKey.get(r.thread)) : null; }
+    if ((brief.items || []).some(i => i.id === name) || p.stories.includes(name)) return p.stories.includes(name) || p.stories.push(name);
+    const step = (brief.extraSteps || []).find(s => own(s.id) === name);
+    if (step) return addTask(p, step.id);
+    if (threads[threadKey.get(name)]?.kind === 'email') return addThread(p, threadKey.get(name));
+    errors.push(`${at}: "${name}" is not a name in the file you read, the id of a story in "items", or the id of one of "otherActions"`);
+  };
+  const removePart = (p, name) => {
+    const r = refs[name], gone = { stories: x => x === name, threads: t => namesOf(t).includes(r?.kind === 'email' ? r.thread : name), texts: t => r?.kind === 'text' && t.thread === r.thread && t.at === r.at, events: e => r?.key === e.key, tasks: x => own(x) === name || x === r?.task };
+    for (const [k, is] of Object.entries(gone)) p[k] = p[k].filter(x => !is(x));
+    if (brief.items?.some(i => i.id === name)) for (const t of brief.items.find(i => i.id === name).story?.threads || []) p.threads = p.threads.filter(x => !share(namesOf(x), namesOf(t)));
+  };
+  /** Everything on the threads of its stories belongs to it, and the texts and events they cite. */
+  const follow = p => {
+    for (const { id, story } of brief.items || []) {
+      if (!story || !p.stories.includes(id)) continue;
+      for (const t of story.threads || []) addThread(p, threadKey.get(t.key) || t.key);
+      for (const t of story.texts || []) addText(p, t);
+      for (const key of story.events || []) { const r = Object.values(refs).find(x => x.key === key); if (r) addEvent(p, r); }
+    }
+    p.texts = p.texts.sort((a, b) => b.at - a.at).slice(0, MOST_TEXTS);
+    p.events = p.events.filter(e => e.at > now - DAY);
+  };
+  // An event that is no longer where it was has moved, or is off. Said only of a calendar that was read.
+  const calendars = new Set(evidence.calendars || []), events = Object.values(refs).filter(r => r.kind === 'event');
+  const movedTo = e => {
+    if (e.at < now || e.at > now + 28 * DAY || !calendars.has(e.calendar) || events.some(r => r.key === e.key)) return e;
+    return events.filter(r => r.title === (e.title || e.who) && r.at > now).sort((a, b) => Math.abs(a.at - e.at) - Math.abs(b.at - e.at))[0] || null;
+  };
+  const checkCalendar = p => {
+    p.events = p.events.map(e => { const r = movedTo(e); return r && r !== e ? eventOf(r) : r; }).filter((e, i, l) => e && l.findIndex(x => x.key === e.key) === i);
+    p.dates = p.dates.map(d => {
+      const r = d.from.kind === 'event' ? movedTo(d.from) : d.from;
+      if (r === d.from) return d;
+      warnings.push(`the project "${p.id}": "${d.what}" ${r ? `moved to ${spokenWhen(r.at, now, { allDay: r.allDay })} in his calendar, so its date is changed` : 'is no longer in his calendar, so it is left out'}`);
+      return r && { ...d, ...parseDue(r.allDay ? localDate(r.at) : new Date(r.at).toISOString()), from: source(r) };
+    }).filter(Boolean).sort(byDate);
+  };
+  /** The things a project is about, one name each. A chat covers many matters, so only its cited texts count. */
+  const keysOf = p => [...p.threads.map(t => namesOf(t)), ...p.texts.map(t => [`${t.thread}@${t.at}`]), ...p.events.map(e => [e.key]), ...p.tasks.map(t => [t])];
+  const common = (a, b) => { const mine = keysOf(a), theirs = keysOf(b).flat(); return mine.length ? mine.filter(n => share(n, theirs)).length / mine.length : 0; };
+
+  const ideas = () => list.filter(p => p.state === 'suggested').length;
+  /** Why a new project is not taken, or ''. Not an error: nothing is wrong with the rest of the brief. */
+  const unwanted = p => {
+    if (update) return 'only a full briefing suggests projects';
+    if (projects.off) return 'Ben does not want projects suggested';
+    if (list.some(x => plain(x.name) === plain(p.name))) return 'there is, or was, one by that name';
+    const other = list.find(x => common(p, x) >= 0.5);
+    if (other) return isLive(other) ? `most of it is in "${other.id}": add the rest there as "parts"` : `it is much the same as "${other.name}", which he does not want`;
+    if (ideas() >= MOST_IDEAS) return 'he has suggestions to answer first';
+    const matters = new Set([...p.threads.map(t => t.key), ...p.texts.map(t => t.thread), ...p.events.map(e => e.key), ...p.tasks]);
+    return matters.size < 2 ? 'it holds a single thread, which a story covers already' : '';
+  };
+
+  const told = new Set();
+  (brief.projects || []).forEach((given, i) => {
+    const at = `projects[${i}]`;
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(given.id || '')) { errors.push(`${at}: needs an "id" in small letters and dashes, like "greenhouse"`); return; }
+    const known = list.find(p => p.id === given.id);
+    if (known && !isLive(known)) { warnings.push(`${at}: "${given.id}" is left out, because Ben does not want it as a project`); return; }
+    const p = known || { ...empty(), id: given.id, state: 'suggested', at: now, suggestedAt: now };
+    told.add(p.id);
+    const before = errors.length;
+    if (!known) { p.name = written(given.name, `${at}.name`, MOST_NAME); p.why = written(given.why, `${at}.why`, 200); }
+    else if (given.name && given.name !== p.name) warnings.push(`${at}: the name stays "${p.name}". Only Ben changes it`);
+    for (const x of given.remove || []) removePart(p, x);
+    for (const x of given.parts || []) addPart(p, x, `${at}.parts`);
+    if (!known || given.stands !== undefined) {
+      p.stands = written(given.stands, `${at}.stands`, 320);
+      p.sources = (given.sources || []).map(r => cite(r, `${at}.sources`)).filter(Boolean).map(source);
+      if (!p.sources.length) errors.push(`${at}: "stands" needs "sources", the messages it rests on`);
+      p.writtenAt = now;
+    }
+    if (given.waiting) {
+      p.waiting = given.waiting.map((w, n) => {
+        const where = `${at}.waiting[${n}]`, from = cite(w.from, `${where}.from`, ['email', 'text']);
+        const what = written(w.what, `${where}.what`, 120);
+        if (!w.who || /^(?:ben|you)\b/i.test(w.who)) errors.push(`${where}: "who" is the other person. What waits on Ben is a step or one of "otherActions"`);
+        return from && w.who && what ? { who: String(w.who), what, from: source(from), ...(w.checkedReply ? { checked: now } : {}) } : null;
+      }).filter(Boolean);
+    }
+    if (given.dates) {
+      p.dates = given.dates.map((d, n) => {
+        const where = `${at}.dates[${n}]`, from = cite(d.from, `${where}.from`), when = parseDue(d.date), what = written(d.what, `${where}.what`, 90);
+        if (!when) errors.push(`${where}: "${d.date}" is not a date. Write 2027-03-16 or 2027-03-16T12:00 (New York time)`);
+        else if (when.date < today) { warnings.push(`${where}: ${d.date} is past, so it is left out`); return null; }
+        return from && when && what ? { ...when, what, from: source(from) } : null;
+      }).filter(Boolean).sort(byDate);
+    }
+    if (known) return;
+    follow(p);
+    const why = errors.length > before ? '' : unwanted(p);
+    if (why) warnings.push(`${at}: "${p.name}" is not suggested: ${why}`);
+    else list.push(p);
+  });
+
+  for (const p of list.filter(isLive)) {
+    follow(p);
+    checkCalendar(p);
+    const news = told.has(p.id) ? [] : newsOf(p, refs).filter(r => !r.fromMe && p.threads.some(t => t.read && namesOf(t).includes(r.thread)));
+    if (news.length) errors.push(`the project "${p.id}" has new mail (${news.slice(-3).map(r => `[${r.ref}] ${r.who}, ${spokenWhen(r.at, now)}`).join('; ')}). Add it to "projects" with what is no longer true in it, or with only its "id" if all of it still is`);
+    for (const w of p.waiting) {
+      const wrote = wroteSince(w, evidence);
+      if (wrote && !(w.checked >= wrote.at)) errors.push(`the project "${p.id}" waits on ${w.who} for "${w.what}", but ${wrote.who} wrote ${spokenWhen(wrote.at, now)}: "${clip(wrote.text, 200)}". Give its "waiting" again without this, or with "checkedReply": true on it if that did not settle it`);
+    }
+    for (const t of p.threads) {
+      const names = namesOf(t), mail = Object.values(refs).filter(r => r.kind === 'email' && !r.aside && names.includes(r.thread)).sort((a, b) => a.at - b.at);
+      if (!mail.length) continue;
+      const others = [...new Set(mail.filter(r => !r.fromMe).map(r => r.who))], link = linkOf(names);
+      Object.assign(t, { subject: clip((threads[mail[0].thread]?.subject || t.subject).replace(/^((re|fwd?|fw)\s*:\s*)+/i, ''), 110), who: (others.length ? others : mail.flatMap(r => r.to || [])).slice(0, 3).join(', '), last: mail.at(-1).at, count: Math.max(t.count, mail.length) });
+      if (link) Object.assign(t, { account: link.viewThreadAccount || t.account, href: gmailThreadUrl(link.viewThreadAccount, link.viewThreadId) || t.href });
+      // Read up to here, unless it only has something new of his own that was not taken in.
+      if (told.has(p.id) || !t.read) t.read = t.last;
+    }
+  }
+  return { projects: { ...projects, list }, errors, warnings };
+}
+
+/**
+ * The live projects as the page shows them. `actions` is what buildActions() made; each of
+ * its rows gets the `project` it belongs to, one that he kept before one he has not answered.
+ */
+export function buildProjects({ list = [] } = {}, actions, generatedAt) {
+  const now = Date.parse(generatedAt) || Date.now(), today = localDate(now);
+  const live = list.filter(isLive).map(p => ({ ...empty(), ...p })).sort((a, b) => (b.state === 'kept') - (a.state === 'kept') || Math.max(0, ...b.threads.map(t => t.last)) - Math.max(0, ...a.threads.map(t => t.last)));
+  const open = actions.groups.flatMap(g => g.rows);
+  for (const r of [...open, ...actions.aside, ...actions.done]) r.project = live.find(p => holdsRow(p, r))?.id || '';
+  const src = s => ({ kind: s.kind, label: label(s, now), href: s.href });
+  return live.map(p => {
+    const of = rows => rows.filter(r => r.project === p.id);
+    const told = new Set(p.dates.map(d => d.from.key).filter(Boolean));
+    const dates = [...p.dates.map(d => ({ ...d, source: src(d.from) })),
+      ...p.events.filter(e => e.at > now && !told.has(e.key)).map(e => ({ ...parseDue(e.allDay ? localDate(e.at) : new Date(e.at).toISOString()), what: e.title, source: { ...src({ ...e, kind: 'event' }), label: 'On your calendar' } }))]
+      .filter(d => d.date >= today).sort(byDate);
+    return {
+      id: p.id, name: p.name, state: p.state, at: p.at, why: p.why || '', stands: p.stands, written: spokenWhen(p.writtenAt, now), writtenAt: p.writtenAt, sources: (p.sources || []).map(src),
+      open: of(open), aside: of(actions.aside), done: of(actions.done), dates, stories: p.stories,
+      waiting: p.waiting.map(w => ({ who: w.who, what: w.what, source: src(w.from) })),
+      threads: [...p.threads].filter(t => t.count).sort((a, b) => b.last - a.last).map(t => ({ ...t, when: spokenWhen(t.last, now) })),
+      texts: [...p.texts].sort((a, b) => b.at - a.at).map(t => ({ ...t, when: spokenWhen(t.at, now) }))
+    };
+  });
+}

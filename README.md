@@ -179,6 +179,27 @@ entries). The "Done" tab shows the last 30 days, by day, and can be searched.
 - **Unticking** a row under "Done", even weeks later, puts it back on the list in its own
   words, where it lives as long as any other to-do.
 
+### Projects
+
+Optional, and not on the page until there is one. When several emails, texts and dates are
+one piece of work, the full briefing may suggest it as a project, at most one a day. Ben
+presses Keep, Rename or No thanks. `src/projects.mjs` does the rest:
+
+- **What it holds.** Threads, single texts, events, stories and tasks. New mail on its
+  threads joins by itself, and the analysis step adds other threads about the same job.
+- **On the page.** His projects are listed under the tasks. Each opens an overview: where it
+  stands, what waits on him, what waits on others, key dates, the emails and texts behind
+  it, and what is finished. The task page can be sorted and filtered by project.
+- **Kept true.** Every line cites a message. The merge step refuses a brief that skips a
+  project with new mail, waits on someone who has written since, or says "tomorrow" in
+  a text that stays up for days. A date taken from his calendar moves with the event.
+- **His choices** travel with the ticks, so projects need "Make my ticks count everywhere".
+  Without it, a choice counts on that device only and the project goes away after 14 days.
+- **No is final**, also under another name. "Stop suggesting projects" ends the suggestions;
+  a line at the foot of the page turns them on again. "Put this project away" removes only
+  the grouping. The tasks stay.
+- An unanswered suggestion goes away after 14 days and can come again after 90.
+
 To see what a refresh would find, without publishing it:
 `node src/refresh-status.mjs --dry-run /tmp/facts.json`
 

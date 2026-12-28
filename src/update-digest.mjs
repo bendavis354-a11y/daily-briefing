@@ -52,7 +52,7 @@ export function calendarChanges(before = [], after = [], now = new Date()) {
  *   `news` counts what is new; `changed` lists, per story, the messages from
  *   others that its write-up has not taken into account.
  */
-export function buildUpdate({ last, conversations = [], texts = [], upcoming = [], calendars = [], lastActions = [], settled = new Map(), alerts = [], tagOf = () => '', now = new Date() }) {
+export function buildUpdate({ last, conversations = [], texts = [], upcoming = [], calendars = [], lastActions = [], settled = new Map(), projectPart = [], alerts = [], tagOf = () => '', now = new Date() }) {
   const { brief } = last;
   const index = conversationIndex(conversations);
   const tag = m => { const t = tagOf(m); return t ? `[${t}] ` : ''; };
@@ -129,6 +129,7 @@ export function buildUpdate({ last, conversations = [], texts = [], upcoming = [
     out.push('## Actions that now look done', '', 'The page ticks these, or asks about them, by itself. BEN TICKED IT is his own word that it is done, perhaps by phone: rewrite the bottom line or story that still asks for it, and never ask again. If nothing written still asks for it, his tick alone is no reason to publish.', '',
       ...done.map(a => `- ${a.done.byHand ? 'BEN TICKED IT' : `${a.done.sure ? 'DONE' : 'LOOKS DONE'} (${a.done.how})`}: ${a.text} [${a.id}]`), '');
   }
+  out.push(...projectPart);
   out.push('## Already sent to his phone', '', ...(alerts.length ? alerts.slice(-5).map(a => `- ${spokenWhen(Date.parse(a.at), now.getTime())}: ${a.text}`) : ['Nothing yet.']), '');
   return { text: out.join('\n'), news, changed };
 }

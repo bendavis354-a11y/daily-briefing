@@ -95,7 +95,7 @@ export function buildRefs({ conversations = [], texts = [], events = [], tasks =
   for (const e of events) {
     add('c', e, {
       kind: 'event', id: eventKey(e), key: eventKey(e), at: Date.parse(e.allDay ? `${e.start}T12:00:00Z` : e.start) || 0, allDay: Boolean(e.allDay),
-      title: String(e.title || '').replace(/ \(declined\)$/, ''), who: guestNames(e, benEmails, book), answer: e.benResponse || '', link: openAs(e.openAccount, e.htmlLink)
+      title: String(e.title || '').replace(/ \(declined\)$/, ''), who: guestNames(e, benEmails, book), answer: e.benResponse || '', calendar: e.calendarId || '', link: openAs(e.openAccount, e.htmlLink)
     });
   }
   for (const t of tasks) {

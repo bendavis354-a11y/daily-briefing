@@ -10,6 +10,7 @@
 import { quietReason } from './asks.mjs';
 import { eventKey } from './refs.mjs';
 import { openAs, gmailThreadUrl } from './home-account.mjs';
+import { buildProjects } from './projects.mjs';
 import { addDays, clock, clockAt, daysBetween, dayWord, localDate, localTime, longDay, spokenWhen, weekday, weekdayShort } from './when.mjs';
 
 const noRe = s => String(s || '').replace(/^((re|fwd?|fw)\s*:\s*)+/i, '').trim();
@@ -275,7 +276,8 @@ export function buildActions(briefing, personal = '') {
     };
   });
   const carriedOn = items.filter(i => i.status === 'thread_continued' && !(brief?.items || []).some(x => (x.conversationKeys || []).some(k => k === i.conversationKey || (i.aliases || []).includes(k))));
-  return { groups: sorted, aside, done, total: rows.length + loose.length, tasksByStory: byStory, carriedOn };
+  const actions = { groups: sorted, aside, done, total: rows.length + loose.length, tasksByStory: byStory, carriedOn };
+  return { ...actions, projects: buildProjects(sections.projects, actions, meta.generatedAt) };
 }
 const dueSort = r => (r.due ? `${r.due.date}T${r.due.time || '24:00'}` : '9999');
 
