@@ -12,7 +12,8 @@ import { dedupeMessages, groupConversations, reconcileThreadStatus, isBulkSender
 import { isConnectorAccount, loadAccounts } from './accounts.mjs';
 import { loadImessageExport, tokenExpiryWarning, REPAIR_COMMAND, LAGGING_AFTER_HOURS } from './imessage-store.mjs';
 import { isSetAside, carryForwardTasks, answeredInAnotherChat, applyReplyCompletions, retainTasks, dedupeTasks, extractReplyObservations, conversationIndex } from './tasks.mjs';
-import { threadLinks, threadFiles } from './home-account.mjs';
+import { messageHome, threadLinks, threadFiles } from './home-account.mjs';
+import { attachedTo, bestLinks, linksInEvent, linksInText } from './links.mjs';
 import { buildDigest, answerIndex, isBulk, lookupIds, unescapeHtml } from './thread-digest.mjs';
 import { askOfMail, askOfTexts } from './asks.mjs';
 import { buildRefs, displayName, eventKey, groupTexts, guestNames, hasWords, isShortcode, isTapback } from './refs.mjs';
@@ -25,7 +26,7 @@ import { buildUpdate } from './update-digest.mjs';
 import { applyTicks, loadTicks, readTicks } from './ticks.mjs';
 import { keepRecord, readUpTo } from './done.mjs';
 import { isNew, projectLines, startProjects } from './projects.mjs';
-import { holds, isOwn, ownLines, putOff, takeLater, takeOwn } from './own.mjs';
+import { holds, isOwn, oldPieces, ownLines, putOff, takeLater, takeOwn } from './own.mjs';
 
 // ── STEP 1: Dates ─────────────────────────────────────────────────────────────
 const TZ = 'America/New_York';
@@ -306,6 +307,7 @@ function buildEvent(ev, cal) {
     calendarId: cal.id,
     color: cal.backgroundColor || '',
     htmlLink: ev.htmlLink || '',
+    links: linksInEvent(ev),
     busy: ev.transparency !== 'transparent',
     openAccount: benEmails.includes(String(cal.id).toLowerCase()) ? cal.id : '',
     attendees: (ev.attendees || []).map(a => a.email).filter(Boolean),
@@ -346,7 +348,10 @@ function buildGmailLinks(convo) {
 // merge step can point brief items at the right account whatever they cite.
 const linksFor = new Map(conversations.map(c => [c, {
   ...threadLinks(c, threadIdsByAccount(c), benEmails),
-  files: threadFiles(c, benEmails)
+  files: threadFiles(c, benEmails),
+  // The file or the software it is about, besides the email itself (links.mjs).
+  best: bestLinks(c.messages, m => messageHome(m, benEmails)),
+  attached: attachedTo(c.messages)
 }]));
 fs.writeFileSync('/tmp/thread-links.json', JSON.stringify([...linksFor].map(([c, links]) => ({
   names: c.aliases, threadIds: Object.values(threadIdsByAccount(c)), at: c.latestMessage?.internalDate || 0, links
@@ -397,6 +402,8 @@ for (const convo of activeConvos) {
     copyAccount: links.copyAccount || '',
     copyThreadId: links.copyThreadId || '',
     files: links.files,
+    links: links.best,
+    attached: links.attached,
     sender: latest.from || '',
     senderName: sender.name,
     senderEmail: sender.email,
@@ -703,8 +710,9 @@ if (imessageData && imessageStatus === 'fresh') {
     // lives on for up to 14 days.
     if (todoText) {
       const excerpt = String(latest.text || latest.body || '').trim();
+      const unanswered = real.slice(real.findLastIndex(m => m.is_from_me) + 1).map(m => String(m.text || m.body || ''));
       const asks = askOfTexts({
-        texts: real.slice(real.findLastIndex(m => m.is_from_me) + 1).map(m => String(m.text || m.body || '')),
+        texts: unanswered,
         handle: latest.handle || chatKey, name: senderName, mine: benEmails
       });
       todos.push({
@@ -715,6 +723,8 @@ if (imessageData && imessageStatus === 'fresh') {
         // The question itself where there is one: the last words may be an aside.
         context: (asks.ask || excerpt).slice(0, 140),  // non-empty: needsReply requires words
         quiet: asks.quiet,
+        // A link in a text is what the text is about.
+        links: unanswered.flatMap(t => linksInText(t)).slice(-1),
         askedAt: isoOf(Date.parse(msgDate)),
         status: 'open',
         origin: 'imessage'
@@ -798,7 +808,7 @@ if (tokenWarning) {
     summary: overdue
       ? `The Mac exporter's GitHub token has EXPIRED. Texts have stopped. On the Mac, run: ${REPAIR_COMMAND}`
       : `The Mac exporter's GitHub token expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'}. ` +
-        `Mint a replacement with Contents: Read and write, then set it as github_token ` +
+        `Make a new one with Contents: Read and write and Expiration "No expiration", so this is the last time, then set it as github_token ` +
         `in ~/.config/ben-briefing/imessage-export.json.`,
     priority: daysLeft <= 7 ? 'high' : 'medium',
     needsReply: false,
@@ -810,7 +820,7 @@ if (tokenWarning) {
     text: overdue
       ? 'Renew the expired GitHub token for the Mac iMessage exporter'
       : `Renew the Mac iMessage exporter's GitHub token (${daysLeft} days left)`,
-    context: 'Without it the Mac stops publishing texts and the briefing loses them silently.',
+    context: 'Without it the Mac stops publishing texts and the briefing loses them silently. Pick "No expiration" for the new one, and this will not come back.',
     status: 'open',
     origin: 'imessage'
   });
@@ -835,7 +845,7 @@ const wanted = (id, asked) => { const m = ticks.moved.get(id); return Boolean(m)
 const merged = carryForwardTasks(todos, assistantState.openTasks || []);
 for (const { item } of assistantState.setAside || []) if (item && wanted(item.id, item.askedAt) && !merged.some(t => t.id === item.id)) merged.push({ ...item, carriedForward: true });
 for (const t of merged) t.wanted = wanted(t.id, t.askedAt);
-const ownGone = takeOwn(merged, ticks.own, { record: assistantState.done, gone: assistantState.ownGone, now });
+const ownGone = takeOwn(merged, ticks.own, { record: assistantState.done, gone: assistantState.ownGone, files: ticks.files, now });
 const putBack = new Set((assistantState.openTasks || []).filter(t => t.putBack).map(t => t.id));
 for (const t of merged) if (putBack.has(t.id)) t.putBack = true;
 // Email conversations plus the text chats, so a reply by either medium closes
@@ -870,6 +880,7 @@ for (const a of lastActions.filter(x => x.done?.sure)) {
 }
 // What is finished stays known, and settles the threads it was about (done.mjs).
 const freshTexts = imessageStatus === 'fresh' ? imessageData.messages || [] : [];
+for (const m of freshTexts) m.links = linksInText(m.text);
 const chats = groupTexts(freshTexts);
 for (const c of conversations) c.account = linksFor.get(c)?.home || c.latestMessage?.sourceAccount || '';
 const { record, settled } = keepRecord(assistantState.done, { actions: lastActions, past: pastActions, tasks: merged, ticks, upTo, threads: [...conversations, ...chats], now });
@@ -902,8 +913,8 @@ for (const t of merged) {
   t.aliases = convo?.aliases;
   if (!linksFor.has(convo)) continue;
   // Remembered with the task, which outlives the scan that found its thread.
-  const { home, viewThreadAccount, viewThreadId, missingFrom, copyAccount, copyThreadId } = linksFor.get(convo);
-  Object.assign(t, { account: home || t.account, viewThreadAccount, viewThreadId, missingFrom, copyAccount, copyThreadId });
+  const { home, viewThreadAccount, viewThreadId, missingFrom, copyAccount, copyThreadId, best, attached } = linksFor.get(convo);
+  Object.assign(t, { account: home || t.account, viewThreadAccount, viewThreadId, missingFrom, copyAccount, copyThreadId, links: best, attached });
 }
 todos.length = 0;
 // Dedupe before capping: dedupe keeps the first (carried, dated) copy of an
@@ -1015,6 +1026,7 @@ const briefing = {
     // What he put off, by id, and the tasks of his own that he has removed (own.mjs).
     later,
     ownGone,
+    oldPieces: oldPieces(ownGone, record, todos, now),
     // Earlier stories, so that the search finds them.
     earlier: earlierStories(),
     // Threads set aside earlier, with the reason, so they are not listed as waiting.

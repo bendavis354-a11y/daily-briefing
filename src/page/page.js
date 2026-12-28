@@ -203,7 +203,17 @@
     remember(box, null);
     clearSign(box);
     setTick(box, box.checked);
-    if (box.checked) offerUndo('Done: ' + wordsOf(box) + '.', before, function () { if (sign) explain(box, sign); });
+    var back = comesBack(idsOf(box)[0], box.checked);
+    if (box.checked) offerUndo('Done: ' + wordsOf(box) + '.' + (back ? ' It comes back ' + dayName(back) + '.' : ''), before, function () { if (sign) explain(box, sign); });
+  });
+  // A reply the brief suggests: what he copies is what he made of it.
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-copy-from]');
+    if (!b) return;
+    var field = byId(b.getAttribute('data-copy-from'));
+    var say = function (text) { b.textContent = text; setTimeout(function () { b.textContent = 'Copy it'; }, 2500); };
+    var byHand = function () { field.focus(); field.select(); var ok = false; try { ok = document.execCommand('copy'); } catch (x) {} say(ok ? 'Copied' : 'Press and hold the text to copy it'); };
+    if (navigator.clipboard) navigator.clipboard.writeText(field.value).then(function () { say('Copied'); }, byHand); else byHand();
   });
   function wordsOf(box) { return short(box.closest('.row, label').querySelector('.what').textContent, 60); }
 
@@ -436,6 +446,15 @@
   // Kept like the ticks and drawn here, so that one he adds is on the list at once. The
   // next briefing takes it into its memory, and brings it along to his other devices.
   var OWN = 'briefing.tasks.own.v1', ownForm = byId('own-form'), given = JSON.parse(list.getAttribute('data-own')), ownId = '', ownIn = '', rowsMade = 0;
+  /** All he says about a task. What he leaves out is empty, so that it can be taken away again. */
+  function allOf(o) { return { text: o.text, due: o.due || '', time: o.time || '', repeat: o.repeat || '', note: o.note || '', files: o.files || [], project: o.project || '' }; }
+  /** What is kept of it: without what is empty. */
+  function entry(o, made, on) {
+    var out = { text: o.text, due: o.due || '', project: o.project || '', made: made, on: on };
+    ['time', 'repeat', 'note'].forEach(function (k) { if (o[k]) out[k] = o[k]; });
+    if (o.files && o.files.length) out.files = o.files.map(function (f) { return { id: f.id, name: f.name, type: f.type, size: f.size }; });
+    return out;
+  }
   function ownTasks() {
     var store = read(OWN), ticked = load(), out = {}, over = {}, dropped = false;
     given.list.forEach(function (t) { out[t.id] = Object.assign({}, t); });
@@ -446,7 +465,7 @@
       if (!out[id] && !o.gone && Date.parse(ticked[id]) < Date.now() - 30 * 86400000) { delete store[id]; dropped = true; return; }
       // A device he has not opened for weeks still has them as they were then.
       if (over[id] >= o.on || (out[id] && out[id].on > o.on)) return;
-      if (o.gone) delete out[id]; else out[id] = Object.assign({ id: id }, out[id], { text: o.text, due: o.due || '', project: o.project || '', made: o.made });
+      if (o.gone) delete out[id]; else out[id] = Object.assign({ id: id }, out[id], allOf(o), { made: o.made });
     });
     if (dropped) keep(OWN, store);
     return out;
@@ -480,13 +499,202 @@
       row.querySelector('.what').textContent = t.text;
       var label = row.querySelector('label'), by = label.querySelector('.small');
       if (by) by.remove();
-      if (t.due) { by = document.createElement('span'); by.className = 'small'; by.textContent = (t.due < today ? 'was due ' : 'by ') + dayName(t.due); label.appendChild(document.createTextNode(' ')); label.appendChild(by); }
-      row.setAttribute('data-due', t.due ? t.due + 'T24:00' : '');
+      if (t.due) { by = document.createElement('span'); by.className = 'small'; by.textContent = (t.due < today ? 'was due ' : 'by ') + dayName(t.due) + (t.time ? ', ' + clockOf(t.time) : '') + (t.repeat ? '. ' + AGAIN[t.repeat] : ''); label.appendChild(document.createTextNode(' ')); label.appendChild(by); }
+      var more = row.querySelector('.extras');
+      if (more) more.remove();
+      more = extrasOf(t);
+      if (more) label.parentNode.appendChild(more);
+      row.setAttribute('data-due', t.due ? t.due + 'T' + (t.time || '24:00') : '');
       row.setAttribute('data-group', groupOf(t.due));
       row.setAttribute('data-when', t.made || 0);
       row.setAttribute('data-place', -(t.made || 0));
       row.setAttribute('data-from', t.project || '');
     });
+  }
+  // ── what a task of his own holds: when it comes back, notes, links and files ─
+  var AGAIN = { day: 'Every day', week: 'Every week', weeks: 'Every two weeks', month: 'Every month', year: 'Every year' };
+  function clockOf(time) { return new Date('2000-01-01T' + time + ':00Z').toLocaleTimeString('en-US', { timeZone: 'UTC', hour: 'numeric', minute: '2-digit' }).replace(':00', ''); }
+  /** The first day after today that it falls on. */
+  function nextOn(day, every) {
+    for (var n = 1; ; n++) {
+      var d = new Date(day + 'T12:00:00Z'), date = d.getUTCDate();
+      if (every === 'day') d.setUTCDate(date + n);
+      else if (every === 'week' || every === 'weeks') d.setUTCDate(date + n * (every === 'week' ? 7 : 14));
+      else {
+        d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n * (every === 'month' ? 1 : 12));
+        // The 31st is the last day of a shorter month.
+        d.setUTCDate(Math.min(date, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
+      }
+      var is = d.toISOString().slice(0, 10);
+      if (is > today) return is;
+    }
+  }
+  /**
+   * Ticked, a task that repeats makes the next one, under a name that follows from its own, so
+   * that two devices make the same one. Unticked, that one goes again. Answers with its day.
+   */
+  function comesBack(id, on) {
+    var tasks = ownTasks(), t = tasks[id];
+    if (!t || !t.repeat || !t.due) return '';
+    var store = read(OWN), ticked = load(), base = id.replace(/x\d{8}$/, ''), day = on ? nextOn(t.due, t.repeat) : '', next = base + 'x' + day.replace(/-/g, '');
+    var newer = function (x) { return Math.max(Date.now(), store[x] ? store[x].on + 1 : 0); };
+    if (on && !(tasks[next] || ticked[next])) store[next] = entry(Object.assign({}, t, { due: day }), Date.now(), newer(next));
+    if (!on) Object.keys(tasks).forEach(function (x) { if (x !== id && x.replace(/x\d{8}$/, '') === base && tasks[x].due > t.due && !ticked[x]) store[x] = { gone: true, on: newer(x) }; });
+    keep(OWN, store);
+    drawOwn(); drawProjects(); redraw(); arrange();
+    return day;
+  }
+  function el(tag, cls, words) { var x = document.createElement(tag); if (cls) x.className = cls; if (words) x.textContent = words; return x; }
+  function iconOf(kind) { return byId('icons').content.querySelector('[data-icon="' + kind + '"]').firstElementChild.cloneNode(true); }
+  function linkTo(href, words, kind) {
+    var a = el('a', 'open-link');
+    a.href = href; a.target = '_blank'; a.rel = 'noopener';
+    a.appendChild(iconOf(kind)); a.appendChild(el('span', '', words));
+    return a;
+  }
+  /** Named like the links of the briefing itself (links.mjs). */
+  function nameOf(url) {
+    var is = appOf(url), host = '';
+    try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (e) {}
+    return { kind: is.kind, words: is.kind === 'call' ? 'Join on ' + is.app : is.kind === 'file' ? is.app : is.app ? 'Open in ' + is.app : host };
+  }
+  function extrasOf(t) {
+    var out = el('div', 'extras');
+    if (t.note) {
+      var p = el('p', 'own-note');
+      t.note.split(/(https?:\/\/[^\s<>"']+)/).forEach(function (part, i) {
+        if (!(i % 2)) { if (part) p.appendChild(document.createTextNode(part)); return; }
+        var url = part.replace(/[.,;:!?)]+$/, ''), is = nameOf(url);
+        p.appendChild(linkTo(url, is.words, is.kind));
+        if (url.length < part.length) p.appendChild(document.createTextNode(part.slice(url.length)));
+      });
+      out.appendChild(p);
+    }
+    (t.files || []).forEach(function (f) {
+      var b = el('button', 'open-link'), busy = sending === f.id;
+      b.type = 'button'; b.setAttribute('data-file', f.id); b.setAttribute('data-of', t.id);
+      b.appendChild(iconOf('file')); b.appendChild(el('span', '', f.name));
+      out.appendChild(b);
+      if (busy) out.appendChild(el('span', 'small', 'Sending it to your other devices…'));
+    });
+    if (t.help) {
+      var src = el('span', 'src'), words = el('span'), a = el(t.help.href ? 'a' : 'span', '', t.help.label);
+      if (t.help.href) { a.href = t.help.href; a.target = '_blank'; a.rel = 'noopener'; }
+      words.appendChild(document.createTextNode('See: ')); words.appendChild(a);
+      src.appendChild(iconOf(t.help.kind)); src.appendChild(words); out.appendChild(src);
+      (t.help.links || []).forEach(function (l) { out.appendChild(linkTo(l.href, l.label, l.kind)); });
+    }
+    return out.firstChild ? out : null;
+  }
+
+  // Where the pieces of a sent file are is kept apart from the task, so that sending one is
+  // no change to the task that Undo would have to know about.
+  var FILES = 'briefing.files.v1', TRASH = 'briefing.files.trash.v1', fileBox = makeFileBox(window), sending = '', refusedAt = 0;
+  function piecesOf(f) { var is = read(FILES)[f.id]; return (is && is.parts) || f.parts || []; }
+  function filesInUse() {
+    var tasks = ownTasks();
+    return [].concat.apply([], Object.keys(tasks).map(function (id) { return tasks[id].files || []; }));
+  }
+  /** Send what is only here to the other devices, one at a time. */
+  function sendFiles() {
+    if (sending || !ticks.ready() || Date.now() - refusedAt < 60000) return;
+    var wait = filesInUse().filter(function (f) { return !piecesOf(f).length; });
+    if (!wait.length) return;
+    sending = '?';
+    fileBox.ids().then(function (here) {
+      var f = wait.filter(function (x) { return here.indexOf(x.id) >= 0; })[0];
+      if (!f) { sending = ''; return; }
+      sending = f.id; drawOwn();
+      return fileBox.get(f.id).then(ticks.sendFile).then(function (parts) {
+        var map = read(FILES);
+        map[f.id] = { parts: parts, on: Date.now() };
+        keep(FILES, map);
+      }, function () { refusedAt = Date.now(); toast('“' + short(f.name, 40) + '” could not be sent to your other devices. It is kept on this one, and is tried again later.', '', null); })
+        .then(function () { sending = ''; drawOwn(); fillProjects(); ticks.touched(); sendFiles(); });
+    }).catch(function () { sending = ''; });
+  }
+  /** Files he took away, or whose task is long gone: a day later, so that Undo still works. */
+  function sweep() {
+    var trash = read(TRASH), used = filesInUse(), pieces = [].concat.apply([], used.map(piecesOf)), map = read(FILES), old = given.old || [];
+    Object.keys(map).forEach(function (id) { if (!used.some(function (f) { return f.id === id; })) map[id].parts.forEach(function (p) { if (!(p in trash)) trash[p] = Date.now(); }); });
+    old.forEach(function (p) { if (!(p in trash)) trash[p] = 1; });
+    var due = Object.keys(trash).filter(function (p) { return trash[p] && Date.now() - trash[p] > 86400000 && pieces.indexOf(Number(p)) < 0; });
+    keep(TRASH, trash);
+    if (due.length && ticks.ready()) ticks.dropPieces(due).then(function (gone) {
+      var now = read(TRASH), files = read(FILES);
+      gone.forEach(function (p) { if (old.indexOf(Number(p)) >= 0) now[p] = 0; else delete now[p]; });
+      Object.keys(files).forEach(function (id) { if (files[id].parts.every(function (p) { return gone.indexOf(String(p)) >= 0; })) delete files[id]; });
+      keep(TRASH, now); keep(FILES, files); ticks.touched();
+    });
+    fileBox.ids().then(function (ids) {
+      ids.forEach(function (id) { if (!used.some(function (f) { return f.id === id; }) && Date.now() - parseInt(id.slice(1, 9), 36) > 2 * 86400000) fileBox.drop(id); });
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-file]');
+    if (!b) return;
+    var t = ownTasks()[b.getAttribute('data-of')], f = t && t.files.filter(function (x) { return x.id === b.getAttribute('data-file'); })[0], name = b.lastElementChild, shown = b.nextElementSibling;
+    if (!f) return;
+    if (shown && shown.classList.contains('photo')) { URL.revokeObjectURL(shown.src); shown.remove(); return; }
+    name.textContent = 'Opening…';
+    fileBox.get(f.id).then(function (bytes) {
+      return bytes || (piecesOf(f).length ? ticks.fetchFile(piecesOf(f)).then(function (got) { if (got) fileBox.put(f.id, got.buffer).catch(function () {}); return got; }) : null);
+    }).catch(function () { return undefined; }).then(function (bytes) {
+      name.textContent = f.name;
+      if (!bytes) { toast(bytes === null ? 'This file is still only on the device where you added it.' : 'The file could not be opened just now. Try again in a minute.', '', null); return; }
+      var photo = /^image\/(?!svg)/.test(f.type), url = URL.createObjectURL(new Blob([bytes], { type: photo ? f.type : 'application/octet-stream' }));
+      if (photo) { var img = el('img', 'photo'); img.alt = f.name; img.src = url; b.after(img); return; }
+      var a = el('a'); a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    });
+  });
+
+  // ── the form for them ───────────────────────────────────────────────────────
+  var chosen = [], taking = 0, order = 0, round = 0, more = byId('own-more'), extra = byId('own-extra');
+  function openMore(open) { extra.hidden = !open; more.setAttribute('aria-expanded', String(open)); more.hidden = open; }
+  more.addEventListener('click', function () { openMore(true); byId('own-time').focus(); });
+  function drawChosen() {
+    var ul = byId('own-files');
+    ul.textContent = '';
+    chosen.forEach(function (f) {
+      var li = el('li', '', f.name + ' '), b = el('button', 'link-btn', 'Take it off');
+      b.type = 'button'; b.setAttribute('aria-label', 'Take off ' + f.name);
+      b.addEventListener('click', function () { chosen = chosen.filter(function (x) { return x !== f; }); drawChosen(); byId('own-file').focus(); });
+      li.appendChild(b); ul.appendChild(li);
+    });
+  }
+  byId('own-file').addEventListener('change', function () {
+    var says = byId('own-file-says'), files = Array.prototype.slice.call(this.files);
+    this.value = ''; says.textContent = '';
+    files.forEach(function (file) {
+      if (chosen.length + taking >= 6) { says.textContent = 'Six files is the most for one task.'; return; }
+      var place = ++order, mine = round; // the form may be about another task by the time a big photo is ready
+      taking++; says.textContent = 'One moment…';
+      fileBox.take(file).then(function (f) {
+        if (f.problem) return f.problem;
+        return fileBox.put(f.id, f.bytes).then(function () { 
+          delete f.bytes; if (mine !== round) return '';
+          f.place = place; chosen.push(f); chosen.sort(function (a, b) { return (a.place || 0) - (b.place || 0); });
+          return '';
+        });
+      }).catch(function () { return 'This browser does not let the page keep “' + file.name + '”. Put it in Google Drive and paste its link in the notes.'; })
+        .then(function (problem) { taking--; if (problem) says.textContent = problem; else if (!taking && says.textContent === 'One moment…') says.textContent = ''; drawChosen(); });
+    });
+  });
+  // All of these are about a day, so without one it is today.
+  ['own-time', 'own-repeat', 'own-cal'].forEach(function (id) {
+    byId(id).addEventListener('change', function () { if ((this.type === 'checkbox' ? this.checked : this.value) && !byId('own-due').value) byId('own-due').value = today; });
+  });
+  /** Google Calendar's own form, filled in. It is on his calendar once he presses Save there. */
+  function toCalendar(t) {
+    var url = new URL(ownForm.getAttribute('data-calendar')), day = t.due.replace(/-/g, ''), RULE = { day: 'DAILY', week: 'WEEKLY', weeks: 'WEEKLY;INTERVAL=2', month: 'MONTHLY', year: 'YEARLY' };
+    var hour = t.time && new Date(Date.parse(t.due + 'T' + t.time + ':00Z') + 3600000).toISOString().replace(/[-:]/g, '').slice(0, 15);
+    url.searchParams.set('text', t.text);
+    url.searchParams.set('dates', t.time ? day + 'T' + t.time.replace(':', '') + '00/' + hour : day + '/' + addDays(t.due, 1).replace(/-/g, ''));
+    if (t.note) url.searchParams.set('details', t.note);
+    if (t.repeat) url.searchParams.set('recur', 'RRULE:FREQ=' + RULE[t.repeat]);
+    var a = el('a'); a.href = url.toString(); a.target = '_blank'; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
   }
   /** One form for adding and changing. It opens where it is needed: above the list, in a row, or in a project. */
   function openOwn(id, host, project) {
@@ -495,6 +703,10 @@
     ownId = id || ''; ownIn = project || '';
     host.appendChild(ownForm); ownForm.hidden = false;
     byId('own-text').value = t.text || ''; byId('own-due').value = t.due || '';
+    byId('own-time').value = t.time || ''; byId('own-repeat').value = t.repeat || ''; byId('own-note').value = t.note || '';
+    byId('own-cal').checked = false; byId('own-file-says').textContent = '';
+    round++; chosen = (t.files || []).slice(); drawChosen();
+    openMore(!!(t.time || t.repeat || t.note || chosen.length));
     var pick = byId('own-project');
     pick.textContent = '';
     pick.add(new Option('No project', ''));
@@ -529,14 +741,21 @@
     e.preventDefault();
     var store = read(OWN), words = byId('own-text').value.replace(/\s+/g, ' ').trim(), was = ownId && ownTasks()[ownId], now = Date.now(), before = snap();
     if (!words) return;
-    var id = ownId || 'own-' + now.toString(36) + Math.random().toString(36).slice(2, 5), due = byId('own-due').value;
-    store[id] = { text: words, due: /^\d{4}-\d\d-\d\d$/.test(due) ? due : '', project: ownIn || byId('own-project').value, made: (was && was.made) || now, on: Math.max(now, store[id] ? store[id].on + 1 : 0) };
+    if (taking) { byId('own-file-says').textContent = 'The file is not ready yet. One moment…'; return; }
+    var id = ownId || 'own-' + now.toString(36) + Math.random().toString(36).slice(2, 5), due = byId('own-due').value, dated = /^\d{4}-\d\d-\d\d$/.test(due);
+    var task = { text: words, due: dated ? due : '', time: dated ? byId('own-time').value.slice(0, 5) : '', repeat: dated ? byId('own-repeat').value : '', note: byId('own-note').value.trim(), files: chosen, project: ownIn || byId('own-project').value };
+    store[id] = entry(task, (was && was.made) || now, Math.max(now, store[id] ? store[id].on + 1 : 0));
     keep(OWN, store);
+    if (dated && byId('own-cal').checked) toCalendar(task);
     if (ownId) closeOwn();
     // Left open for the next one.
-    else { byId('own-text').value = byId('own-due').value = ''; byId('own-text').focus(); }
+    else {
+      ['own-text', 'own-due', 'own-time', 'own-repeat', 'own-note'].forEach(function (x) { byId(x).value = ''; });
+      byId('own-cal').checked = false; round++; chosen = []; drawChosen(); openMore(false); byId('own-text').focus();
+    }
     drawAll();
     offerUndo((was ? 'Changed: ' : 'On your list: ') + short(words, 60) + '.', before);
+    sendFiles();
   });
   byId('own-remove').addEventListener('click', function () {
     var store = read(OWN), before = snap(), words = short(ownTasks()[ownId].text, 60), next = nextTo(ownForm.closest('.row'));
@@ -708,7 +927,7 @@
         var li = document.createElement('li'), copy = box.cloneNode(), div = document.createElement('div'), label = row.querySelector('label').cloneNode(true);
         li.className = 'row'; copy.id = 'in-project-' + (++rowsMade); label.setAttribute('for', copy.id);
         div.appendChild(label);
-        all('.why, .how', row).concat(row.querySelector('.meta .src') || []).forEach(function (el) { div.appendChild(el.cloneNode(true)); });
+        all('.why, .how, .extras', row).concat(row.querySelector('.meta .src') || []).forEach(function (el) { div.appendChild(el.cloneNode(true)); });
         li.appendChild(copy); li.appendChild(div);
         body.querySelector('[data-rows="open"]').appendChild(li);
         show(copy, box.checked);
@@ -719,7 +938,7 @@
   }
   function setPart(row, project) {
     var id = idsOf(row.querySelector('.tick'))[0], own = row.hasAttribute('data-own-task'), map = read(own ? OWN : PARTS), on = Math.max(Date.now(), map[id] ? map[id].on + 1 : 0), t = own && ownTasks()[id];
-    map[id] = own ? { text: t.text, due: t.due, project: project, made: t.made, on: on } : { project: project, on: on };
+    map[id] = own ? entry(Object.assign({}, t, { project: project }), t.made, on) : { project: project, on: on };
     keep(own ? OWN : PARTS, map);
   }
   function closeChoosers() {
@@ -828,7 +1047,8 @@
   /** The words of a part, without what is hidden for good or only a button. */
   function saying(el) {
     var copy = el.cloneNode(true);
-    all('button:not(.toggle), form, .later-form, .chooser, .kit-copy, svg, .vh, [data-name][data-none]', copy).forEach(function (x) { x.remove(); });
+    all('.open-link', copy).forEach(function (x) { if (x.tagName === 'BUTTON') x.replaceWith(x.textContent + ' '); });
+    all('button:not(.toggle), form, .suggested, .later-form, .chooser, .kit-copy, svg, .vh, [data-name][data-none]', copy).forEach(function (x) { x.remove(); });
     return copy;
   }
   function flash(el) {
@@ -948,9 +1168,11 @@
   }
   all('.day').forEach(function (b) { b.addEventListener('click', function () { pick(b.getAttribute('data-day')); }); });
 
+  /** A box as high as the words in it. */
+  function roomFor(area) { if (area && area.offsetParent) { area.style.height = 'auto'; area.style.height = area.scrollHeight + 2 + 'px'; } }
   function unfold(b, open) {
     b.setAttribute('aria-expanded', String(open));
-    b.getAttribute('data-opens').split(' ').forEach(function (id) { byId(id).hidden = !open; });
+    b.getAttribute('data-opens').split(' ').forEach(function (id) { byId(id).hidden = !open; if (open) roomFor(byId(id).querySelector('textarea')); });
     if (b.getAttribute('data-less')) b.textContent = b.getAttribute(open ? 'data-less' : 'data-more');
     if (b.classList.contains('toggle')) b.closest('.story').classList.toggle('open', open);
   }
@@ -1180,8 +1402,9 @@
     off: ['What you tick and add stays on this device, so other devices and the next briefing do not know about it.', 'Make it count everywhere'],
     on: ['What you tick and add is saved for all your devices and the next briefing.'], saving: ['Saving…'],
     failed: ['Your changes could not be saved just now. They are safe on this device and will be sent as soon as it works.'],
-    expired: ['The key that saves your ticks has run out. What you tick and add stays on this device until you make a new one.', 'Make a new key']
+    expired: ['The key that saves your ticks no longer works. What you tick and add stays on this device until you make a new one.', 'Make a new key']
   };
+  var swept = false;
   function openSetup(open) { setup.hidden = !open; opener.setAttribute('aria-expanded', String(open)); }
   var ticks = makeTickSync({
     repo: share.getAttribute('data-repo'), title: share.getAttribute('data-title'),
@@ -1200,7 +1423,7 @@
       byId('sync-says').textContent = SAYS[state][0];
       opener.textContent = SAYS[state][1] || '';
       opener.hidden = !SAYS[state][1];
-      if (state === 'on') openSetup(false);
+      if (state === 'on') { openSetup(false); sendFiles(); if (!swept) { swept = true; sweep(); } }
     }
   });
   opener.addEventListener('click', function () { openSetup(setup.hidden); });

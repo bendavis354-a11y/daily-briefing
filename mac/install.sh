@@ -140,7 +140,8 @@ fi
 cat <<NOTE
 
 ==> Fill in the config: $CONFIG_FILE
-    github_token    fine-grained PAT, this repo only, Contents: Read and write
+    github_token    fine-grained PAT, this repo only, Contents: Read and write,
+                    Expiration: No expiration
     github_repo     owner/repo of the briefing repository
     encryption_key  MUST equal the cloud's STATE_ENCRYPTION_KEY, or, when that
                     is not set, BRIEFING_PASSWORD (the briefing page password).

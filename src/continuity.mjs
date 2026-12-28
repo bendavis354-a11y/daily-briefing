@@ -416,6 +416,8 @@ function mergeCluster(cluster) {
     body: rep.body || cluster.find(m => m.body)?.body || '',
     attachments: rep.attachments?.length ? rep.attachments : (cluster.find(m => m.attachments?.length)?.attachments || []),
     files: rep.files?.length ? rep.files : (cluster.find(m => m.files?.length)?.files || []),
+    // The copy read through the connector has the words only, so its links have no names.
+    links: [...cluster].map(m => m.links || []).sort((a, b) => b.filter(l => l.title).length - a.filter(l => l.title).length || b.length - a.length)[0] || [],
     backfill: cluster.every(m => m.backfill),
     gmailThreadIdByAccount: threadIds,
     accountsSeen: [...new Set(cluster.map(m => m.sourceAccount).filter(Boolean))]

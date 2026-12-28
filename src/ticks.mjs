@@ -62,6 +62,7 @@ export function readTicks(log = {}) {
     later: new Map(Object.entries(log.later || {}).map(([id, [value, at]]) => [id, { until: value?.until || '', on: value?.on || at }])),
     // What he said to each suggested project (projects.mjs).
     projects: new Map(live('projects').map(([id, [choice]]) => [id, choice])),
+    files: new Map(live('files').map(([id, [file]]) => [id, (file.parts || []).filter(Number.isInteger)])),
     parts: new Map(live('parts').map(([id, [part]]) => [id, part])),
     moved: new Map(live('aside').map(([id, [put]]) => [id, { aside: put.aside, at: ms(put.at) }]))
   };

@@ -20,12 +20,13 @@
  * answered). `parts` is task id → { project, on, thread }, with project '' for one he took out.
  */
 import { gmailThreadUrl } from './home-account.mjs';
+import { linkOut, sameLink } from './links.mjs';
 import { localDate, parseDue, spokenWhen } from './when.mjs';
 
 const DAY = 86400000;
 /** An unanswered suggestion goes away by itself, and may be made again much later. */
 const ANSWER_DAYS = 14, LAPSED_DAYS = 90, PART_DAYS = 180, FINISHED_DAYS = 365;
-const MOST_IDEAS = 2, MOST_NAME = 40, MOST_ABOUT = 200, MOST_TEXTS = 40;
+const MOST_IDEAS = 2, MOST_NAME = 40, MOST_ABOUT = 200, MOST_TEXTS = 40, MOST_LINKS = 8;
 
 const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n).trimEnd()}…` : t; };
 const plain = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -38,7 +39,7 @@ const isMessage = r => ['email', 'text'].includes(r.kind) && !r.aside;
 export const isLive = p => p.state === 'kept' || p.state === 'suggested';
 /** One he started himself that no run has looked into yet. */
 export const isNew = p => p.state === 'kept' && Boolean(p.byHand) && !p.searched;
-const empty = () => ({ stories: [], threads: [], texts: [], events: [], tasks: [], waiting: [], dates: [] });
+const empty = () => ({ stories: [], threads: [], texts: [], events: [], tasks: [], waiting: [], dates: [], links: [] });
 
 /**
  * The projects at the start of a run: his choices taken in, and what is over left out.
@@ -87,7 +88,7 @@ const wroteSince = (w, { refs = {}, threads = {} }) => {
     (threads[r.thread]?.people <= 2 || plain(r.who).split(' ').some(x => words.includes(x)))).sort((a, b) => b.at - a.at)[0];
 };
 
-const label = (s, now) => (s.kind === 'event' ? `On your calendar, ${spokenWhen(s.at, now, { allDay: s.allDay })}`
+export const label = (s, now) => (s.kind === 'event' ? `On your calendar, ${spokenWhen(s.at, now, { allDay: s.allDay })}`
   : `${s.mine ? `Your ${s.kind}` : `${s.kind === 'email' ? 'Email' : 'Text'} from ${s.who}`}, ${spokenWhen(s.at, now)}`);
 
 /** For the analysis step: each project as it stands, what is new in it, and what he does not want. */
@@ -106,6 +107,8 @@ export function projectLines({ off, list, parts = {} }, evidence, { now = new Da
     for (const d of p.dates) out.push(`date: ${d.date}${d.time ? ` ${d.time}` : ''} ${d.what}`);
     const holds = [p.stories.length && `stories ${p.stories.join(', ')}`, p.threads.length && `mail ${p.threads.map(t => `"${clip(t.subject, 60)}"`).join(', ')}`, p.texts.length && `texts with ${[...new Set(p.texts.map(t => t.chat))].join(', ')}`, p.events.length && `events ${p.events.map(e => `"${e.title}"`).join(', ')}`, p.tasks.length && `actions ${p.tasks.map(own).join(', ')}`].filter(Boolean);
     if (holds.length) out.push(`holds: ${holds.join('; ')}`);
+    const links = (p.links || []).filter(l => !l.gone);
+    if (links.length) out.push(`files and pages: ${links.map(l => clip(linkOut(l).label, 70)).join('; ')}`);
     const his = Object.entries(parts).filter(([, x]) => x.project === p.id).map(([id, x]) => ({ words: wordsOf(id), fresh: x.on > (p.writtenAt || 0) })).filter(x => x.words);
     if (his.length) out.push(`Ben put in it himself: ${his.map(x => `"${clip(x.words, 80)}"${x.fresh ? ' (since the overview was written)' : ''}`).join(', ')}`);
     for (const r of newsOf(p, refs)) out.push(`NEW: [${r.ref}] ${r.fromMe ? 'BEN' : r.who}, ${spokenWhen(r.at, at)}, "${clip(r.subject, 80)}"`);
@@ -179,6 +182,17 @@ export function resolveProjects(brief, projects, evidence, links = [], { update 
   const eventOf = r => ({ key: r.key, title: r.title, at: r.at, allDay: r.allDay, href: r.link || '', calendar: r.calendar || '' });
   const addEvent = (p, r) => { if (!p.events.some(e => e.key === r.key)) p.events.push(eventOf(r)); };
   const addTask = (p, id) => { if (!p.tasks.includes(id)) p.tasks.push(id); };
+  /** The files and pages it is worked on in. What was named for it stays; what was only found gives way to newer. */
+  const addLinks = (p, found, chosen = false) => {
+    for (const l of found) {
+      const at = p.links.findIndex(x => sameLink(x.url) === sameLink(l.url)), had = p.links[at];
+      if (had?.gone && !chosen) continue;
+      const is = { url: l.url, title: l.title || had?.title || '', app: l.app || '', kind: l.opens || l.kind, account: l.account || '', at: l.at || had?.at || now, ...(chosen || had?.chosen ? { chosen: true } : {}) };
+      if (had) p.links[at] = is; else p.links.push(is);
+    }
+    const most = list => list.sort((a, b) => Boolean(b.chosen) - Boolean(a.chosen) || b.at - a.at).slice(0, MOST_LINKS);
+    p.links = [...most(p.links.filter(l => !l.gone)), ...p.links.filter(l => l.gone).slice(-30)];
+  };
   /** One name out of "parts": a message, an event, an open item, a story, an action or a thread. */
   const addPart = (p, name, at) => {
     const r = refs[name];
@@ -193,6 +207,10 @@ export function resolveProjects(brief, projects, evidence, links = [], { update 
     errors.push(`${at}: "${name}" is not a name in the file you read, the id of a story in "items", or the id of one of "otherActions"`);
   };
   const removePart = (p, name) => {
+    if (refs[name]?.kind === 'link') {
+      p.links = [...p.links.filter(l => sameLink(l.url) !== sameLink(refs[name].url)), { url: refs[name].url, gone: true }];
+      return;
+    }
     const r = refs[name], gone = { stories: x => x === name, threads: t => namesOf(t).includes(r?.kind === 'email' ? r.thread : name), texts: t => r?.kind === 'text' && t.thread === r.thread && t.at === r.at, events: e => r?.key === e.key, tasks: x => own(x) === name || x === r?.task };
     for (const [k, is] of Object.entries(gone)) p[k] = p[k].filter(x => !is(x));
     if (brief.items?.some(i => i.id === name)) for (const t of brief.items.find(i => i.id === name).story?.threads || []) p.threads = p.threads.filter(x => !share(namesOf(x), namesOf(t)));
@@ -253,6 +271,7 @@ export function resolveProjects(brief, projects, evidence, links = [], { update 
     else if (given.name && given.name !== p.name) warnings.push(`${at}: the name stays "${p.name}". Only Ben changes it`);
     for (const x of given.remove || []) removePart(p, x);
     for (const x of given.parts || []) addPart(p, x, `${at}.parts`);
+    addLinks(p, (given.links || []).map(x => cite(x, `${at}.links`, ['link'])).filter(Boolean), true);
     if (!known || given.stands !== undefined) {
       p.stands = written(given.stands, `${at}.stands`, 320);
       p.sources = (given.sources || []).map(r => cite(r, `${at}.sources`)).filter(Boolean).map(source);
@@ -300,6 +319,7 @@ export function resolveProjects(brief, projects, evidence, links = [], { update 
       if (!mail.length) continue;
       const others = [...new Set(mail.filter(r => !r.fromMe).map(r => r.who))], link = linkOf(names);
       Object.assign(t, { subject: clip((threads[mail[0].thread]?.subject || t.subject).replace(/^((re|fwd?|fw)\s*:\s*)+/i, ''), 110), who: (others.length ? others : mail.flatMap(r => r.to || [])).slice(0, 3).join(', '), last: mail.at(-1).at, count: Math.max(t.count, mail.length) });
+      addLinks(p, (link?.best || []).map(l => ({ ...l, at: t.last })));
       if (link) Object.assign(t, { account: link.viewThreadAccount || t.account, href: gmailThreadUrl(link.viewThreadAccount, link.viewThreadId) || t.href });
       // Read up to here, unless it only has something new of his own that was not taken in.
       if (told.has(p.id) || !t.read) t.read = t.last;
@@ -331,6 +351,7 @@ export function buildProjects({ list = [], parts = {} } = {}, actions, generated
     return {
       id: p.id, name: p.name, state: p.state, at: p.at, why: p.why || '', about: p.about || '', byHand: Boolean(p.byHand), searched: p.searched || 0, stands: p.stands || '', written: p.writtenAt ? spokenWhen(p.writtenAt, now) : '', writtenAt: p.writtenAt || 0, sources: (p.sources || []).map(src),
       open: of(open), aside: of(actions.aside), done: of(actions.done), dates, stories: p.stories,
+      links: p.links.filter(l => !l.gone).map(linkOut),
       waiting: p.waiting.map(w => ({ who: w.who, what: w.what, source: src(w.from) })),
       threads: [...p.threads].filter(t => t.count).sort((a, b) => b.last - a.last).map(t => ({ ...t, when: spokenWhen(t.last, now) })),
       texts: [...p.texts].sort((a, b) => b.at - a.at).map(t => ({ ...t, when: spokenWhen(t.at, now) }))

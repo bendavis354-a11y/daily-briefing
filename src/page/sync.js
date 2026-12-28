@@ -5,8 +5,8 @@
 // password, in the text of one GitHub issue: any device can read that without signing
 // in, and the runs read it before they write (ticks.mjs).
 //
-// Writing takes a key that can edit issues of this one repository and nothing else. He
-// pastes it once. It is stored in the same encrypted text, so his other devices find it
+// Writing takes a key that can edit issues of this one repository and nothing else. It has
+// no end date. He pastes it once. It is stored in the same encrypted text, so his other devices find it
 // there, and it is never kept in the open.
 //
 // Two devices can change things at the same time or without a connection. Every change
@@ -22,7 +22,7 @@ function makeTickSync(env) {
     done: 'briefing.tasks.done.v1', undone: 'briefing.tasks.undone.v1', auto: 'briefing.tasks.auto.v1',
     aside: 'briefing.tasks.aside.v1', steps: 'briefing.kit.steps.v1', dropped: 'briefing.proposals.dismissed.v1',
     projects: 'briefing.projects.v1', own: 'briefing.tasks.own.v1', later: 'briefing.tasks.later.v1',
-    parts: 'briefing.projects.parts.v1'
+    parts: 'briefing.projects.parts.v1', files: 'briefing.files.v1'
   };
   var KEEP = 45 * 86400000; // as long as an open task lives
   var ROOM = 60000; // an issue holds 65,536 characters
@@ -106,23 +106,31 @@ function makeTickSync(env) {
     }));
   }
   async function through(bytes, stream) { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer()); }
-  async function seal(payload) {
-    var iv = env.crypto.getRandomValues(new Uint8Array(12)), plain = new TextEncoder().encode(json(payload));
-    if (typeof CompressionStream !== 'undefined') plain = await through(plain, new CompressionStream('gzip'));
+  async function seal(plain) {
+    var iv = env.crypto.getRandomValues(new Uint8Array(12));
     var box = new Uint8Array(await env.crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, await keyFor(env.password(), salt), plain));
     var all = new Uint8Array(32 + box.length), text = '';
     all.set([66, 65, 83, 49]); all.set(salt, 4); all.set(iv, 20); all.set(box, 32);
     for (var i = 0; i < all.length; i += 8192) text += String.fromCharCode.apply(null, all.subarray(i, i + 8192));
     return btoa(text);
   }
-  /** What the issue holds, or null if this password does not open it. */
+  /** The bytes in a text, or null if it holds none or this password does not open them. */
   async function unseal(body) {
-    var found = String(body || '').match(/QkFTM[A-Za-z0-9+\/]{60,}=*/), plain;
+    var found = String(body || '').match(/QkFTM[A-Za-z0-9+\/]{60,}=*/);
     if (!found) return null;
     var all = Uint8Array.from(atob(found[0]), function (c) { return c.charCodeAt(0); });
     try {
-      plain = new Uint8Array(await env.crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(20, 32) }, await keyFor(env.password(), all.slice(4, 20)), all.slice(32)));
+      return new Uint8Array(await env.crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(20, 32) }, await keyFor(env.password(), all.slice(4, 20)), all.slice(32)));
     } catch (e) { return null; }
+  }
+  async function sealLog(payload) {
+    var plain = new TextEncoder().encode(json(payload));
+    if (typeof CompressionStream !== 'undefined') plain = await through(plain, new CompressionStream('gzip'));
+    return seal(plain);
+  }
+  async function unsealLog(body) {
+    var plain = await unseal(body);
+    if (!plain) return null;
     if (plain[0] === 31 && plain[1] === 139) plain = await through(plain, new DecompressionStream('gzip'));
     return JSON.parse(new TextDecoder().decode(plain));
   }
@@ -130,7 +138,7 @@ function makeTickSync(env) {
   async function pack(key) {
     var log = get(LOG), from = 0, text;
     for (;;) {
-      text = await seal({ v: 1, key: key, from: from, log: log });
+      text = await sealLog({ v: 1, key: key, from: from, log: log });
       if (text.length <= ROOM) return text;
       var times = [];
       Object.keys(log).forEach(function (s) { Object.keys(log[s]).forEach(function (id) { times.push(log[s][id][1]); }); });
@@ -178,10 +186,10 @@ function makeTickSync(env) {
     var issue;
     try { issue = await find(pasted || key); } catch (e) {
       if (pasted || !key || e.status !== 401) throw e;
-      dead = key; key = ''; // it has run out; reading needs none
+      dead = key; key = ''; // GitHub no longer takes it; reading needs none
       issue = await find('');
     }
-    var there = issue && await unseal(issue.body);
+    var there = issue && await unsealLog(issue.body);
     // No issue yet, or one closed with an earlier password: he has to set this up.
     if (!there && !pasted) return 'off';
     note(); // he may have ticked something meanwhile
@@ -238,6 +246,35 @@ function makeTickSync(env) {
       return 'GitHub could not be reached just now. Try again in a minute.';
     });
   }
+  // ── the files he attaches ────────────────────────────────────────────────────
+  // Encrypted the same way and kept as comments under the issue, cut into pieces because
+  // one comment holds no more than the issue itself. Where the pieces are is shared like
+  // the ticks (`files`), so his other devices find them.
+  /** Answers with the numbers of the comments. If it stops halfway, nothing is left behind. */
+  async function sendFile(bytes) {
+    var number = get(WHERE).number, text = await seal(new Uint8Array(bytes)), sent = [];
+    if (!key || !number) throw new Error('not set up');
+    try {
+      for (var i = 0; i < text.length; i += ROOM) {
+        var said = await call('/' + number + '/comments', key, 'POST', { body: 'Part of a file attached in the daily briefing, encrypted.\n\n```\n' + text.slice(i, i + ROOM) + '\n```\n' });
+        sent.push(said.id);
+      }
+    } catch (e) { await dropPieces(sent); throw e; }
+    return sent;
+  }
+  /** The bytes again, or null if they are gone. */
+  async function fetchFile(parts) {
+    var texts = await Promise.all(parts.map(function (id) { return call('/comments/' + id, key); }));
+    return unseal(texts.map(function (c) { return (String(c.body).match(/```\s*([A-Za-z0-9+\/=]+)\s*```/) || [])[1] || ''; }).join(''));
+  }
+  /** Answers with the pieces that are gone now. */
+  async function dropPieces(parts) {
+    var gone = [];
+    for (var i = 0; i < parts.length; i++) {
+      try { await call('/comments/' + parts[i], key, 'DELETE'); gone.push(parts[i]); } catch (e) { if (e.status === 404) gone.push(parts[i]); else if (e.status) break; }
+    }
+    return gone;
+  }
   /** Something may have been ticked: write it down now, and send it once he pauses. */
   function touched() {
     if (!note() || state === 'off' || state === 'locked') return;
@@ -246,6 +283,9 @@ function makeTickSync(env) {
   }
   return {
     sync: sync, setUp: setUp, touched: touched,
+    sendFile: sendFile, fetchFile: fetchFile, dropPieces: dropPieces,
+    /** Whether files can be sent just now. */
+    ready: function () { return state === 'on' && !!key; },
     /** On leaving the page: do not wait for the pause. */
     hurry: function () { if (timer) sync(); },
     stale: function (ms) { return env.now() - looked > ms; }

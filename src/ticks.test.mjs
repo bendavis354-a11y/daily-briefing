@@ -177,4 +177,22 @@ await check('an update may not ask again for what he ticked, nor from a thread h
   assert.ok(!/You ticked it/.test(day.updated.match(/data-signs="[^"]*"/)[0]), 'the page does not call it ticked for him');
 });
 
+// ── the files he attaches ────────────────────────────────────────────────────
+await check('a file sent from one device opens on the other, and is unreadable in between', async () => {
+  const hub = madeUpGitHub(), a = device(hub), b = device(hub), bytes = new Uint8Array(150000).map((_, i) => (i * 7919) % 251);
+  await assert.rejects(a.sync.sendFile(bytes), /not set up/);
+  await a.sync.setUp(GOOD_KEY); assert.ok(a.sync.ready());
+  const parts = await a.sync.sendFile(bytes);
+  assert.ok(parts.length > 1 && [...hub.comments.values()].every(c => c.body.length < 65536));
+  await b.sync.sync();
+  assert.deepStrictEqual(await b.sync.fetchFile(parts), bytes);
+  const stranger = device(hub, { password: 'wrong' }); assert.strictEqual(await stranger.sync.fetchFile(parts), null);
+  assert.deepStrictEqual([await b.sync.dropPieces([...parts, 1]), hub.comments.size], [[...parts, 1], 0], 'one that is gone already counts as gone');
+});
+await check('a file that cannot be sent whole leaves nothing behind', async () => {
+  const hub = madeUpGitHub(), a = device(hub); await a.sync.setUp(GOOD_KEY); hub.full = 1;
+  await assert.rejects(a.sync.sendFile(new Uint8Array(150000)), /422/);
+  assert.strictEqual(hub.comments.size, 0);
+});
+
 console.log(`\n${passed} checks passed.`);

@@ -5,8 +5,9 @@ it on the page, opened in place by a button beside the action. Give one to every
 item whose action involves an event, a page, a phone number, something to copy, or
 points to check. Entries in `otherDevelopments` can carry one too.
 
-Nothing acts for him: each button opens something he confirms himself. The rule
-against drafted replies holds here as well: no suggested wording, only facts.
+Nothing acts for him: each button opens something he confirms himself. No suggested
+wording here, only facts: that belongs in the field `reply` of a step. A file or page he
+only needs to open belongs in `links`, not in a kit.
 
 | kind | needs | use for |
 |---|---|---|

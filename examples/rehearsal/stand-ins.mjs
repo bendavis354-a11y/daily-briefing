@@ -17,7 +17,7 @@ const api = m => ({
   payload: {
     headers: Object.entries({ 'Message-ID': `<${m.id}@mail.example>`, From: m.from, To: m.to, Subject: m.subject, Date: new RealDate(m.at).toUTCString(),
       ...(m.replyTo ? { 'In-Reply-To': `<${m.replyTo}@mail.example>`, References: `<${m.threadId}-1@mail.example>` } : {}) }).map(([name, value]) => ({ name, value })),
-    parts: [{ mimeType: 'text/plain', body: { data: b64(m.body) } }, ...(m.html ? [{ mimeType: 'text/html', body: { data: b64(m.html) } }] : [])]
+    parts: [{ mimeType: 'text/plain', body: { data: b64(m.body) } }, ...(m.html ? [{ mimeType: 'text/html', body: { data: b64(m.html) } }] : []), ...(m.attached || []).map((filename, i) => ({ mimeType: 'application/pdf', filename, body: { attachmentId: `${m.id}-${i}` } }))]
   }
 });
 const json = data => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });

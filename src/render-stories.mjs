@@ -13,8 +13,8 @@
  *   Search      looks through all of it, and through stories of earlier briefings
  *
  * Built beside the current page (render-briefing.mjs) from the same
- * briefing.json, and does not touch it. Links only: nothing here writes,
- * sends or schedules.
+ * briefing.json, and does not touch it. Nothing here writes, sends or
+ * schedules: it opens links and forms, and a suggested reply is his to copy.
  *
  * Usage: node src/render-stories.mjs   (BRIEFING_JSON, PLAIN_STORIES_HTML)
  */
@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { kitCss, kitParts } from './action-kit.mjs';
 import { gmailThreadUrl, openAs } from './home-account.mjs';
 import { linkRoutingJs } from './link-routing.mjs';
+import { appOf } from './links.mjs';
 import { buildActions, buildWeek, calendarForm, clip, dueWords, freshness, gaps, isYours, orderStories, storyOf } from './page-facts.mjs';
 import { TICKS } from './ticks.mjs';
 import { clock, clockAt, dayWord, daysBetween, localDate, localTime, longDay, monthDay, spokenWhen } from './when.mjs';
@@ -33,12 +34,17 @@ const asset = p => fs.readFileSync(path.join(here, p));
 
 const ICON = {
   email: 'M3 6h18v12H3z M3.5 7l8.5 6 8.5-6', text: 'M4 5h16v11H11l-5 4v-4H4z', own: 'M4 20l1-5L16 4l4 4L9 19z M13 7l4 4',
-  event: 'M4 6h16v14H4z M4 10.5h16 M8 3.5v4 M16 3.5v4', file: 'M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6'
+  event: 'M4 6h16v14H4z M4 10.5h16 M8 3.5v4 M16 3.5v4', file: 'M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6',
+  page: 'M13 4h7v7 M20 4l-9 9 M18 14v6H4V6h6', app: 'M13 4h7v7 M20 4l-9 9 M18 14v6H4V6h6', call: 'M3 7h12v10H3z M15 11l6-3v8l-6-3'
 };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const icon = kind => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[kind]}"/></svg>`;
 const ext = (href, label, cls = '') => `<a${cls ? ` class="${cls}"` : ''} href="${esc(href)}" target="_blank" rel="noopener">${label}</a>`;
 const src = s => s && s.label ? `<span class="src">${icon(s.kind)}<span>${s.href ? ext(s.href, esc(s.label)) : esc(s.label)}</span></span>` : '';
+// What it is worked on in: a file, some other software, a page or a call (links.mjs).
+const go = l => ext(l.href, `${icon(l.kind)}<span>${esc(l.label)}</span>`, 'open-link');
+const gos = list => (list || []).map(go).join('');
+const enclosed = files => (files?.length ? `<span class="small attached">Attached to the email: ${esc(files.join(', '))}</span>` : '');
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const CHEVRON = '<svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 const names = list => esc(list.map(encodeURIComponent).join(' '));
@@ -68,6 +74,16 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     return `<button type="button" class="${cls}" aria-expanded="false" data-opens="${id}"${less ? ` data-more="${esc(label)}" data-less="${esc(less)}"` : ''}>${esc(label)}</button><div id="${id}" class="${wrap}" hidden>${body}</div>`;
   };
 
+  // A reply he could send, folded away. He can change it, copies it, and sends it himself.
+  const suggested = r => {
+    if (!r) return '';
+    const id = `reply-${++folds}`, text = r.kind === 'text';
+    return `<div class="suggested"><button type="button" class="link-btn" aria-expanded="false" data-opens="${id}" data-more="Suggest a reply" data-less="Hide the suggested reply">Suggest a reply</button><div class="reply" id="${id}" hidden>
+      <label for="${id}-text">To ${esc(r.who)}. Change anything you like:</label><textarea id="${id}-text" rows="${Math.min(12, r.text.split('\n').length + Math.ceil(r.text.length / 70))}">${esc(r.text)}</textarea>
+      <div class="set"><button type="button" class="kit-btn" data-copy-from="${id}-text">Copy it</button>${r.href ? ext(r.href, text ? 'Open the text' : 'Open the email', 'link') : ''}</div>
+      <p class="small">${/\[[^\]]+\]/.test(r.text) ? 'Fill in what stands in [brackets]. ' : ''}Nothing is sent from here. Copy it, open the ${text ? 'text' : 'email'}, press Reply and paste.</p></div></div>`;
+  };
+
   // What an action needs, opened in place (action-kit.mjs). The ids match the
   // current page, so a line ticked on one is ticked on the other.
   const kitOf = (kit, id) => kitParts(kit, `kit-${id}`, { esc, tz: meta.timezone, templateLink: e => calendarForm({ ...e, account: e.account || personal }) });
@@ -83,13 +99,13 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
   // it starts hidden here.
   const projects = actions.projects;
   // One he starts on the page is drawn there from these two, under a new id.
-  const BLANK = { id: 'mine-blank', name: '', state: 'kept', at: 0, why: '', about: '', byHand: true, searched: 0, stands: '', written: '', writtenAt: 0, sources: [], open: [], aside: [], done: [], dates: [], stories: [], waiting: [], threads: [], texts: [] };
+  const BLANK = { id: 'mine-blank', name: '', state: 'kept', at: 0, why: '', about: '', byHand: true, searched: 0, stands: '', written: '', writtenAt: 0, sources: [], open: [], aside: [], done: [], dates: [], stories: [], waiting: [], threads: [], texts: [], links: [] };
   const nameOf = p => `<span data-name="${p.id}">${esc(p.name)}</span>`;
   const inProject = id => `<a class="in-project" href="#project-${id}" data-project-link="${id}" hidden>${nameOf(projects.find(p => p.id === id))}</a>`;
   const rename = (p, label) => `<form class="rename" data-rename="${p.id}" hidden><label><span>Name</span><input type="text" maxlength="40" required value="${esc(p.name)}" autocomplete="off"></label><button type="submit" class="kit-btn">${label}</button><button type="button" class="link-btn" data-cancel>Cancel</button></form>`;
   const projectRow = (r, where) => {
     const id = `part-${++boxes}`;
-    return `<li class="row" data-in="${where}">${tick(r, id)}<div><label for="${id}"><span class="what">${esc(r.text)}</span>${r.due ? ` <span class="small">${r.due.date < today ? 'was due' : 'by'} ${esc(dueWords(r.due, today))}</span>` : ''}</label>${r.again ? `<p class="why">${esc(r.again)}</p>` : ''}${r.how ? `<p class="small how">${esc(r.how)}</p>` : ''}${src(r.source)}</div></li>`;
+    return `<li class="row" data-in="${where}">${tick(r, id)}<div><label for="${id}"><span class="what">${esc(r.text)}</span>${r.due ? ` <span class="small">${r.due.date < today ? 'was due' : 'by'} ${esc(dueWords(r.due, today))}</span>` : ''}</label>${r.again ? `<p class="why">${esc(r.again)}</p>` : ''}${r.how ? `<p class="small how">${esc(r.how)}</p>` : ''}${src(r.source)}${gos(r.links)}</div></li>`;
   };
   const projectPage = p => {
     const part = (title, body, more = '') => `<section class="project-part"${more}><h3>${title}</h3>${body}</section>`;
@@ -108,6 +124,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     ${part('Waiting on others', p.waiting.length ? `<ul>${p.waiting.map(w => `<li><p><b>${esc(w.who)}:</b> ${esc(w.what)}</p>${src(w.source)}</li>`).join('')}</ul>` : '<p>Nobody, as far as your mail and texts show.</p>', p.waiting.length || p.stands ? '' : ' hidden')}
     ${part('Finished', '<ul data-rows="done"></ul>', ' data-finished')}</div>
     <div>${p.dates.length ? part('Key dates', `<ul>${p.dates.map(d => `<li><p><b>${esc(dayTitle(d))}:</b> ${esc(d.what)}</p>${src(d.source)}</li>`).join('')}</ul>`) : ''}
+    ${p.links.length ? part('Files and pages', `<div class="open-links">${gos(p.links)}</div>`) : ''}
     ${mail ? part('The emails and texts behind it', `<ul>${p.threads.map(t => `<li><p>${t.href ? ext(t.href, esc(t.subject || '(no subject)')) : esc(t.subject || '(no subject)')}</p><p class="meta"><span class="src">${icon('email')}<span>${esc([t.who, `${plural(t.count, 'email')}, last ${t.when}`].filter(Boolean).join('. '))}</span></span>${tag(t.account)}</p></li>`).join('')}
       ${p.texts.map(t => `<li><p>“${esc(t.text)}”</p><span class="src">${icon('text')}<span>${esc(t.who === 'You' ? `Your text to ${t.chat}` : `Text from ${t.who}`)}, ${esc(t.when)}</span></span></li>`).join('')}</ul>`) : ''}</div>
     <div class="project-end"><button type="button" class="link-btn" data-rename-open="${p.id}">Rename</button><button type="button" class="link-btn" data-choose="done" data-for="${p.id}">This project is finished</button><button type="button" class="link-btn" data-choose="no" data-for="${p.id}">Put it away</button><button type="button" class="link-btn" data-choose="kept" data-for="${p.id}" data-reopen hidden>Open it again</button>${rename(p, 'Save')}
@@ -155,8 +172,8 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     const from = r.who || String(r.source?.label || '').replace(/^(?:Email|Text) from |^Your .*|^On your .*|, [^,]*$/g, '');
     return `<li class="row"${owner(r.account)} data-kind="${kind}" data-group="${esc(group)}" data-place="${++place}" data-when="${r.asked || 0}" data-due="${r.due ? `${r.due.date}T${r.due.time || '24:00'}` : ''}" data-who="${esc(from)}"${r.project ? ` data-project="${r.project}"` : ''}${why ? ' data-aside' : ''}>
       ${tick(r, id)}<div><label for="${id}"><span class="what">${esc(r.text)}</span>${due ? ` <span class="small">${esc(due)}</span>` : ''}</label>
-      ${r.said ? `<p class="said-short">“${esc(r.said)}”</p>` : ''}${[why, r.again].filter(Boolean).map(x => `<p class="why">${esc(x)}</p>`).join('')}${r.how ? `<p class="small how">${esc(r.how)}</p>` : ''}</div>
-      <p class="meta">${src(r.source)}${tag(r.account)}${r.about ? `<span>${esc(r.about)}</span>` : ''}<a class="in-project" hidden></a></p>
+      ${r.said ? `<p class="said-short">“${esc(r.said)}”</p>` : ''}${[why, r.again].filter(Boolean).map(x => `<p class="why">${esc(x)}</p>`).join('')}${r.how ? `<p class="small how">${esc(r.how)}</p>` : ''}${suggested(r.reply)}</div>
+      <p class="meta">${src(r.source)}${gos(r.links)}${enclosed(r.attached)}${tag(r.account)}${r.about ? `<span>${esc(r.about)}</span>` : ''}<a class="in-project" hidden></a></p>
       <div class="acts"><button type="button" class="link-btn put-off"></button><button type="button" class="link-btn move"></button></div></li>`;
   };
   // His own tasks have the same row, filled in by the page.
@@ -165,12 +182,12 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
   const inUse = [...new Set(accounts.map(a => acct(a.email)).map(a => `${a.id}|${a.name}`))].map(x => x.split('|'));
   // Optional, so it is one line until he asks for it (page/sync.js).
   const [repoOwner, repoName] = TICKS.repo.split('/');
-  const keyForm = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({ name: 'Briefing ticks', description: 'Lets the daily briefing save which boxes are ticked. It can write issues and nothing else.', target_name: repoOwner, expires_in: '366', issues: 'write' })}`;
+  const keyForm = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({ name: 'Briefing ticks', description: 'Lets the daily briefing save what you tick and add. It can write issues and nothing else.', target_name: repoOwner, expires_in: 'none', issues: 'write' })}`;
   const syncPart = `
       <div id="sync" data-repo="${esc(TICKS.repo)}" data-title="${esc(TICKS.title)}" hidden>
         <p class="small"><span id="sync-says" role="status"></span> <button type="button" class="link-btn" id="sync-open" aria-expanded="false" aria-controls="sync-setup"></button></p>
         <div id="sync-setup" hidden>
-          <p>You do this once, on one device. A computer is easiest. It takes about three minutes.</p>
+          <p>You do this once, on one device. A computer is easiest. It takes about three minutes. The key does not run out.</p>
           <ol>
             <li><p>Press this button. GitHub opens in a new tab, mostly filled in. Sign in if it asks.</p>${ext(keyForm, 'Open GitHub', 'kit-btn')}</li>
             <li><p>Find <b>Repository access</b>. Choose <b>Only select repositories</b>, then pick <b>${esc(repoName)}</b> from the list.</p></li>
@@ -180,7 +197,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
               <input type="password" id="sync-key" autocomplete="off" spellcheck="false" placeholder="github_pat_…"><button type="button" class="kit-btn" id="sync-save">Save</button>
               <p class="sync-wrong" id="sync-wrong" role="alert"></p></li>
           </ol>
-          <p class="small">The key can only save your ticks. It cannot read your mail or change the briefing. Do not send it to anyone. Have you changed the briefing’s password, or does GitHub say the name is taken? ${ext('https://github.com/settings/personal-access-tokens', 'Delete the old “Briefing ticks” key')} first.</p>
+          <p class="small">The key can only save your ticks, tasks and files. It cannot read your mail or change the briefing. Do not send it to anyone. To stop it, delete it on GitHub. Have you changed the briefing’s password, or does GitHub say the name is taken? ${ext('https://github.com/settings/personal-access-tokens', 'Delete the old “Briefing ticks” key')} first.</p>
         </div>
       </div>`;
   const extra = `<label class="extra" id="task-project-pick" hidden><span>Project</span><select id="task-project"><option value="">All tasks</option></select></label>
@@ -200,10 +217,19 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
   <div class="wrap body">
     ${syncPart}
     <div class="add-task" id="add-task"><button type="button" class="kit-btn" id="own-open" aria-expanded="false" aria-controls="own-form">Add a task</button></div>
-    <form id="own-form" class="own-form" hidden>
+    <form id="own-form" class="own-form" data-calendar="${esc(calendarForm({ title: 'Task', account: personal }))}" hidden>
       <label class="wide"><span id="own-label">What do you want to do?</span><input type="text" id="own-text" maxlength="200" required autocomplete="off" placeholder="For example: order compost"></label>
       <label><span>By which day? (optional)</span><input type="date" id="own-due"></label>
       <label id="own-project-pick" hidden><span>Project</span><select id="own-project"></select></label>
+      <button type="button" class="link-btn" id="own-more" aria-expanded="false" aria-controls="own-extra">Add a time, notes, a link or a file</button>
+      <div class="extra-fields" id="own-extra" hidden>
+        <label><span>What time?</span><input type="time" id="own-time"></label>
+        <label><span>Does it come back?</span><select id="own-repeat"><option value="">Just once</option>${[['day', 'Every day'], ['week', 'Every week'], ['weeks', 'Every two weeks'], ['month', 'Every month'], ['year', 'Every year']].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>
+        <label class="wide"><span>Notes and links</span><textarea id="own-note" maxlength="1200" rows="3" placeholder="Paste a link here and it becomes a button"></textarea></label>
+        <div class="wide"><ul class="file-list" id="own-files"></ul>
+          <label class="kit-btn pick-file"><input type="file" id="own-file" class="vh" multiple>Attach a file or photo</label> <span class="small" id="own-file-says" role="status"></span></div>
+        <label class="cal"><input type="checkbox" id="own-cal"><span>Also put it in my calendar <span class="small">Google Calendar opens, filled in. You press Save there.</span></span></label>
+      </div>
       <div class="set"><button type="submit" class="kit-btn" id="own-save">Add it</button><button type="button" class="link-btn" id="own-cancel">Close</button><button type="button" class="link-btn" id="own-remove" hidden>Remove this task</button></div></form>
     <div id="later-form" class="later-form" role="group" aria-label="Remind me later" hidden>
       <p><b>Take it off my list until:</b> <span class="small" id="later-due"></span></p>
@@ -211,10 +237,11 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
         <label class="small">Another day <input type="date" id="later-day"></label><button type="button" class="kit-btn" id="later-ok" hidden>OK</button><button type="button" class="link-btn" id="later-cancel">Cancel</button></div>
       <p class="small">It comes back by itself that day, or sooner if someone writes to you about it.</p></div>
     <p class="small" id="task-note"></p>
-    <ul id="task-list" data-own="${esc(JSON.stringify({ list: actions.own, gone: [...(sections.ownGone || []), ...(sections.done || []).filter(e => e.kind === 'own').map(e => ({ id: e.id, at: e.at }))].filter(g => !actions.own.some(t => t.id === g.id)) }))}">${actions.groups.flatMap(g => g.rows.map(r => task(r, g.name))).join('')}${actions.aside.map(r => task(r, 'When you can', r.why)).join('')}${actions.done.map(r => task(r, 'When you can')).join('')}</ul>
+    <ul id="task-list" data-own="${esc(JSON.stringify({ list: actions.own, old: sections.oldPieces || [], gone: [...(sections.ownGone || []).map(({ id, at }) => ({ id, at })), ...(sections.done || []).filter(e => e.kind === 'own').map(e => ({ id: e.id, at: e.at }))].filter(g => !actions.own.some(t => t.id === g.id)) }))}">${actions.groups.flatMap(g => g.rows.map(r => task(r, g.name))).join('')}${actions.aside.map(r => task(r, 'When you can', r.why)).join('')}${actions.done.map(r => task(r, 'When you can')).join('')}</ul>
     <p id="task-none" hidden></p>
     <p class="small" id="start-line" hidden>Do several of these belong together? <button type="button" class="link-btn" id="start-first">Start a project</button></p>
     ${ownRow}
+    <template id="icons">${['page', 'app', 'file', 'call', 'email', 'text', 'event'].map(k => `<span data-icon="${k}">${icon(k)}</span>`).join('')}</template>
   </div>
 </div>`;
   // ── search ─────────────────────────────────────────────────────────────────
@@ -242,6 +269,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     const cal = item.calendarSuggestion;
     return [
       href ? ext(href, `Open in ${esc(acct(item.viewThreadAccount || item.account).name)}`, 'link') : '',
+      gos(storyOf(item).links), enclosed(item.attached),
       href && item.missingFrom ? `<span class="small">Sent to ${esc(acct(item.missingFrom).name)}, but only this copy was found.</span>` : '',
       cal && !item.actionKit ? ext(calendarForm({ ...cal, account: personal }), 'Add to calendar', 'link') : ''
     ].join('');
@@ -287,7 +315,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     const same = s.steps.length && s.steps.every(x => x.due && x.due.date === s.steps[0].due?.date && x.due.time === s.steps[0].due?.time);
     const steps = s.steps.length ? `
       <div class="todo"><h4>Action items${same ? ` <span>by ${esc(dueWords(s.steps[0].due, today))}</span>` : ''}</h4>
-        ${s.steps.map(x => `<label>${tick({ ...x, tasks: [] })}<span><span class="what">${esc(x.text)}</span>${!same && x.due ? ` <span class="small">by ${esc(dueWords(x.due, today))}</span>` : ''}</span></label>`).join('')}${kit.button}${kit.panel}</div>` : '';
+        ${s.steps.map(x => `<div class="step"><label>${tick({ ...x, tasks: [] })}<span><span class="what">${esc(x.text)}</span>${!same && x.due ? ` <span class="small">by ${esc(dueWords(x.due, today))}</span>` : ''}</span></label>${x.links?.length || x.reply ? `<div class="step-more">${gos(x.links)}${suggested(x.reply)}</div>` : ''}</div>`).join('')}${kit.button}${kit.panel}</div>` : '';
     const t = trail(item);
     const trailId = `trail-${++folds}`;
     const partOf = projects.find(p => p.stories.includes(item.id));
@@ -340,7 +368,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
       const a = acct(d.account);
       const label = href ? ext(href, `<span class="acct ${a.id}">Open in ${esc(acct(d.viewThreadAccount || d.account).name)}</span>`) : tag(d.account);
       const kit = kitOf(d.actionKit, `dev-${i}`);
-      return `<div${owner(d.account)}${threadsOf(d)}><p>${esc(d.text)} ${label}</p>${kit.button}${kit.panel}</div>`;
+      return `<div${owner(d.account)}${threadsOf(d)}><p>${esc(d.text)} ${label}</p>${gos(d.open)}${kit.button}${kit.panel}</div>`;
     }),
     actions.carriedOn.length ? `<div>${fold(`${plural(actions.carriedOn.length, 'thread')} carried on after you replied`, actions.carriedOn.map(i => {
       const href = gmailThreadUrl(i.viewThreadAccount || i.account, i.viewThreadId);
@@ -360,7 +388,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     ${d.entries.length ? `<div class="events">${d.entries.map(e => `<div class="event"><p class="hours">${esc(e.hours)}</p><h3>${esc(e.title)}</h3>
       ${e.about ? `<p class="small">${esc(e.about)}</p>` : ''}${e.waiting ? '<p class="small">You have not answered this invite.</p>' : ''}
       ${e.clash.length ? `<p class="know"><b>Clash:</b> same time as ${esc(e.clash.join(' and '))}.</p>` : ''}${e.before?.length ? `<p class="know"><b>Before this:</b> ${esc(e.before.join('. '))}.</p>` : ''}${e.note ? `<p class="know">${esc(e.note)}</p>` : ''}
-      ${e.href ? ext(e.href, e.link, 'link') : ''}</div>`).join('')}</div>` : '<p>Nothing on your Google calendars.</p>'}
+      ${e.links?.length ? `<div class="open-links">${gos(e.links)}</div>` : ''}${e.href ? ext(e.href, e.link, 'link') : ''}</div>`).join('')}</div>` : '<p>Nothing on your Google calendars.</p>'}
     ${d.declined.length ? `<p class="small">You said no to: ${esc(d.declined.join(', '))}.</p>` : ''}</section>`).join('');
 
   const missing = gaps(page, email => acct(email).name);
@@ -415,7 +443,9 @@ ${asset('page/page.css')}</style>
 ${taskView}${projectView}${searchView}
   <footer class="wrap">${esc(freshness(page))} Nothing is sent or scheduled for you.<p id="link-pref" hidden></p>${sections.projects ? `<p id="project-on" data-off="${sections.projects.off ? 1 : ''}" data-off-at="${sections.projects.offAt || 0}" hidden>Claude does not suggest projects. <button type="button" class="link-btn">Let it suggest them again</button></p>` : ''}</footer>
 </main>
-<script>${asset('page/sync.js')}
+<script>${appOf}
+${asset('page/sync.js')}
+${asset('page/files.js')}
 ${asset('page/page.js')}</script>
 <script>${linkRoutingJs(personal).replaceAll('</', '<\\/')}</script>
 </body>

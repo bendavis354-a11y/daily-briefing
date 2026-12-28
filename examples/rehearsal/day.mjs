@@ -21,7 +21,7 @@ const SHEET = 'https://docs.google.com/spreadsheets/d/1MadeUpSeedFundBudget00/ed
 
 const thread = (id, box, subject, list, labels = []) => list.map(([when, from, body, extra = {}], i) => ({
   id: `${id}-${i + 1}`, threadId: id, box, from: from === 'me' ? `Ben <${box}>` : from, to: extra.to || (from === 'me' ? list.find(x => x[1] !== 'me')?.[1] || 'office@county.example' : box),
-  subject: i ? `Re: ${subject}` : subject, body, html: extra.html, at: at(when), labels: from === 'me' ? ['SENT'] : ['INBOX', ...labels], replyTo: i ? `${id}-${i}` : ''
+  subject: i ? `Re: ${subject}` : subject, body, html: extra.html, attached: extra.attached, at: at(when), labels: from === 'me' ? ['SENT'] : ['INBOX', ...labels], replyTo: i ? `${id}-${i}` : ''
 }));
 
 export const mail = [
@@ -34,7 +34,7 @@ export const mail = [
     ['2027-03-10T10:30', LENA, 'Quote coming Friday.'],
     ['2027-03-10T18:10', 'me', 'Friday is fine.'],
     ['2027-03-11T09:00', LENA, 'Still on track.'],
-    ['2027-03-12T14:10', LENA, 'Here is the quote: $2,340 for the 4-year plastic, or $1,450 for the 1-year. Do you want the 4-year plastic or the 1-year? Can you confirm by noon Tuesday so I can hold the price? My number is (207) 555-0142.'],
+    ['2027-03-12T14:10', LENA, 'Here is the quote: $2,340 for the 4-year plastic, or $1,450 for the 1-year. Do you want the 4-year plastic or the 1-year? Can you confirm by noon Tuesday so I can hold the price? My number is (207) 555-0142.', { attached: ['Greenhouse quote.pdf'] }],
     ['2027-03-15T17:30', 'me', 'The 4-year plastic, please, at $2,340.']
   ]),
   ...thread('lab', HS, 'Hello from Heart Spring', [['2027-03-15T18:05', 'me', 'Thank you for the quick work. I will call you this week.', { to: 'Nadia Frost <nadia@soillab.example>' }]]),
@@ -54,11 +54,11 @@ export const mail = [
   ]),
   ...thread('grant', HS, 'County soil grant application', [['2027-03-02T16:00', 'me', 'Our application is attached. I understand we will hear by March 31.', { to: 'office@county.example' }]]),
   ...thread('notes', BD, 'Field notes for the spring issue', [['2027-03-11T14:20', 'Coral Dean <office@biodynamics.example>', 'Could you look over the field notes when you have a moment?']]),
-  ...thread('soil', HS, 'Soil test results', [['2027-03-13T11:00', 'Nadia Frost <nadia@soillab.example>', 'Your results are ready. Do you want the lime rate worked out as well?']]),
+  ...thread('soil', HS, 'Soil test results', [['2027-03-13T11:00', 'Nadia Frost <nadia@soillab.example>', 'Your results are ready. Do you want the lime rate worked out as well?', { html: '<p>Your <a href="https://drive.google.com/file/d/1MadeUpSoilResults2027/view">soil results</a> are ready. Do you want the lime rate worked out as well?</p><p><a href="https://soillab.example/">Soil Lab</a> <a href="https://soillab.example/unsubscribe?u=1">Unsubscribe</a></p>' }]]),
   ...thread('potato', HS, 'Your seed potatoes have shipped', [['2027-03-15T08:00', 'Hillside Seed <orders@hillside.example>', 'Your order is on its way and should arrive Thursday. Follow it at https://hillside.example/track/1042']], ['CATEGORY_UPDATES']),
   ...thread('promo', HS, 'Spring sale on pots', [['2027-03-15T07:00', 'Pot Barn <news@potbarn.example>', '20% off everything.']], ['CATEGORY_PROMOTIONS']),
   ...thread('tables', HS, 'Tables for the plant sale', [['2027-03-13T10:00', 'Wes Cole <wes@tables.example>', 'How many tables do you need?'], ['2027-03-15T09:30', 'me', 'Six tables, please.']]),
-  ...thread('photos', ME, 'Photos from the barn raising', [['2027-03-14T19:00', 'June Alder <june@family.example>', 'Here are the photos. Which one should I frame for you?']])
+  ...thread('photos', ME, 'Photos from the barn raising', [['2027-03-14T19:00', 'June Alder <june@family.example>', 'Here are the photos: https://photos.app.goo.gl/MadeUpBarn . Which one should I frame for you?']])
 ];
 
 const text = (id, chat, name, when, words, mine = false) => ({
@@ -137,7 +137,8 @@ export function brief(ref) {
         conversationKeys: ['<plastic-1@mail.example>'], sources: { development: [quote, rosa], assessment: [plan] },
         steps: [
           { id: 'choose-plastic', text: 'Choose 4-year or 1-year plastic with Rosa', dueAt: '2027-03-16T09:00', from: rosa, doneWhen: [{ to: rosa, about: ['4-year', '1-year'] }] },
-          { id: 'answer-lena', text: 'Tell Lena yes or no on the quote', from: quote, byReply: true }
+          { id: 'answer-lena', text: 'Tell Lena yes or no on the quote', from: quote, byReply: true,
+            reply: { to: quote, text: 'Hi Lena,\n\nWe would like the [4-year or 1-year] plastic, please, at the price you quoted. When can you deliver it?\n\nThank you,\nBen' } }
         ],
         questions: [
           { text: 'Do you want the 4-year plastic or the 1-year?', from: quote }, { text: 'Can you confirm by noon Tuesday so I can hold the price?', from: quote },
@@ -154,7 +155,7 @@ export function brief(ref) {
         background: 'Martin wants to move $12,000 left from last year into the seed fund. The board votes Thursday at 7 PM.', development: 'Martin shared the budget this morning and asked which grant rule you meant.',
         assessment: 'Likely to pass. Your grant rule question is the only open objection.', sure: 'Fairly sure. Tomas has not said yes or no.', action: 'Tell Martin which grant rule you meant',
         actionKit: { kind: 'calendar_change', label: 'Fix the call time', event: { title: 'Board call and seed fund vote', start: '2027-03-18T19:00:00-04:00' }, change: { end: '2027-03-18T20:30:00-04:00' } }, conversationKeys: ['<fund-1@mail.example>'],
-        sources: { background: [board], development: [budget] }, steps: [{ id: 'grant-rule', text: 'Tell Martin which grant rule you meant', from: budget, byReply: true }, { id: 'call-end', text: 'Make the call end at 8:30 in your calendar', from: budget, doneWhen: [{ calendar: 'changed' }] }],
+        sources: { background: [board], development: [budget] }, steps: [{ id: 'grant-rule', text: 'Tell Martin which grant rule you meant', from: budget, byReply: true, links: [ref('Seed fund budget')] }, { id: 'call-end', text: 'Make the call end at 8:30 in your calendar', from: budget, doneWhen: [{ calendar: 'changed' }] }],
         questions: [{ text: 'Ben, which grant rule did you mean?', from: budget }, { text: 'Any concerns to me by 6 on Wednesday, please.', from: budget }, { text: 'Does Thursday at 7 work for the call?', from: ref('Does Thursday at 7'), answered: ref('Thursday at 7 works') }],
         people: [
           { name: 'Martin', view: 'for it, at $12,000.', from: ref('move $12,000') }, { name: 'Joan', view: 'for it.', from: ref('I am for this') },

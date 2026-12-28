@@ -9,6 +9,7 @@
  */
 import { conversationIndex } from './tasks.mjs';
 import { isBulkSender } from './continuity.mjs';
+import { linkNames } from './links.mjs';
 import { displayName, eventKey, groupTexts, hasWords, isTapback } from './refs.mjs';
 import { settledMark, unescapeHtml } from './thread-digest.mjs';
 import { clockAt, spokenWhen } from './when.mjs';
@@ -56,7 +57,7 @@ export function buildUpdate({ last, conversations = [], texts = [], upcoming = [
   const { brief } = last;
   const index = conversationIndex(conversations);
   const tag = m => { const t = tagOf(m); return t ? `[${t}] ` : ''; };
-  const line = m => `- ${tag(m)}${spokenWhen(m.internalDate, now.getTime())}, ${m.fromMe ? 'BEN' : displayName(m.from)}${m.isAside ? ' [forward or note to self]' : ''}${m.attachments?.length ? ` [attached: ${m.attachments.join(', ')}]` : ''}${m.body ? '' : ' [preview only]'}: ${oneLine(textOf(m), 1500)}`;
+  const line = m => `- ${tag(m)}${spokenWhen(m.internalDate, now.getTime())}, ${m.fromMe ? 'BEN' : displayName(m.from)}${m.isAside ? ' [forward or note to self]' : ''}${m.attachments?.length ? ` [attached: ${m.attachments.join(', ')}]` : ''}${linkNames(m, tagOf)}${m.body ? '' : ' [preview only]'}: ${oneLine(textOf(m), 1500)}`;
   const since = at => Date.parse(at || last.writtenAt) || 0;
   const changed = {}, told = new Set();
   let news = 0;
@@ -124,7 +125,7 @@ export function buildUpdate({ last, conversations = [], texts = [], upcoming = [
     for (const [chat, fresh] of chats) {
       const first = chat.messages.indexOf(fresh[0]);
       out.push(`### ${chat.name}`, `key: ${chat.key}${chat.people > 1 ? ` | group of ${chat.people + 1}` : ''}${mark(chat.key)}`,
-        ...chat.messages.slice(Math.max(0, first - 3)).map(m => `- ${chat.messages.indexOf(m) < first ? '(earlier) ' : ''}${tag(m)}${spokenWhen(Date.parse(m.date), now.getTime())}, ${m.is_from_me ? 'BEN' : m.sender_name || m.handle}: ${oneLine(m.text, 500) || '(no words)'}`), '');
+        ...chat.messages.slice(Math.max(0, first - 3)).map(m => `- ${chat.messages.indexOf(m) < first ? '(earlier) ' : ''}${tag(m)}${spokenWhen(Date.parse(m.date), now.getTime())}, ${m.is_from_me ? 'BEN' : m.sender_name || m.handle}${linkNames(m, tagOf)}: ${oneLine(m.text, 500) || '(no words)'}`), '');
     }
   }
   if (calendar.length) out.push('## Calendar changes', '', ...calendar.map(c => `- ${c}`), '');

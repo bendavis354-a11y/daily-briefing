@@ -11,7 +11,8 @@
  *   4. appends each item's `memory` to /tmp/briefing-state-update.json so
  *      run-state-update.mjs persists storylines for tomorrow's run.
  *
- * No reply drafting: items link Ben to the source thread only.
+ * Suggested wording for a reply has one place, the `reply` of a step (stories.mjs). It is
+ * shown to be copied; nothing here sends or saves it.
  *
  * Usage: node src/merge-narrative.mjs [/tmp/brief.json]
  */
@@ -20,6 +21,7 @@ import { contradictions } from './thread-digest.mjs';
 import { resolveStories } from './stories.mjs';
 import { buildWatch } from './proof.mjs';
 import { fillUp, restore } from './keep.mjs';
+import { takeRelated } from './own.mjs';
 import { resolveProjects } from './projects.mjs';
 import { signKey } from './update-digest.mjs';
 import { EVENTS_FILE, KINDS, SOURCES_FILE, resolveKit } from './action-kit.mjs';
@@ -70,8 +72,8 @@ brief.items.forEach((item, i) => {
   if (!STATUSES.includes(item.status)) fail(`${at}: status "${item.status}" not one of ${STATUSES.join('/')}`);
   if (item.status === 'action_required' && !item.action) fail(`${at}: status is action_required but "action" is empty`);
   if (item.calendarSuggestion && !item.calendarSuggestion.title) fail(`${at}.calendarSuggestion: needs "title"`);
-  // Hard rule: no drafted replies anywhere in the brief.
-  if (item.actions || item.replyDraft || item.body) fail(`${at}: reply drafts / action buttons are not permitted — items link to the thread only`);
+  // Wording for a reply belongs in a step's `reply`, where it is checked against the thread.
+  if (item.actions || item.replyDraft || item.body) fail(`${at}: reply drafts / action buttons do not go here. Suggested wording belongs in the "reply" of a step, everything else in "actionKit"`);
 });
 
 // Priority runs 5 = most urgent; the page sorts descending. On 10/09 the scale
@@ -154,8 +156,8 @@ for (const entry of [...brief.items, ...(brief.otherDevelopments || [])]) {
   const hit = (entry.viewThreadId && known.find(k => k.threadIds.includes(entry.viewThreadId))) ||
     known.find(k => k.names.some(n => keys.includes(n)));
   if (!hit?.links.viewThreadId) continue;
-  const { home, files, ...links } = hit.links;
-  Object.assign(entry, links, files.length ? { files } : {});
+  const { home, files, best, attached, ...links } = hit.links;
+  Object.assign(entry, links, files.length ? { files } : {}, attached?.length ? { attached } : {});
 }
 
 // ── Stories: sources, questions, steps and the trail (see stories.mjs) ───────
@@ -173,6 +175,8 @@ if (fs.existsSync(refsPath)) {
     done.warnings.forEach(w => console.warn(`WARN ${w}`));
     briefing.sections.projects = done.projects;
   }
+  // The email behind a task of his own goes on the page and into the memory.
+  errors.push(...takeRelated(brief.related, briefing.sections?.todos || [], evidence, known));
   if (errors.length) fail(`the evidence does not check out:\n  ${errors.join('\n  ')}`);
 }
 
@@ -206,6 +210,7 @@ try {
     conversationKeys: it.conversationKeys || []
   }));
   update.projects = briefing.sections?.projects;
+  for (const t of briefing.sections?.todos || []) if (t.help) Object.assign(update.todos?.find(x => x.id === t.id) || {}, { help: t.help });
   update.kind = run.kind || 'full';
   update.schedule = run.schedule;
   update.writtenAt = run.generatedAt;

@@ -41,12 +41,12 @@ node src/run-kind.mjs
 If whoever started this run asked for a full briefing, pass `--full`.
 
 ## CRITICAL RULES
-- **Never draft, suggest, or pre-write any reply or response.** No suggested
-  wording, no reply templates, no compose links. Every item links Ben to the
-  source thread; he composes his own responses. (The merge step rejects briefs
-  containing drafts.)
-- Do not send emails, create Gmail drafts, or create calendar events. Calendar
-  suggestions are links Ben clicks to review.
+- **Suggested wording has one place: the field `reply`**, described under "Suggested
+  replies" below. The page folds it away, and Ben copies it if he likes it. Anywhere else,
+  in `action`, `actionKit`, `assessment` or `memory`, never write words for him to send. If
+  whoever started this run says to write no draft replies, leave `reply` out everywhere.
+- Never send an email or text, never create a draft in Gmail, and never create, change
+  or answer a calendar event. Calendar suggestions are links Ben clicks to review.
 - Do not push to `main`. Publish only with the STEP 5 scripts, which write to
   `claude/briefing`.
 - Never commit plaintext briefing content, memory, tokens, or private email data.
@@ -236,7 +236,7 @@ Style: neutral, declarative, TERSE — a briefing, not prose. Hard brevity rules
 - Write dates as "Jan 4" or "Mon Jan 4", never 4/1 or 1/4, in `memory` too.
 - Cut filler ("currently", "in order to", "it appears that"). Sentence
   fragments are acceptable. Every word must earn its place.
-No first-person chattiness, no exclamation points, no drafted replies anywhere.
+No first-person chattiness, no exclamation points, and no wording for replies outside `reply`.
 Give every item with an `action` an `actionKit` when something can be opened, rung,
 copied or ticked off: read `prompts/action-kits.md`. The merge step checks each one.
 
@@ -244,7 +244,7 @@ copied or ticked off: read `prompts/action-kits.md`. The merge step checks each 
 time/meeting. Reuse item `id`s from `storylines` when continuing coverage;
 new items get new slugs. 3–6 items, max 12 other developments.
 
-Links are not yours to write. Give `conversationKeys` on every item and every
+Addresses are not yours to write. Give `conversationKeys` on every item and every
 entry in `otherDevelopments`; the merge step points each at its thread in the
 account it was sent to, so Ben answers from the right address. `account` is that
 same account, not the inbox where you happened to read it.
@@ -255,8 +255,8 @@ whichever app it arrived in, with where each fact came from. It needs the fields
 below. All are optional, so leave one out rather than guess.
 
 `threads.md` gives every message a short name in square brackets: `e12` an email,
-`t3` a text, `c2` a calendar event, `k4` an open action item. Cite those names.
-The merge step turns them into "Email from Lena Ortiz, Friday 2:10 PM" with a link
+`t3` a text, `c2` a calendar event, `k4` an open action item, `l5` a link in one of
+them. Cite those names. The merge step turns them into "Email from Lena Ortiz, Friday 2:10 PM" with a link
 and rejects a name that does not exist.
 
 The names, dates and amounts in these examples are invented; never carry them into
@@ -316,6 +316,55 @@ Beside `items`:
 - Only Google calendars are read here, and he may keep others. Never write that
   he is free.
 
+#### The best link
+Each story, step and event already opens the email, text or event it came from. Often what
+Ben needs next is somewhere else: the file being worked on, a form, or a page in the
+software a job is run in. `threads.md` lists those after a message:
+`[links: l3 2027 Budget (Google Sheet); l4 View task (JobTread)]`.
+```json
+"links": ["l3"]
+```
+- It goes on an item (at most 3), a step, an entry in `otherActions` or in
+  `otherDevelopments` (1 each), and a project (see below).
+- **Leave it out and the page chooses**: the newest file or software page in that thread,
+  and nothing if there is none. That is right most of the time.
+- Name one when another link serves him better: the form to fill in rather than the
+  budget, the current version rather than last month's, a web page that is the point of
+  the message. Ask what he would open first to do this one thing.
+- `[]` when the page would choose one that does not help. The email alone is often best.
+- Only names from `threads.md`. The merge step refuses a written-out address. Never guess
+  where a file might be.
+- A notice from other software (a task, a comment, a file to approve) counts like a message
+  from the person who caused it: say who wants what, and link the page in that software.
+
+#### Suggested replies
+```json
+"reply": { "to": "e12", "text": "Hi Omar,\n\nThe first week of April works well. We would like [number] benches. What would that cost?\n\nBen" }
+```
+On a step or an entry in `otherActions` that a message from him would finish. The page
+folds it under "Suggest a reply". He changes it, copies it, and sends it himself.
+- `to` is the message it answers. The merge step refuses one he has answered since.
+- **Decide nothing for him.** Whatever is his to say stands in [brackets]: a yes or no, an
+  amount, a number, a day, a name. Never agree, promise, decline or apologize in his name
+  unless the gathered mail shows that he already has.
+- Use only facts from the thread, his calendar or his memory lines. Answer everything they
+  asked, in as few words as he would use: mostly 2 to 5 short sentences, never over 900 characters.
+- Write as he writes to that person: look at his own messages in the thread for the
+  greeting, the length and how he signs. A text is one or two lines without a signature.
+- Leave it out when a phone call is better, when it is only "yes" or "thanks", when the
+  matter is delicate (grief, a quarrel, health, law, someone's job), and for anything that
+  asks for a password, a payment or personal details. Three or four a day are plenty.
+
+#### His own tasks
+"Tasks Ben added himself" shows his words, notes and files, and an id such as `own-k3x`.
+When an email, a text or an event is plainly about one of them, say so beside `items`:
+```json
+"related": [{ "task": "own-k3x", "from": "e12", "links": ["l3"] }]
+```
+The page then shows "See: Email from ..." under his task. `links` is optional and works as
+above. Only when it is plain: leave out what merely shares a word. It is remembered, so
+name it again only if a better message has come in.
+
 #### Projects
 A project is a piece of work with an end that runs across several emails, texts or dates:
 redoing the greenhouse, a grant from application to report. Ben decides what is one. You
@@ -357,6 +406,9 @@ those he keeps, those he has not answered, and those he does not want.
 - `waiting`: what others owe, each from the message that shows it. What waits on Ben is a
   step or an entry in `otherActions`; the page lists those by itself.
 - `dates`: only what someone set or a message states. Events among the parts are added.
+- `links`: the page gathers the files and software pages of a project's mail by itself. Name
+  here what it cannot know: a file from another thread, or a web page the work rests on. At
+  most 8 are shown, those you name first. `remove` takes one out for good: `"remove": ["l3"]`.
 - It stays on the page for days, so write "Mar 18", never "Thursday" or "tomorrow".
 - One marked NEW must be in `projects`, even as only `{ "id": "greenhouse" }` if every line
   of it still holds. `stands`, `waiting` and `dates` each replace the old one when given. The

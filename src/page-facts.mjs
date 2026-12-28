@@ -10,7 +10,9 @@
 import { quietReason } from './asks.mjs';
 import { eventKey } from './refs.mjs';
 import { openAs, gmailThreadUrl } from './home-account.mjs';
-import { buildProjects } from './projects.mjs';
+import { linkOut } from './links.mjs';
+import { ownWords } from './own.mjs';
+import { buildProjects, label } from './projects.mjs';
 import { addDays, clock, clockAt, daysBetween, dayWord, localDate, localTime, longDay, spokenWhen, weekday, weekdayShort } from './when.mjs';
 
 const noRe = s => String(s || '').replace(/^((re|fwd?|fw)\s*:\s*)+/i, '').trim();
@@ -116,7 +118,8 @@ export function buildWeek(briefing, personal = '') {
       d.entries.push({
         sort: e.allDay ? '' : localTime(ms(e.start)), time: e.allDay ? 'All day' : clockAt(ms(e.start)), text: `${clash.length && (waiting || clash.every(x => x.benResponse !== 'needsAction' && ms(x.start) <= ms(e.start))) ? 'Clash: ' : ''}${titleOf(e)}`, before: [], hours: hours(e), title: titleOf(e),
         about: [listNames(e.who || []), place(e.location)].filter(Boolean).join(', '), waiting, clash: clash.map(titleOf), note: notes[eventKey(e)] || '',
-        account: e.openAccount || e.calendarId || '', href: openAs(e.openAccount, e.htmlLink), link: waiting ? 'Answer in Calendar' : 'Open in Calendar'
+        account: e.openAccount || e.calendarId || '', href: openAs(e.openAccount, e.htmlLink), link: waiting ? 'Answer in Calendar' : 'Open in Calendar',
+        links: (e.links || []).slice(0, 3).map(l => linkOut({ ...l, account: e.openAccount }))
       });
     }
   }
@@ -144,7 +147,7 @@ export function buildWeek(briefing, personal = '') {
     if (!s.steps.length) deadline(s.due, item.title, [], item.account);
   }
   for (const step of brief?.extraSteps || []) deadline(step.due, step.text, [], step.account);
-  for (const t of ownTasks(sections, meta.date)) if (t.due && !t.doneAt && !(t.until > meta.date)) deadline({ date: t.due, time: '' }, t.text, [], personal);
+  for (const t of ownTasks(sections, meta.date)) if (t.due && !t.doneAt && !(t.until > meta.date)) deadline({ date: t.due, time: t.time || '' }, t.text, [], personal);
 
   for (const d of days) d.entries.sort((a, b) => a.sort.localeCompare(b.sort));
   return days;
@@ -152,11 +155,12 @@ export function buildWeek(briefing, personal = '') {
 
 // ── what he added himself ────────────────────────────────────────────────────
 /** His own tasks, open and lately done. The page draws them itself, together with those added since (page.js). */
-export function ownTasks(sections, today) {
+export function ownTasks(sections, today, now = Date.now()) {
+  const help = t => (t.help ? { help: { label: label(t.help, now), href: t.help.href, kind: t.help.kind, links: (t.help.links || []).map(linkOut) } } : {});
   const later = t => sections.later?.[t.id] || t.later;
   return [
-    ...(sections.todos || []).filter(t => t.origin === 'own' && t.status !== 'completed').map(t => ({ id: t.id, text: t.text, due: t.due || '', project: t.project || '', made: ms(t.addedAt), on: t.saidAt || 0, ...(later(t) ? { until: later(t).until, put: later(t).on } : {}) })),
-    ...(sections.done || []).filter(e => e.kind === 'own' && daysBetween(localDate(e.at), today) < DONE_DAYS).map(e => ({ id: e.id, text: e.text, due: e.due || '', project: e.project || '', made: e.asked || e.at, doneAt: e.at }))
+    ...(sections.todos || []).filter(t => t.origin === 'own' && t.status !== 'completed').map(t => ({ id: t.id, text: t.text, ...ownWords(t), ...help(t), made: ms(t.addedAt), on: t.saidAt || 0, ...(later(t) ? { until: later(t).until, put: later(t).on } : {}) })),
+    ...(sections.done || []).filter(e => e.kind === 'own' && daysBetween(localDate(e.at), today) < DONE_DAYS).map(e => ({ id: e.id, text: e.text, ...ownWords(e), made: e.asked || e.at, doneAt: e.at }))
   ];
 }
 
@@ -173,7 +177,7 @@ export function buildActions(briefing, personal = '') {
   const cover = threads => { for (const t of threads) for (const k of [t.key, ...t.aliases]) coveredThreads.add(k); };
 
   const todos = sections.todos || [];
-  const open = todos.filter(t => t.status !== 'completed' && t.origin !== 'own'), own = ownTasks(sections, today);
+  const open = todos.filter(t => t.status !== 'completed' && t.origin !== 'own'), own = ownTasks(sections, today, now);
   const byStory = new Map();
   // A step taken from the newest message of a chat is what that chat's to-do asks.
   const answers = (step, t) => Boolean(step.thread) && [t.conversationKey, ...(t.aliases || [])].includes(step.thread) && step.asked >= ms(t.askedAt);
@@ -215,6 +219,8 @@ export function buildActions(briefing, personal = '') {
   const again = x => (x ? `${x.byHand ? `You ticked an earlier request here ${spokenWhen(x.at, now)}` : `An earlier request here is done (${x.how})`}. This message is newer.` : '');
   // The page counts a tick from when a thing was asked. That tick was for something else.
   const newer = (x, at) => (x ? Math.max(at, x.last + 1) : at);
+  // One button: the file or the software it is about. The email itself is always there.
+  const firstLink = (t, thread) => (t.links?.length ? t.links : thread?.links || []).slice(0, 1).map(linkOut);
   const mail = (t, thread) => {
     const at = ms(t.askedAt || t.addedAt || t.date);
     const who = thread?.senderName || thread?.senderEmail || t.askedBy || '';
@@ -238,7 +244,7 @@ export function buildActions(briefing, personal = '') {
     const look = text
       ? { who: from || '', text: from ? `Answer ${from}’s text` : t.text, source: { kind: 'text', label: [t.context ? `“${clip(t.context, 110)}”` : '', at ? spokenWhen(at, now, { allDay: true }) : ''].filter(Boolean).join(' '), href: '' } }
       : t.origin === 'calendar' ? { who: '', text: t.text, source: { kind: 'event', label: 'From your calendar', href: '' } } : mail(t, thread);
-    loose.push({ id: t.id, wanted: t.wanted, ...look, due: null, tasks: [], story: '', byReply: true, thread: t.conversationKey || '', aliases: [...(t.aliases || thread?.aliases || []), ...(from ? [`imsg:name:${from}`] : [])], quiet: quietReason(t, thread, now, mine), asked: newer(newest, at), high: t.priority === 'high', account: t.account || (text ? personal : ''), at, again: again(newest) });
+    loose.push({ id: t.id, wanted: t.wanted, ...look, due: null, tasks: [], story: '', byReply: true, thread: t.conversationKey || '', aliases: [...(t.aliases || thread?.aliases || []), ...(from ? [`imsg:name:${from}`] : [])], links: firstLink(t, thread), attached: t.attached || thread?.attached || [], quiet: quietReason(t, thread, now, mine), asked: newer(newest, at), high: t.priority === 'high', account: t.account || (text ? personal : ''), at, again: again(newest) });
     if (t.conversationKey && !(back && thread?.again)) cover([{ key: t.conversationKey, aliases: t.aliases || thread?.aliases || [] }]);
   }
   // Mail reported under "Good to know" is on the page already.
@@ -250,7 +256,7 @@ export function buildActions(briefing, personal = '') {
     if (i.status !== 'waiting_on_ben' || i.settled || names.some(k => coveredThreads.has(k)) || (subject.length >= 8 && subjects.has(subject))) continue;
     subjects.add(subject);
     cover([{ key: i.conversationKey, aliases: i.aliases || [] }]);
-    loose.push({ id: `todo-${i.conversationKey}`, wanted: i.wanted, ...mail(i, i), due: null, tasks: [], story: '', byReply: true, thread: i.conversationKey, aliases: i.aliases || [], quiet: quietReason(i, i, now, mine), asked: newer(i.again, ms(i.askedAt || i.date)), high: false, account: i.account, at: ms(i.askedAt || i.date), again: again(i.again) });
+    loose.push({ id: `todo-${i.conversationKey}`, wanted: i.wanted, ...mail(i, i), due: null, tasks: [], story: '', byReply: true, thread: i.conversationKey, aliases: i.aliases || [], links: firstLink(i), attached: i.attached || [], quiet: quietReason(i, i, now, mine), asked: newer(i.again, ms(i.askedAt || i.date)), high: false, account: i.account, at: ms(i.askedAt || i.date), again: again(i.again) });
   }
   const aboutRow = (x, r) => x.task === r.id || (x.thread && [r.thread, ...r.aliases].includes(x.thread));
   // His own word outranks the reasons: what he moved back to his list stays there.

@@ -138,6 +138,26 @@ h1, h2, h3, p, b, label, .what, .src, .toggle, .in-project { overflow-wrap: anyw
 .src { display: inline-flex; align-items: flex-start; gap: 7px; font-size: 15px; line-height: 1.35; color: var(--muted); }
 .src a { color: inherit; text-decoration-color: var(--line); }
 .src a:hover { color: var(--ink); }
+/* What it is worked on in: a file, other software, a web page or a call. */
+.open-link { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--link); font-size: 15px; font-weight: 600; line-height: 1.35; text-align: left; text-decoration: underline; text-underline-offset: 4px; overflow-wrap: anywhere; }
+.open-link:hover { color: var(--ink); }
+.open-link > span { min-width: 0; }
+.open-links { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.project-part .open-links { flex-direction: column; align-items: flex-start; }
+.extras { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin-top: 2px; }
+.own-note { flex-basis: 100%; font-size: 16px; white-space: pre-line; }
+.own-note .open-link { min-height: 32px; vertical-align: middle; }
+.photo { flex-basis: 100%; display: block; width: auto; max-width: min(100%, 520px); max-height: 70vh; margin: 4px 0 10px; border-radius: 6px; object-fit: contain; object-position: left; }
+/* A reply he could send: his to change, copy and send himself. */
+.reply { display: flex; flex-direction: column; gap: 8px; max-width: 640px; margin: 2px 0 10px; font-size: 16px; }
+.reply label { display: block; min-height: 0; padding: 0; font-size: 15px; font-weight: 600; }
+.reply textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); font: inherit; resize: vertical; }
+.reply .set { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; }
+.reply .kit-btn { border: 0; }
+.step-more { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 24px; margin: -8px 0 4px 33px; }
+.step-more .suggested, .step-more .reply { flex: 0 1 auto; min-width: 0; }
+.step-more .suggested:has([aria-expanded="true"]) { flex-basis: 100%; }
+.step:has(.tick:checked) .suggested, .row:has(.tick:checked) .suggested { display: none; }
 .todo { background: var(--action); border-radius: 6px; padding: 14px 18px 10px; }
 .todo h4 { font-size: 15px; font-weight: 700; }
 .todo h4 span { font-weight: 500; }
@@ -237,6 +257,8 @@ footer { box-sizing: content-box; padding: 0 var(--pad) 40px; font-size: 15px; c
 .why { margin-top: 3px; font-size: 15px; font-weight: 600; color: var(--label); }
 .meta { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 3px; font-size: 15px; color: var(--muted); }
 .row .meta .src { margin-top: 0; }
+.meta .open-link { min-height: 32px; }
+.meta:has(.open-link) { align-items: center; }
 .acts { display: flex; gap: 0 22px; }
 .acts .link-btn { min-height: 30px; font-size: 15px; font-weight: 600; white-space: nowrap; }
 @media (max-width: 799px) { .acts .link-btn { min-height: 44px; } }
@@ -249,8 +271,18 @@ footer { box-sizing: content-box; padding: 0 var(--pad) 40px; font-size: 15px; c
 .own-form label { flex: 1 1 200px; min-width: 0; font-size: 15px; font-weight: 600; }
 .own-form .wide { flex-basis: 100%; }
 .own-form label > span { display: block; margin-bottom: 3px; }
-.own-form input, .own-form select, .own-form textarea, .later-form input { width: 100%; min-width: 0; height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); font: inherit; font-size: 16px; }
+.own-form input:not(.vh), .own-form select, .own-form textarea, .later-form input { width: 100%; min-width: 0; height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); font: inherit; font-size: 16px; }
 .own-form textarea { height: auto; padding: 9px 10px; resize: vertical; }
+.own-form .small { font-weight: 400; }
+.own-form #own-file-says { display: block; margin-top: 6px; }
+.own-form #own-file-says:empty { display: none; }
+.own-form > .link-btn { flex-basis: 100%; }
+.extra-fields { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
+.own-form .pick-file { display: inline-flex; flex: none; cursor: pointer; }
+.pick-file:focus-within { outline: 3px solid var(--link); outline-offset: 2px; }
+.file-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; font-size: 16px; }
+.own-form .cal { flex-basis: 100%; display: flex; align-items: flex-start; gap: 10px; }
+.own-form .cal input { flex: none; width: 21px; height: 21px; margin: 0; }
 .own-form .set, .later-form .set { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
 .own-form .small, .later-form > p { flex-basis: 100%; }
 #own-remove { margin-left: auto; }
@@ -358,6 +390,6 @@ mark { background: #F6E3AE; color: inherit; border-radius: 2px; }
 #toast button { min-height: 44px; border: 0; background: none; color: inherit; text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) { .chevron { transition: none; } }
 @media print {
-  .places, .check, .group-tools, .tools, .pick, .acts, .add-task, .own-form, .later-form, #start-line, .chevron, .link-btn, .week, .kit, .kit-open, .plans, #sync, #link-pref { display: none; }
+  .suggested, .places, .check, .group-tools, .tools, .pick, .acts, .add-task, .own-form, .later-form, #start-line, .chevron, .link-btn, .week, .kit, .kit-open, .plans, #sync, #link-pref { display: none; }
   .inside[hidden], #view-tasks[hidden] { display: block !important; }
 }

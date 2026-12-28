@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import { rehearse } from '../examples/rehearsal/run.mjs';
 import { HS, brief, updateBrief } from '../examples/rehearsal/day.mjs';
 import { keepRecord } from './done.mjs';
-import { holds, ownLines, putOff, takeLater, takeOwn } from './own.mjs';
+import { holds, oldPieces, ownLines, ownWords, putOff, takeLater, takeOwn, takeRelated } from './own.mjs';
 import { projectLines, resolveProjects, startProjects } from './projects.mjs';
 import { applyTicks, readTicks } from './ticks.mjs';
 import { dedupeTasks, retainTasks } from './tasks.mjs';
@@ -57,6 +57,34 @@ await check('it does not age, is not merged with another, and does not push othe
   assert.strictEqual(retainTasks([old, twin], now).length, 2);
   const many = Array.from({ length: 60 }, (_, i) => ({ id: `t${i}`, text: `x${i}`, status: 'open', addedAt: now.toISOString() }));
   assert.strictEqual(retainTasks([old, twin, ...many], now).length, 62);
+});
+
+const file = { id: 'fabc123', name: 'fence.jpg', type: 'image/jpeg', size: 90000 };
+await check('a time, notes, files and coming back stay with it, and can be taken away again', () => {
+  const tasks = [], full = { ...compost, time: '15:00', repeat: 'week', note: 'Ask Wes\nhttps://a.example/x', files: [{ ...file, extra: 1 }] };
+  takeOwn(tasks, new Map([['own-a1', full]]), { files: new Map([['fabc123', [11, 12]]]), now });
+  assert.deepStrictEqual([tasks[0].time, tasks[0].repeat, tasks[0].note, tasks[0].files], ['15:00', 'week', full.note, [{ ...file, parts: [11, 12] }]]);
+  has(ownLines(tasks, { about: '2027-03-16', now }).join('\n'), /- Order compost \(by Fri, Mar 19, 3 PM, every week\) — his note: "Ask Wes https:\/\/a\.example\/x" \[he attached: fence\.jpg\], added [^\n]* \[own-a1\]/);
+  takeOwn(tasks, new Map([['own-a1', { ...compost, on: compost.on + 1 }]]), { now });
+  assert.deepStrictEqual(['time', 'repeat', 'note', 'files'].filter(k => k in tasks[0]), []);
+  assert.deepStrictEqual(ownWords({ due: '', time: '15:00', repeat: 'week', files: [{ id: '../x' }] }), { due: '', project: '' }, 'without a day it has no time, and only a real file is one');
+});
+await check('the pieces of a file are given up once nobody needs them', () => {
+  const tasks = []; takeOwn(tasks, new Map([['own-a1', { ...compost, files: [file] }]]), { files: new Map([['fabc123', [11, 12]]]), now });
+  const gone = takeOwn(tasks, new Map([['own-a1', { gone: true, on: +now }]]), { now });
+  assert.deepStrictEqual(gone, [{ id: 'own-a1', at: +now, parts: [11, 12] }]);
+  assert.deepStrictEqual(oldPieces(gone, [], [], now), [], 'he may still press Undo');
+  const later = new Date(+now + 3 * DAY), same = { id: 'own-a1x20270326', origin: 'own', files: [{ ...file, parts: [11, 12] }] };
+  assert.deepStrictEqual([oldPieces(gone, [], [], later), oldPieces(gone, [], [same], later)], [[11, 12], []], 'the next one of a task that comes back has the same file');
+  const done = [{ id: 'own-b2', kind: 'own', at: +now, files: [{ ...file, parts: [13] }] }];
+  assert.deepStrictEqual([oldPieces([], done, [], later), oldPieces([], done, [], new Date(+now + 40 * DAY))], [[], [13]]);
+});
+await check('a brief can name the email his task is about, and nothing that is not there', () => {
+  const refs = { e1: { kind: 'email', thread: '<c@x>', who: 'Gus Ames', at: 5, links: ['l1'] }, l1: { kind: 'link', opens: 'file', url: 'https://a.example/q', title: 'Prices', app: 'Dropbox', account: '' } };
+  const tasks = () => [{ id: 'own-a1', origin: 'own', status: 'open', text: 'Order compost' }], links = [{ names: ['<c@x>'], links: { viewThreadAccount: HS, viewThreadId: 't9' } }];
+  const t = tasks(); assert.deepStrictEqual(takeRelated([{ task: 'own-a1', from: 'e1' }], t, { refs, threads: {} }, links), []);
+  assert.deepStrictEqual([t[0].help.who, t[0].help.links.map(l => l.title), /t9/.test(t[0].help.href)], ['Gus Ames', ['Prices'], true]);
+  has(takeRelated([{ task: 'own-zz', from: 'e9', links: ['l7'] }], tasks(), { refs, threads: {} }).join('\n'), /"own-zz" is not one of the tasks[\s\S]*"e9" is not a message[\s\S]*"l7" is not one of the links/);
 });
 
 // ── remind me later ──────────────────────────────────────────────────────────

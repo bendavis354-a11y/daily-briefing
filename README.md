@@ -162,8 +162,9 @@ GitHub key and pasting it, once, on one device. From then on:
 - `src/page/sync.js` keeps his ticks, undos, moves and checklists in the text of one
   locked GitHub issue of this repository, encrypted with the briefing's password. The
   key is in the same encrypted text, so his other devices need only the password.
-- The key can write issues of this repository and nothing else. It lasts a year; the
-  page says when it has run out. Deleting it on GitHub stops the sharing at once.
+- The key can write issues of this repository and nothing else. The form it opens on GitHub
+  is filled in with "No expiration", so it is made once. If GitHub or he ends it, the page
+  says so. Deleting it on GitHub (Settings, Developer settings) stops the sharing at once.
 - `src/ticks.mjs` reads the issue at the start of every run, before anything is written.
   An "Undo" keeps open what was ticked for him by mistake. If the issue cannot
   be read, the run uses the ticks it read last and prints a `WARN` line.
@@ -173,6 +174,23 @@ GitHub key and pasting it, once, on one device. From then on:
   and its earlier versions, and the key is in there. So first delete the old key on GitHub
   (Settings, Developer settings, Fine-grained tokens, "Briefing ticks"), then delete the
   old issue. Closing it is not enough.
+
+### Links and suggested replies
+
+`src/links.mjs` finds the links in every email, text and event, drops what nobody opens for
+the work (unsubscribe, social media, logos), and names the file or software behind the rest:
+Google files, Dropbox, SharePoint, DocuSign, Zoom, and building software such as Procore,
+Buildertrend or JobTread. A new one is a line in its list.
+
+- **Beside each step, story and project** stands the email, text or event it came from, and
+  the file or software page to work on, if there is one. Claude can choose a better link or
+  none (`links` in the brief), but only one that was in the mail: no address can be made up.
+- **Other software needs no connection for this.** Its notification emails carry the link to
+  the exact task or file, and that is what the page opens.
+- **Suggest a reply**, folded under a step, holds a few sentences to change and copy. What is
+  his to decide stands in [brackets]. Nothing is sent, and no draft is saved in Gmail. The
+  merge step refuses one for a message he has answered since. To turn it off, tell the
+  scheduled task to write no draft replies.
 
 ### What happens to finished things
 
@@ -200,7 +218,18 @@ ticks, so they need "Make my ticks count everywhere". Without it they stay on th
 
 - **Add a task** puts his own words on the list, with a day if he wants one. It is never
   merged with another, never ages out, and stays until he ticks or removes it. Claude reads
-  it, links it to mail that bears on it, and does not list it twice.
+  it and does not list it twice. If an email, a text or an event is about it, the task links
+  to that (`related` in the brief).
+- **More for a task:** a time, coming back (daily, weekly, every two weeks, monthly, yearly),
+  notes in which a pasted address becomes a button, and up to six files. "Also put it in my
+  calendar" opens Google Calendar's form, filled in; he presses Save there. Ticking a task
+  that comes back makes the next one.
+- **Files** (`src/page/files.js`) stay in the browser. If ticks count everywhere, they also
+  go, encrypted with the briefing's password, in pieces under the locked GitHub issue, so his
+  other devices can open them. Photos are made smaller first; anything over 1.5 MB is refused
+  and belongs in Google Drive, with its link in the notes. The pieces of a file are deleted
+  a few days after its task is removed, or a month after it is done. Anyone with the page's
+  password could read them, so papers with bank or health details are better off in Drive.
 - **Remind me later** takes a task off the list until a day he picks. It waits under "Put
   off", no briefing brings it up before then, and on its day it is back. If someone writes
   about it sooner, it comes back sooner. He can put it back himself at any time.

@@ -74,9 +74,13 @@ Optional: `github_branch` (default `claude/briefing`), `window_hours`
 
 Create the token at **GitHub → Settings → Developer settings → Personal access
 tokens → Fine-grained tokens**: select only this repository, and under
-Repository permissions set **Contents** to *Read and write*. Note the
-expiry you choose — when it lapses the export stops, and `mac/diagnose.sh`
-section 8 will say so.
+Repository permissions set **Contents** to *Read and write*. Under
+**Expiration** choose *No expiration*, so it never has to be replaced. (GitHub
+suggests 30 days. If you do pick a date, the export stops on that day, and
+`mac/diagnose.sh` section 8 will say so.)
+
+A token without an end date works until you delete it. If the Mac is lost, sold
+or given away, delete the token on the same GitHub page: that stops it at once.
 
 `encryption_key` must match the cloud value exactly. The cloud reads
 `STATE_ENCRYPTION_KEY` and falls back to `BRIEFING_PASSWORD` when it is not
@@ -114,11 +118,11 @@ Then **edit the config** with your real values:
 nano ~/.config/ben-briefing/imessage-export.json
 ```
 
-## Rotating the GitHub token
+## Replacing the GitHub token
 
 When the fine-grained token expires or is revoked, the exporter's runs fail
-with exit 5 and the briefing stops seeing new texts. Mint a replacement with
-the same repository scope and **Contents: Read and write**, then:
+with exit 5 and the briefing stops seeing new texts. Make a new one with
+the same repository scope, **Contents: Read and write** and *No expiration*, then:
 
 ```bash
 nano ~/.config/ben-briefing/imessage-export.json

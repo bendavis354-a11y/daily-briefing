@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import { isSetAside, retainTasks, updatePatterns } from './tasks.mjs';
 import { loadDurableState, saveStateLocal, STATE_FILE } from './state-store.mjs';
+import { ownWords } from './own.mjs';
 import { localDate } from './when.mjs';
 
 const now = new Date();
@@ -147,11 +148,12 @@ for (const t of updateData.todos || []) {
     subject: t.subject || prior?.subject || '',
     ...Object.fromEntries(['viewThreadAccount', 'viewThreadId', 'missingFrom', 'copyAccount', 'copyThreadId']
       .map(k => [k, (t.viewThreadId ? t[k] : prior?.[k]) || ''])),
+    ...Object.fromEntries(['links', 'attached'].map(k => [k, t[k] || prior?.[k]]).filter(([, v]) => v?.length)),
     addedAt: t.addedAt || prior?.addedAt || now.toISOString(),
     lastSeenAt: now.toISOString(),
     ...(t.putBack && t.status !== 'completed' ? { putBack: true } : {}),
     // His own words on it (own.mjs).
-    ...(t.origin === 'own' ? { due: t.due || '', project: t.project || '', saidAt: t.saidAt || 0 } : {}),
+    ...(t.origin === 'own' ? { ...ownWords(t), saidAt: t.saidAt || 0, ...(t.help || prior?.help ? { help: t.help || prior.help } : {}) } : {}),
     ...(t.later && t.status !== 'completed' ? { later: t.later } : {}),
     ...(t.status === 'completed' || prior?.status === 'completed'
       ? {

@@ -12,6 +12,7 @@
  */
 import { conversationIndex } from './tasks.mjs';
 import { isBulkSender, normalizeSubject, possibleAnswer } from './continuity.mjs';
+import { linkNames } from './links.mjs';
 
 const TZ = 'America/New_York';
 const STORYLINE_DAYS = 14, DONE_DAYS = 14;
@@ -122,7 +123,7 @@ export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, n
     !isBulkSender(c.latestMessage) && !(c.latestMessage.labelIds || []).some(l => /PROMOTIONS|SOCIAL/.test(l)));
   if (notices.length) {
     out.push(`## Notices since the last brief (${notices.length})`, '');
-    for (const c of notices) out.push(`- ${tag(c.latestMessage)}${fmt(c.latestMessage.internalDate)} — ${who(c.latestMessage.from)}: ${oneLine(c.latestMessage.subject, 110)} | key: ${c.conversationKey}`);
+    for (const c of notices) out.push(`- ${tag(c.latestMessage)}${fmt(c.latestMessage.internalDate)} — ${who(c.latestMessage.from)}: ${oneLine(c.latestMessage.subject, 110)} | key: ${c.conversationKey}${cite ? linkNames(c.latestMessage, cite.tagOf, ['file', 'app']) : ''}`);
     out.push('');
   }
 
@@ -138,9 +139,10 @@ export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, n
     shown.forEach((m, i) => {
       const side = m.isAside ? ' [forward or note to self, not an answer]' : '';
       const files = m.attachments?.length ? ` [attached: ${m.attachments.join(', ')}]` : '';
+      const links = cite ? linkNames(m, cite.tagOf) : '';
       const preview = m.body ? '' : ' [preview only]';
       if (i === 1 && c.messages.length > shown.length) out.push(`(${c.messages.length - shown.length} messages not shown)`);
-      out.push(`- ${tag(m)}${fmt(m.internalDate)} — ${m.fromMe ? `BEN (${m.sourceAccount})` : who(m.from)}${side}${files}${preview}: ${oneLine(textOf(m), i >= shown.length - 2 ? 1500 : 400)}`);
+      out.push(`- ${tag(m)}${fmt(m.internalDate)} — ${m.fromMe ? `BEN (${m.sourceAccount})` : who(m.from)}${side}${files}${links}${preview}: ${oneLine(textOf(m), i >= shown.length - 2 ? 1500 : 400)}`);
     });
     out.push('');
   }
@@ -154,7 +156,7 @@ function otherSources({ tagOf, refs, chats = [], events = [], later = [], tasks 
     out.push(`### ${chat.name}`, `key: ${chat.key}${chat.people > 1 ? ` | group of ${chat.people + 1}` : ''}${tickOn(chat.key)}`);
     if (chat.messages.length > 15) out.push(`(${chat.messages.length - 15} earlier texts not shown)`);
     for (const m of chat.messages.slice(-15)) {
-      out.push(`- [${tagOf(m)}] ${fmt(Date.parse(m.date))} — ${m.is_from_me ? 'BEN' : refs[tagOf(m)].who}: ${oneLine(m.text, 500) || '(no words)'}`);
+      out.push(`- [${tagOf(m)}] ${fmt(Date.parse(m.date))} — ${m.is_from_me ? 'BEN' : refs[tagOf(m)].who}${linkNames(m, tagOf)}: ${oneLine(m.text, 500) || '(no words)'}`);
     }
     out.push('');
   }
@@ -164,7 +166,7 @@ function otherSources({ tagOf, refs, chats = [], events = [], later = [], tasks 
   for (const e of events) {
     const r = refs[tagOf(e)];
     const about = [r.who.length ? `with ${r.who.slice(0, 6).join(', ')}` : '', oneLine(e.location, 80), r.answer ? `Ben: ${r.answer}` : ''].filter(Boolean).join('; ');
-    out.push(`- [${r.ref}] ${e.allDay ? `${e.start} all day` : fmt(Date.parse(e.start))} — ${r.title}${about ? ` (${about})` : ''}`);
+    out.push(`- [${r.ref}] ${e.allDay ? `${e.start} all day` : fmt(Date.parse(e.start))} — ${r.title}${about ? ` (${about})` : ''}${linkNames(e, tagOf)}`);
   }
   if (!events.length) out.push('Nothing scheduled.');
   if (later.length) {
