@@ -1,6 +1,7 @@
 {
   "name": "daily-briefing-kit",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE.md",
   "type": "module",
   "scripts": {
     "test": "node --test setup/new-person.test.mjs setup/update.test.mjs",

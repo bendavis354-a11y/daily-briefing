@@ -157,6 +157,12 @@ ok('the lock lets reading through and nothing that changes, sends or deletes', (
   assert.ok(new RegExp(hook.matcher).test('mcp__Gmail__send_message'));
   assert.strictEqual(hook.hooks[0].onFailure, 'block');
 });
+ok('it says who owns it, in the kit and in each copy, and leaves the lettering to its authors', () => {
+  const notice = fs.readFileSync(file('../LICENSE.md'), 'utf8');
+  has(notice, /^Copyright © \d{4} \S.*All rights reserved/m);
+  has(fs.readFileSync(file('files/README.md'), 'utf8'), /LICENSE\.md/);
+  assert.ok(fs.existsSync(file(`../${notice.match(/`(template\/assets\/[\w.-]+)`/)[1]}`)));
+});
 ok('the text the setup button opens is the present one', () => {
   hasNot(startText(), /\{\{/);
   if (fs.existsSync(file('START.md'))) assert.ok(fs.readFileSync(file('START.md'), 'utf8') === startText(), 'setup/START.md is old: npm run page, and commit it');

@@ -88,3 +88,7 @@ prompts it leads to, on `prompts/help.md`, `src/check.mjs`, `src/buckets.mjs` wi
 the result line of `update.mjs`. Keep those working, and keep this repository's name and address.
 
 Whoever can merge here decides what runs in everyone's briefing. Protect the account.
+
+## Who owns it
+
+Free to use, and not to copy or sell: `LICENSE.md`.
