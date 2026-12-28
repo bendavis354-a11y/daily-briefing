@@ -144,9 +144,20 @@ export function buildWeek(briefing, personal = '') {
     if (!s.steps.length) deadline(s.due, item.title, [], item.account);
   }
   for (const step of brief?.extraSteps || []) deadline(step.due, step.text, [], step.account);
+  for (const t of ownTasks(sections, meta.date)) if (t.due && !t.doneAt && !(t.until > meta.date)) deadline({ date: t.due, time: '' }, t.text, [], personal);
 
   for (const d of days) d.entries.sort((a, b) => a.sort.localeCompare(b.sort));
   return days;
+}
+
+// ── what he added himself ────────────────────────────────────────────────────
+/** His own tasks, open and lately done. The page draws them itself, together with those added since (page.js). */
+export function ownTasks(sections, today) {
+  const later = t => sections.later?.[t.id] || t.later;
+  return [
+    ...(sections.todos || []).filter(t => t.origin === 'own' && t.status !== 'completed').map(t => ({ id: t.id, text: t.text, due: t.due || '', project: t.project || '', made: ms(t.addedAt), on: t.saidAt || 0, ...(later(t) ? { until: later(t).until, put: later(t).on } : {}) })),
+    ...(sections.done || []).filter(e => e.kind === 'own' && daysBetween(localDate(e.at), today) < DONE_DAYS).map(e => ({ id: e.id, text: e.text, due: e.due || '', project: e.project || '', made: e.asked || e.at, doneAt: e.at }))
+  ];
 }
 
 // ── everything still open ────────────────────────────────────────────────────
@@ -162,7 +173,7 @@ export function buildActions(briefing, personal = '') {
   const cover = threads => { for (const t of threads) for (const k of [t.key, ...t.aliases]) coveredThreads.add(k); };
 
   const todos = sections.todos || [];
-  const open = todos.filter(t => t.status !== 'completed');
+  const open = todos.filter(t => t.status !== 'completed' && t.origin !== 'own'), own = ownTasks(sections, today);
   const byStory = new Map();
   // A step taken from the newest message of a chat is what that chat's to-do asks.
   const answers = (step, t) => Boolean(step.thread) && [t.conversationKey, ...(t.aliases || [])].includes(step.thread) && step.asked >= ms(t.askedAt);
@@ -247,6 +258,8 @@ export function buildActions(briefing, personal = '') {
     (sections.setAside || []).find(x => aboutRow(x, r) && r.asked <= ms(x.at))?.why || r.quiet;
   const aside = loose.filter(why).map(r => ({ ...r, why: why(r) })).sort((a, b) => b.at - a.at);
   loose.splice(0, loose.length, ...loose.filter(r => !why(r)).sort((a, b) => b.high - a.high || b.at - a.at));
+  // Put off until a day he picked, unless someone has written since (own.mjs).
+  for (const r of [...rows, ...loose]) r.later = [r.id, ...(r.tasks || [])].map(id => sections.later?.[id]).find(l => l && l.on >= (r.event ? 0 : r.asked || 0)) || null;
 
   // Grouped by when they fall due; without a date they go under "When you can".
   const groups = new Map();
@@ -266,7 +279,7 @@ export function buildActions(briefing, personal = '') {
   for (const g of sorted) g.rows.sort((a, b) => dueSort(a).localeCompare(dueSort(b)));
   // What is finished stays under "Done", where he can look it up or take it back.
   const shown = new Set([...rows, ...loose, ...aside].flatMap(r => [r.id, ...(r.tasks || [])]));
-  const done = (sections.done || []).filter(e => now - e.at < DONE_DAYS * 86400000 && !shown.has(e.id)).slice(0, DONE_ROWS).map(e => {
+  const done = (sections.done || []).filter(e => e.kind !== 'own' && now - e.at < DONE_DAYS * 86400000 && !shown.has(e.id)).slice(0, DONE_ROWS).map(e => {
     const thread = e.kind === 'email' && itemFor(e.thread);
     const href = e.href || (thread ? gmailThreadUrl(thread.viewThreadAccount || thread.account, thread.viewThreadId) : '');
     return {
@@ -277,7 +290,8 @@ export function buildActions(briefing, personal = '') {
     };
   });
   const carriedOn = items.filter(i => i.status === 'thread_continued' && !(brief?.items || []).some(x => (x.conversationKeys || []).some(k => k === i.conversationKey || (i.aliases || []).includes(k))));
-  const actions = { groups: sorted, aside, done, total: rows.length + loose.length, tasksByStory: byStory, carriedOn };
+  const waits = [...rows, ...loose].filter(r => !(r.later?.until > today)).length + own.filter(t => !t.doneAt && !(t.until > today)).length;
+  const actions = { groups: sorted, aside, done, own, total: waits, tasksByStory: byStory, carriedOn };
   return { ...actions, projects: buildProjects(sections.projects, actions, meta.generatedAt) };
 }
 const dueSort = r => (r.due ? `${r.due.date}T${r.due.time || '24:00'}` : '9999');

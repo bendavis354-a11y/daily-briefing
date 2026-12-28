@@ -60,7 +60,7 @@ export function keepRecord(before = [], { actions = [], past = [], tasks = [], t
     const his = tasks.filter(t => t.id === e.id || (e.tasks || []).includes(t.id));
     his.filter(t => t.status === 'completed').forEach(reopen);
     // Its message may have left the scan long ago, so the words are kept with it.
-    if (!his.length) tasks.push({ id: e.id, text: e.text, account: e.account || '', conversationKey: e.thread || '', priority: 'medium', origin: { text: 'imessage', event: 'calendar' }[e.kind] || (e.id.startsWith('invite:') ? 'calendar' : 'email'), askedAt: iso(e.asked || e.at), addedAt: iso(taken), status: 'open', putBack: true, notDone: true });
+    if (!his.length) tasks.push({ id: e.id, text: e.text, account: e.account || '', conversationKey: e.thread || '', priority: 'medium', ...(e.kind === 'own' ? { due: e.due || '', project: e.project || '' } : {}), origin: { text: 'imessage', event: 'calendar', own: 'own' }[e.kind] || (e.id.startsWith('invite:') ? 'calendar' : 'email'), askedAt: iso(e.asked || e.at), addedAt: iso(taken), status: 'open', putBack: true, notDone: true });
   }
 
   // ── what the briefs asked for ──────────────────────────────────────────────
@@ -106,7 +106,7 @@ export function keepRecord(before = [], { actions = [], past = [], tasks = [], t
     const at = ms(t.completedAt), c = threadOf(t);
     if (t.status !== 'completed' || !at || now - at > RECORD_DAYS * DAY || covered(t.id, namesOf(t), at)) continue;
     record.set(t.id, {
-      id: t.id, text: titleOf(t, c), account: t.account || '', kind: namesOf(t)[0]?.startsWith('imsg:') ? 'text' : 'email', thread: t.conversationKey || '', aliases: c?.aliases || [], tasks: [], asked: ms(t.askedAt || t.addedAt),
+      id: t.id, text: titleOf(t, c), account: t.account || '', kind: t.origin === 'own' ? 'own' : namesOf(t)[0]?.startsWith('imsg:') ? 'text' : 'email', ...(t.origin === 'own' ? { due: t.due || '', project: t.project || '' } : {}), thread: t.conversationKey || '', aliases: c?.aliases || [], tasks: [], asked: ms(t.askedAt || t.addedAt),
       at, upTo: upTo(at, isText(t)), how: t.completedBy === 'ben' ? 'You ticked it' : how.get(t.id) || record.get(t.id)?.how || 'You answered', byHand: t.completedBy === 'ben'
     });
   }

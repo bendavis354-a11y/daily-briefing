@@ -60,7 +60,10 @@ export function dedupeTasks(tasks) {
   const seen = new Map();
   const out = [];
   for (const t of tasks || []) {
-    const state = t?.status === 'completed' ? 'done' : 'open';
+    // His own tasks stay as he wrote them.
+    if (t?.origin === 'own') { out.push(t); continue; }
+    // What he put off is not the same as what is open on that thread now.
+    const state = t?.status === 'completed' ? 'done' : t?.later ? `later ${t.later.until}` : 'open';
     const text = String(t?.text || '').trim().toLowerCase().replace(/\s+/g, ' ');
     const keys = [text && `${state}|t|${text}`, t?.conversationKey && `${state}|c|${t.conversationKey}`].filter(Boolean);
     const first = keys.map(k => seen.get(k)).find(Boolean);
@@ -195,7 +198,9 @@ export function retainTasks(tasks, now = new Date(), { openMaxDays = 45, textMax
       const anchor = Date.parse(t.detectedAt || t.completedAt || 0);
       if (anchor && now - anchor > completedLingerDays * DAY_MS) continue;
     } else {
-      const added = taskAddedAt(t, now);
+      // His own stay until he ticks them, and what he put off until its day has come.
+      if (t.origin === 'own') { out.push(t); continue; }
+      const added = Math.max(taskAddedAt(t, now), Date.parse(t.later?.until || '') || 0);
       // Keyed on the chat key, not origin: system notices such as the token
       // warning also carry origin 'imessage' but are not replies to anyone.
       const isTextAsk = String(t.conversationKey || '').startsWith('imsg:');
@@ -208,14 +213,15 @@ export function retainTasks(tasks, now = new Date(), { openMaxDays = 45, textMax
   // it were cut here, run-state-update would find no completed copy and keep
   // the stored open one, silently undoing the completion. Completed tasks
   // leave within a day anyway, so they cannot accumulate.
-  const openCount = out.filter(t => t.status !== 'completed').length;
+  const free = t => t.status === 'completed' || t.origin === 'own' || Boolean(t.later);
+  const openCount = out.filter(t => !free(t)).length;
   if (openCount <= cap) return out;
 
   // Priority first, then newest; ties keep list order.
   const PRIORITY = { high: 0, medium: 1, low: 2 };
   const keep = new Set(
     out.map((t, i) => ({ t, i }))
-      .filter(x => x.t.status !== 'completed')
+      .filter(x => !free(x.t))
       .sort((a, b) =>
         (PRIORITY[a.t.priority] ?? 1) - (PRIORITY[b.t.priority] ?? 1) ||
         taskAddedAt(b.t, now) - taskAddedAt(a.t, now) ||
@@ -223,7 +229,7 @@ export function retainTasks(tasks, now = new Date(), { openMaxDays = 45, textMax
       .slice(0, cap)
       .map(x => x.i)
   );
-  return out.filter((t, i) => t.status === 'completed' || keep.has(i));
+  return out.filter((t, i) => free(t) || keep.has(i));
 }
 
 /**

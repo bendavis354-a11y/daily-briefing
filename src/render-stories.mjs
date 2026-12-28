@@ -8,8 +8,9 @@
  *               on others, then what is good to know
  *   Tasks       everything still open, to search, sort and filter, with what was done and
  *               set aside
- *   Projects    only if he uses them: what he keeps, each with its overview, and one
- *               Claude suggests
+ *   Projects    only if he uses them: what he keeps or started himself, each with its
+ *               overview, one Claude suggests, and what is finished
+ *   Search      looks through all of it, and through stories of earlier briefings
  *
  * Built beside the current page (render-briefing.mjs) from the same
  * briefing.json, and does not touch it. Links only: nothing here writes,
@@ -31,7 +32,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const asset = p => fs.readFileSync(path.join(here, p));
 
 const ICON = {
-  email: 'M3 6h18v12H3z M3.5 7l8.5 6 8.5-6', text: 'M4 5h16v11H11l-5 4v-4H4z',
+  email: 'M3 6h18v12H3z M3.5 7l8.5 6 8.5-6', text: 'M4 5h16v11H11l-5 4v-4H4z', own: 'M4 20l1-5L16 4l4 4L9 19z M13 7l4 4',
   event: 'M4 6h16v14H4z M4 10.5h16 M8 3.5v4 M16 3.5v4', file: 'M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6'
 };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -74,13 +75,15 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
 
   // ── to-dos ─────────────────────────────────────────────────────────────────
   const actions = buildActions(page, personal);
-  const tick = (r, id = '') => `<input type="checkbox" class="tick"${id ? ` id="${id}"` : ''} data-task-id="${esc(encodeURIComponent(r.id))}" data-asked="${r.event ? 0 : r.asked || 0}"${r.doneAt ? ` data-done="${r.doneAt}"` : ''}` +
+  const tick = (r, id = '') => `<input type="checkbox" class="tick"${id ? ` id="${id}"` : ''} data-task-id="${esc(encodeURIComponent(r.id))}" data-asked="${r.event ? 0 : r.asked || 0}"${r.doneAt ? ` data-done="${r.doneAt}"` : ''}${r.later ? ` data-until="${esc(r.later.until)}" data-put="${r.later.on}"` : ''}` +
     `${r.tasks?.length ? ` data-tasks="${names(r.tasks)}"` : ''}${r.byReply && r.thread ? ` data-thread="${names([r.thread, ...r.aliases])}"` : ''}>`;
   let boxes = 0;
   // ── projects ───────────────────────────────────────────────────────────────
   // The page shows a project, its name and its rows by what he chose (page.js), so all of
   // it starts hidden here.
   const projects = actions.projects;
+  // One he starts on the page is drawn there from these two, under a new id.
+  const BLANK = { id: 'mine-blank', name: '', state: 'kept', at: 0, why: '', about: '', byHand: true, searched: 0, stands: '', written: '', writtenAt: 0, sources: [], open: [], aside: [], done: [], dates: [], stories: [], waiting: [], threads: [], texts: [] };
   const nameOf = p => `<span data-name="${p.id}">${esc(p.name)}</span>`;
   const inProject = id => `<a class="in-project" href="#project-${id}" data-project-link="${id}" hidden>${nameOf(projects.find(p => p.id === id))}</a>`;
   const rename = (p, label) => `<form class="rename" data-rename="${p.id}" hidden><label><span>Name</span><input type="text" maxlength="40" required value="${esc(p.name)}" autocomplete="off"></label><button type="submit" class="kit-btn">${label}</button><button type="button" class="link-btn" data-cancel>Cancel</button></form>`;
@@ -95,18 +98,20 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
   <div class="band"><div class="wrap">
     <a class="link" href="#projects">All projects</a>
     <h2 tabindex="-1">${nameOf(p)}</h2>
-    <div class="stands"><h3 class="vh">Where it stands</h3><p>${esc(p.stands)}</p>${p.sources.length ? `<div class="sources">${p.sources.map(src).join('')}</div>` : ''}<p class="small">Written ${esc(p.written)}.</p></div>
-    <div data-about="${names([...new Set(p.threads.flatMap(t => [t.key, ...t.aliases]))])}" data-since="${new Date(p.writtenAt).toISOString()}"></div>
+    <p class="over small" data-over="${p.id}" hidden></p>
+    <div class="stands"><h3 class="vh">Where it stands</h3>${p.stands ? `<p>${esc(p.stands)}</p>` : `<p data-no-overview="${p.searched ? 'searched' : ''}">${p.searched ? 'Claude has not found emails, texts or dates for this yet. It keeps looking.' : ''}</p>`}${p.sources.length ? `<div class="sources">${p.sources.map(src).join('')}</div>` : ''}${p.about ? `<p class="small">What you said about it: “${esc(p.about)}”</p>` : `<p class="small" data-about-words hidden></p>`}${p.written ? `<p class="small">Written ${esc(p.written)}.</p>` : ''}</div>
+    ${p.threads.length ? `<div data-about="${names([...new Set(p.threads.flatMap(t => [t.key, ...t.aliases]))])}" data-since="${new Date(p.writtenAt || Date.parse(meta.generatedAt)).toISOString()}"></div>` : ''}
   </div></div>
   <div class="wrap body halves">
-    <div>${part('Waiting on you', `<ul data-rows="open">${[...p.open.map(r => projectRow(r, 'open')), ...p.aside.map(r => projectRow(r, 'aside')), ...p.done.map(r => projectRow(r, 'done'))].join('')}</ul><p class="none">Nothing in this project is waiting on you.</p>`)}
-    ${part('Waiting on others', p.waiting.length ? `<ul>${p.waiting.map(w => `<li><p><b>${esc(w.who)}:</b> ${esc(w.what)}</p>${src(w.source)}</li>`).join('')}</ul>` : '<p>Nobody, as far as your mail and texts show.</p>')}
+    <div>${part('Waiting on you', `<ul data-rows="open">${[...p.open.map(r => projectRow(r, 'open')), ...p.aside.map(r => projectRow(r, 'aside')), ...p.done.map(r => projectRow(r, 'done'))].join('')}</ul><p class="none">Nothing in this project is waiting on you.</p>
+      <div class="add-here"><button type="button" class="link-btn" data-add-in="${p.id}">Add a task</button><button type="button" class="link-btn" data-choose-tasks="${p.id}" aria-expanded="false">Choose from your tasks</button><div data-form-in="${p.id}"></div><div class="chooser" data-chooser="${p.id}" hidden></div></div>`)}
+    ${part('Waiting on others', p.waiting.length ? `<ul>${p.waiting.map(w => `<li><p><b>${esc(w.who)}:</b> ${esc(w.what)}</p>${src(w.source)}</li>`).join('')}</ul>` : '<p>Nobody, as far as your mail and texts show.</p>', p.waiting.length || p.stands ? '' : ' hidden')}
     ${part('Finished', '<ul data-rows="done"></ul>', ' data-finished')}</div>
     <div>${p.dates.length ? part('Key dates', `<ul>${p.dates.map(d => `<li><p><b>${esc(dayTitle(d))}:</b> ${esc(d.what)}</p>${src(d.source)}</li>`).join('')}</ul>`) : ''}
     ${mail ? part('The emails and texts behind it', `<ul>${p.threads.map(t => `<li><p>${t.href ? ext(t.href, esc(t.subject || '(no subject)')) : esc(t.subject || '(no subject)')}</p><p class="meta"><span class="src">${icon('email')}<span>${esc([t.who, `${plural(t.count, 'email')}, last ${t.when}`].filter(Boolean).join('. '))}</span></span>${tag(t.account)}</p></li>`).join('')}
       ${p.texts.map(t => `<li><p>“${esc(t.text)}”</p><span class="src">${icon('text')}<span>${esc(t.who === 'You' ? `Your text to ${t.chat}` : `Text from ${t.who}`)}, ${esc(t.when)}</span></span></li>`).join('')}</ul>`) : ''}</div>
-    <div class="project-end"><button type="button" class="link-btn" data-rename-open="${p.id}">Rename</button><button type="button" class="link-btn" data-choose="no" data-for="${p.id}">Put this project away</button>${rename(p, 'Save')}
-      <p class="small">Putting it away removes only the grouping. Your tasks stay on your list.</p></div>
+    <div class="project-end"><button type="button" class="link-btn" data-rename-open="${p.id}">Rename</button><button type="button" class="link-btn" data-choose="done" data-for="${p.id}">This project is finished</button><button type="button" class="link-btn" data-choose="no" data-for="${p.id}">Put it away</button><button type="button" class="link-btn" data-choose="kept" data-for="${p.id}" data-reopen hidden>Open it again</button>${rename(p, 'Save')}
+      <p class="small">A finished project stays under Projects, where you can look things up. Putting one away removes the grouping. Either way your tasks stay on your list.</p></div>
   </div></article>`;
   };
   const dayTitle = d => { const n = daysBetween(today, d.date); return `${n >= 0 && n < 7 ? dayWord(d.date, today).replace(/^./, c => c.toUpperCase()) + ', ' : ''}${monthDay(d.date)}${d.time ? `, ${clock(d.time).replace('Noon', 'noon')}` : ''}`; };
@@ -114,25 +119,34 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     const parts = [p.open.length && plural(p.open.length, 'task'), p.threads.length && plural(p.threads.length, 'email conversation'), p.texts.length && plural(p.texts.length, 'text'), p.dates.length && plural(p.dates.length, 'date')].filter(Boolean);
     return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] || '';
   };
-  const projectView = projects.length ? `
+  const projectCard = p => {
+    const next = [...p.dates.map(d => d.date), ...p.open.map(r => r.due?.date)].filter(d => d >= today).sort()[0];
+    return `<a class="project line" href="#project-${p.id}" data-project-card="${p.id}" data-project-link="${p.id}" hidden><span class="gist"><b>${nameOf(p)}</b><span class="next">${esc(p.stands || p.about)}</span></span><span class="side"><b data-open-in="${p.id}"></b>${next ? `<span>Next date: ${esc(dayWord(next, today))}</span>` : ''}</span>${CHEVRON}</a>`;
+  };
+  const projectView = `
 <div class="view" id="view-projects" hidden>
   <div id="project-list"><div class="wrap body">
     <h2 class="vh">Projects</h2>
     <p id="project-said" role="status" hidden></p>
-    <div class="rows">${projects.map(p => {
-      const next = [...p.dates.map(d => d.date), ...p.open.map(r => r.due?.date)].filter(d => d >= today).sort()[0];
-      return `<a class="project line" href="#project-${p.id}" data-project-card="${p.id}" data-project-link="${p.id}" hidden><span class="gist"><b>${nameOf(p)}</b><span class="next">${esc(p.stands)}</span></span><span class="side"><b data-open-in="${p.id}"></b>${next ? `<span>Next date: ${esc(dayWord(next, today))}</span>` : ''}</span>${CHEVRON}</a>`;
-    }).join('')}</div>
-    ${projects.map(p => `<div class="idea" data-idea="${p.id}" hidden>
+    <div class="rows" id="project-rows">${projects.map(projectCard).join('')}</div>
+    <button type="button" class="kit-btn" id="project-start" aria-expanded="false" aria-controls="project-form">Start a project</button>
+    <form id="project-form" class="own-form" hidden>
+      <label class="wide"><span>Name of the project</span><input type="text" id="project-name" maxlength="40" required autocomplete="off" placeholder="For example: Greenhouse"></label>
+      <label class="wide"><span>What is it about? (you can leave this empty)</span><textarea id="project-about" maxlength="200" rows="2" placeholder="For example: new plastic for both hoop houses, with Lena and Rosa"></textarea></label>
+      <p class="small">This helps Claude find the emails, texts and dates that belong to it.</p>
+      <div class="set"><button type="submit" class="kit-btn">Start it</button><button type="button" class="link-btn" id="project-cancel">Cancel</button></div></form>
+    ${projects.filter(p => p.state !== 'done').map(p => `<div class="idea" data-idea="${p.id}" hidden>
       <h3>Is “${nameOf(p)}” a project?</h3>
       <p>${esc(p.why)}</p><p class="small">It would bring together ${esc(holdsWords(p))}.</p>
       <div class="set"><button type="button" class="kit-btn" data-choose="kept" data-for="${p.id}">Keep</button><button type="button" class="link-btn" data-rename-open="${p.id}">Rename</button><button type="button" class="link-btn" data-choose="no" data-for="${p.id}">No thanks</button></div>
       ${rename(p, 'Keep with this name')}</div>`).join('')}
     <p class="small" id="project-local" hidden>Only this device knows what you chose here. Claude keeps a project going only if your ticks count everywhere. Otherwise it goes away after two weeks. <button type="button" class="link-btn">Show me how</button></p>
     <button type="button" class="link-btn" id="project-off" hidden>Stop suggesting projects</button>
+    <section id="project-over" hidden><h3>Finished</h3><div class="rows" id="project-rows-over"></div></section>
   </div></div>${projects.map(projectPage).join('')}
-</div>` : '';
-  const KIND = { email: 'Email', text: 'Text', event: 'Calendar' };
+  <template id="project-blank">${projectCard(BLANK)}${projectPage(BLANK)}</template>
+</div>`;
+  const KIND = { email: 'Email', text: 'Text', event: 'Calendar', own: 'Your own' };
   const kindOf = r => r.story ? 'story' : r.source?.kind || (r.thread?.startsWith('imsg:') ? 'text' : 'email');
   let place = 0;
   const task = (r, group, why = '') => {
@@ -142,9 +156,11 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     return `<li class="row"${owner(r.account)} data-kind="${kind}" data-group="${esc(group)}" data-place="${++place}" data-when="${r.asked || 0}" data-due="${r.due ? `${r.due.date}T${r.due.time || '24:00'}` : ''}" data-who="${esc(from)}"${r.project ? ` data-project="${r.project}"` : ''}${why ? ' data-aside' : ''}>
       ${tick(r, id)}<div><label for="${id}"><span class="what">${esc(r.text)}</span>${due ? ` <span class="small">${esc(due)}</span>` : ''}</label>
       ${r.said ? `<p class="said-short">“${esc(r.said)}”</p>` : ''}${[why, r.again].filter(Boolean).map(x => `<p class="why">${esc(x)}</p>`).join('')}${r.how ? `<p class="small how">${esc(r.how)}</p>` : ''}</div>
-      <p class="meta">${src(r.source)}${tag(r.account)}${r.about ? `<span>${esc(r.about)}</span>` : ''}${r.project ? inProject(r.project) : ''}</p>
-      <button type="button" class="link-btn move"></button></li>`;
+      <p class="meta">${src(r.source)}${tag(r.account)}${r.about ? `<span>${esc(r.about)}</span>` : ''}<a class="in-project" hidden></a></p>
+      <div class="acts"><button type="button" class="link-btn put-off"></button><button type="button" class="link-btn move"></button></div></li>`;
   };
+  // His own tasks have the same row, filled in by the page.
+  const ownRow = `<template id="own-blank">${task({ id: 'own-blank', text: '', source: { kind: 'own' }, tasks: [], aliases: [] }, 'When you can')}</template>`;
   const choice = (name, label, options) => `<div class="pick" role="group" aria-label="${label}">${options.map(([v, text], i) => `<button type="button" data-${name}="${v}" aria-pressed="${!i}">${text}</button>`).join('')}</div>`;
   const inUse = [...new Set(accounts.map(a => acct(a.email)).map(a => `${a.id}|${a.name}`))].map(x => x.split('|'));
   // Optional, so it is one line until he asks for it (page/sync.js).
@@ -167,14 +183,14 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
           <p class="small">The key can only save your ticks. It cannot read your mail or change the briefing. Do not send it to anyone. Have you changed the briefing’s password, or does GitHub say the name is taken? ${ext('https://github.com/settings/personal-access-tokens', 'Delete the old “Briefing ticks” key')} first.</p>
         </div>
       </div>`;
-  const extra = `${projects.length ? '<label class="extra" id="task-project-pick" hidden><span>Project</span><select id="task-project"><option value="">All tasks</option></select></label>' : ''}
+  const extra = `<label class="extra" id="task-project-pick" hidden><span>Project</span><select id="task-project"><option value="">All tasks</option></select></label>
         <label class="extra"><span>Type</span><select id="task-kind"><option value="">All types</option><option value="story">From the stories</option>${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
         ${inUse.length > 1 ? `<label class="extra"><span>Account</span><select id="task-acct"><option value="">All accounts</option>${inUse.map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join('')}</select></label>` : ''}`;
   const taskView = `
 <div class="view" id="view-tasks" hidden>
   <div class="band"><div class="wrap">
     <h2 class="vh">Tasks</h2>
-    ${choice('tab', 'Which tasks', [['open', 'To do <span class="n"></span>'], ['done', 'Done <span class="n"></span>'], ['aside', 'Set aside <span class="n"></span>']])}
+    ${choice('tab', 'Which tasks', [['open', 'To do <span class="n"></span>'], ['later', 'Put off <span class="n"></span>'], ['done', 'Done <span class="n"></span>'], ['aside', 'Set aside <span class="n"></span>']])}
     <div class="tools" id="task-tools">
       <label class="find"><span>Search</span><input type="search" id="task-find" placeholder="Name or word" autocomplete="off"></label>
       <label><span>Sort by</span><select id="task-sort"><option value="due">Due date</option><option value="new">Newest first</option><option value="old">Oldest first</option><option value="who">Person</option><option value="kind">Type</option></select></label>
@@ -183,10 +199,37 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     </div></div></div>
   <div class="wrap body">
     ${syncPart}
+    <div class="add-task" id="add-task"><button type="button" class="kit-btn" id="own-open" aria-expanded="false" aria-controls="own-form">Add a task</button></div>
+    <form id="own-form" class="own-form" hidden>
+      <label class="wide"><span id="own-label">What do you want to do?</span><input type="text" id="own-text" maxlength="200" required autocomplete="off" placeholder="For example: order compost"></label>
+      <label><span>By which day? (optional)</span><input type="date" id="own-due"></label>
+      <label id="own-project-pick" hidden><span>Project</span><select id="own-project"></select></label>
+      <div class="set"><button type="submit" class="kit-btn" id="own-save">Add it</button><button type="button" class="link-btn" id="own-cancel">Close</button><button type="button" class="link-btn" id="own-remove" hidden>Remove this task</button></div></form>
+    <div id="later-form" class="later-form" role="group" aria-label="Remind me later" hidden>
+      <p><b>Take it off my list until:</b> <span class="small" id="later-due"></span></p>
+      <div class="set"><button type="button" class="day-btn" data-until-in="day"></button><button type="button" class="day-btn" data-until-in="week"></button><button type="button" class="day-btn" data-until-in="month"></button>
+        <label class="small">Another day <input type="date" id="later-day"></label><button type="button" class="kit-btn" id="later-ok" hidden>OK</button><button type="button" class="link-btn" id="later-cancel">Cancel</button></div>
+      <p class="small">It comes back by itself that day, or sooner if someone writes to you about it.</p></div>
     <p class="small" id="task-note"></p>
-    <ul id="task-list">${actions.groups.flatMap(g => g.rows.map(r => task(r, g.name))).join('')}${actions.aside.map(r => task(r, 'When you can', r.why)).join('')}${actions.done.map(r => task(r, 'When you can')).join('')}</ul>
+    <ul id="task-list" data-own="${esc(JSON.stringify({ list: actions.own, gone: [...(sections.ownGone || []), ...(sections.done || []).filter(e => e.kind === 'own').map(e => ({ id: e.id, at: e.at }))].filter(g => !actions.own.some(t => t.id === g.id)) }))}">${actions.groups.flatMap(g => g.rows.map(r => task(r, g.name))).join('')}${actions.aside.map(r => task(r, 'When you can', r.why)).join('')}${actions.done.map(r => task(r, 'When you can')).join('')}</ul>
     <p id="task-none" hidden></p>
+    <p class="small" id="start-line" hidden>Do several of these belong together? <button type="button" class="link-btn" id="start-first">Start a project</button></p>
+    ${ownRow}
   </div>
+</div>`;
+  // ── search ─────────────────────────────────────────────────────────────────
+  // It reads the page itself. Only the stories of earlier briefings are here for it alone.
+  const shownNow = new Set(brief.items.map(i => i.id));
+  const earlier = (sections.earlier || []).filter(s => !shownNow.has(s.id) && s.notes?.length).map(s => {
+    const href = gmailThreadUrl(s.account, s.viewThreadId);
+    return `<article class="old" hidden><h4>${esc(s.title)}</h4>${s.notes.map(n => `<p>${esc(n)}</p>`).join('')}<p class="meta"><span>Last in a briefing ${esc(spokenWhen(Date.parse(s.last), Date.parse(meta.generatedAt), { allDay: true }))}</span>${href ? ext(href, `Open in ${esc(acct(s.account).name)}`) : tag(s.account)}</p></article>`;
+  }).join('');
+  const searchView = `
+<div class="view" id="view-search" hidden>
+  <div class="band"><div class="wrap"><h2 class="vh">Search</h2>
+    <div class="tools"><label class="find"><span>Search everything</span><input type="search" id="find-all" placeholder="Name or word" autocomplete="off"></label></div></div></div>
+  <div class="wrap body"><p id="find-says" role="status"></p><div id="find-list"></div>
+    <section class="hits" id="earlier" hidden><h3>From earlier briefings</h3>${earlier}</section></div>
 </div>`;
 
   // ── stories ────────────────────────────────────────────────────────────────
@@ -344,7 +387,8 @@ ${asset('page/page.css')}</style>
 <nav class="places" aria-label="Parts of this page"><div class="wrap">
   <a href="#briefing" data-place="briefing" aria-current="page">Briefing</a>
   <a href="#tasks" data-place="tasks">Tasks <span class="n open-count">${actions.total}</span></a>
-  ${projects.length ? '<a href="#projects" data-place="projects" hidden>Projects <span class="n" id="project-count"></span><span class="badge" id="project-new" hidden></span></a>' : ''}
+  <a href="#projects" data-place="projects" hidden>Projects <span class="n" id="project-count"></span><span class="badge" id="project-new" hidden></span></a>
+  <a href="#search" data-place="search" class="to-search" aria-label="Search everything"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 1 0 13a6.5 6.5 0 0 1 0-13z M15.5 15.5L21 21"/></svg><span>Search</span></a>
 </div></nav>
 <main>
 <div class="view" id="view-briefing">
@@ -368,7 +412,7 @@ ${asset('page/page.css')}</style>
     ${known.length ? `<section class="group"><div class="group-top"><h2>Good to know</h2></div><div class="know-list">${known.join('')}</div></section>` : ''}
   </div>
 </div>
-${taskView}${projectView}
+${taskView}${projectView}${searchView}
   <footer class="wrap">${esc(freshness(page))} Nothing is sent or scheduled for you.<p id="link-pref" hidden></p>${sections.projects ? `<p id="project-on" data-off="${sections.projects.off ? 1 : ''}" data-off-at="${sections.projects.offAt || 0}" hidden>Claude does not suggest projects. <button type="button" class="link-btn">Let it suggest them again</button></p>` : ''}</footer>
 </main>
 <script>${asset('page/sync.js')}

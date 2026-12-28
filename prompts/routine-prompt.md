@@ -139,6 +139,16 @@ need it.
   - Nothing is left: let the story go (`resolved` once if he would want to know, then
     leave it out). It stays under "Done" on the page, where he can look it up.
   - Only part of it was done: keep the steps that are left.
+- "Tasks Ben added himself": his own words, already on his list. Never repeat one as a step or
+  in `otherActions`, under any wording. If mail, a text or an event bears on one, say so in
+  the story it belongs to. One due on the day of this briefing may go in the bottom line.
+- "Put off by Ben": he does not want to hear of it before its day. No step, no entry in
+  `otherActions`, nothing in the bottom line, whatever its deadline. If the deadline falls
+  before the day he picked, say that once, in the story, as a fact. If someone has written
+  about it since, that is a new request.
+- "Ben asked to be reminded of these now": the day has come. Each is a step or an entry in
+  `otherActions` again, with the id given there, if it still needs doing. If mail shows that
+  it no longer does, say so in one line instead.
 - THERE IS A NEWER MESSAGE: weigh that message on its own. A thank-you or an update
   brings nothing back. A new question is a new step with a new id. If someone says they
   have not had what he marked done, that matters: say both, "You marked this done Monday;
@@ -325,6 +335,14 @@ those he keeps, those he has not answered, and those he does not want.
   several steps still ahead, and likely to last two weeks or more. Not a person, an
   organization, an account, or a topic that never ends ("Board", "Family"). One thread is a
   story already. When unsure, do not suggest. Most days have none.
+- **STARTED by Ben**: he made this project himself. Look for what belongs to it now, in all
+  threads, texts and events, going by its name and what he says it is about. Put it in
+  `projects` with `parts`, `stands`, `waiting` and `dates` as for any other. If nothing
+  belongs to it, give only its `id`: do not stretch. The merge step refuses a brief that
+  leaves it out. Never change the name or repeat what he wrote about it.
+- "Ben put in it himself": those tasks belong to it because he says so. Never `remove` one.
+- Finished projects need nothing. Do not write about them or suggest them again, even if
+  new mail comes in; treat that mail like any other.
 - `name`: one to three plain words he would use. `why`: one sentence that lets him say yes
   or no without opening anything. Both only on a new one; the name is his from then on.
 - `parts`: names from `threads.md`, ids of stories in `items`, ids from `otherActions`. An

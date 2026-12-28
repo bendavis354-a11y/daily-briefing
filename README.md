@@ -7,13 +7,13 @@ his iMessages, and published as a password-protected page on GitHub Pages.
 
 Three moving parts, each with a different job and a different clock.
 
-**The daily run**, 5:00 PM America/New_York. An agent session reads the personal
+**The daily run**, at the hours set in the scheduled task, America/New_York. An agent session reads the personal
 mailbox through the Gmail connector, runs `src/run-full-briefing.mjs` to scan the
 Workspace mailboxes and assemble the facts, writes the analysis, renders the
 page, encrypts it, and pushes `index.html` and `state.enc` to the
-`claude/briefing` branch. `prompts/routine-prompt.md` is the reference copy of
-its instructions — the live prompt lives in the scheduler, so changes here have
-to be pasted there.
+`claude/briefing` branch. The scheduled task only tells it to read
+`prompts/routine-prompt.md` or `prompts/update-prompt.md`, so a change to those counts
+from the first run after it is merged into `main`.
 
 **The fact refresh**, about once an hour, in `.github/workflows/refresh-facts.yml`.
 Each upload of texts from the Mac starts it, through a small workflow that
@@ -91,7 +91,7 @@ work account; the chooser asks him to sign in and then continues.
 ## The two layouts
 
 The main page shows one story per matter, whether it came by email, text or
-calendar. It has three places under one row of names at the top, each with an address:
+calendar. It has four places under one row of names at the top, each with an address:
 
 - **Briefing** (`#briefing`): the bottom line, the week and any possible plans, then every
   story as one closed row with its name, the next thing to do and by when. A tap opens
@@ -99,6 +99,8 @@ calendar. It has three places under one row of names at the top, each with an ad
 - **Tasks** (`#tasks`): everything still open. The Briefing only says how many tasks
   belong to no story, and which comes first.
 - **Projects** (`#projects`, and `#project-<id>` for each): there only if he uses them.
+- **Search** (`#search`): one box for everything on the page, open or finished, and for the
+  notes on earlier stories the memory still holds. A result opens the place it was found in.
 
 Everything runs at full width; there is no side column. `npm run build` makes the page as
 `dist/new.html`, and `src/deploy-briefing.mjs` publishes it as `index.html` (and as
@@ -114,7 +116,7 @@ published as `classic.html`. All use the same password.
 - `src/asks.mjs` decides which of those rows are tasks. A message stays on the list only
   if it asks Ben something; the rest go to "Set aside" with the reason.
 - Tasks has search, sort by due date, age, person or type, filter by type and account,
-  and the tabs To do, Done and Set aside. He can move a task between them. That is kept with the ticks.
+  and the tabs To do, Put off, Done and Set aside. He can move a task between them. That is kept with the ticks.
 - `src/render-stories.mjs` and `src/page/` draw the page. If it fails to build,
   the classic page is published at `index.html` instead.
 
@@ -189,12 +191,33 @@ entries). The "Done" tab shows the last 30 days, by day, and can be searched.
 - **One of two things done** on a thread leaves the thread open for the other.
 - **Unticking** a row under "Done", even weeks later, puts it back on the list in its own
   words, where it lives as long as any other to-do.
+- **Undo** is offered for a few seconds after every tick, move or change.
+
+### His own tasks, and later
+
+`src/own.mjs` brings what he writes on the page into the next briefing. Both travel with the
+ticks, so they need "Make my ticks count everywhere". Without it they stay on that device.
+
+- **Add a task** puts his own words on the list, with a day if he wants one. It is never
+  merged with another, never ages out, and stays until he ticks or removes it. Claude reads
+  it, links it to mail that bears on it, and does not list it twice.
+- **Remind me later** takes a task off the list until a day he picks. It waits under "Put
+  off", no briefing brings it up before then, and on its day it is back. If someone writes
+  about it sooner, it comes back sooner. He can put it back himself at any time.
 
 ### Projects
 
-Optional, and not on the page until there is one. When several emails, texts and dates are
-one piece of work, the full briefing may suggest it as a project, at most one a day. Ben
-presses Keep, Rename or No thanks. `src/projects.mjs` does the rest:
+Optional. Until there is one, a line under Tasks is the only sign of it. When several
+emails, texts and dates are one piece of work, the full briefing may suggest it as a
+project, at most one a day. Ben presses Keep, Rename or No thanks. He can also start one
+himself. `src/projects.mjs` does the rest:
+
+- **Started by him.** He gives a name and, if he likes, a line on what it is about. The next
+  run must look for the emails, texts and dates that belong to it, and may find none.
+- **Filled by him.** On a project's page he can add a task or choose from his list. A task
+  he puts in brings its email thread along. His choice outranks Claude's.
+- **Finished.** "This project is finished" moves it to the foot of Projects, where it can be
+  read or opened again for a year. It is no longer kept up to date or suggested again.
 
 - **What it holds.** Threads, single texts, events, stories and tasks. New mail on its
   threads joins by itself, and the analysis step adds other threads about the same job.
@@ -207,7 +230,7 @@ presses Keep, Rename or No thanks. `src/projects.mjs` does the rest:
 - **His choices** travel with the ticks, so projects need "Make my ticks count everywhere".
   Without it, a choice counts on that device only and the project goes away after 14 days.
 - **No is final**, also under another name. "Stop suggesting projects" ends the suggestions;
-  a line at the foot of the page turns them on again. "Put this project away" removes only
+  a line at the foot of the page turns them on again. "Put it away" removes only
   the grouping. The tasks stay.
 - An unanswered suggestion goes away after 14 days and can come again after 90.
 

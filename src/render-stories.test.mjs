@@ -44,7 +44,7 @@ check('a text that was only news is folded away with the reason, not dropped', (
 });
 const view = name => day.page.split('<div class="view" id="view-').find(v => v.startsWith(`${name}"`));
 check('Tasks holds every task once', () => {
-  const list = view('tasks').match(/<ul id="task-list">[\s\S]*?<\/ul>/)[0], a = buildActions(day.briefing);
+  const list = view('tasks').match(/<ul id="task-list"[\s\S]*?<\/ul>/)[0], a = buildActions(day.briefing);
   const ids = html => [...html.matchAll(/data-task-id="([^"]+)"/g)].map(m => m[1]);
   assert.strictEqual(ids(list).length, a.total + a.aside.length + a.done.length);
   assert.strictEqual(new Set(ids(list)).size, ids(list).length);

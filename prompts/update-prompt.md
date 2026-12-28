@@ -82,11 +82,15 @@ word for word, with its sources.
   and nothing is done, stop.
 - THERE IS A NEWER MESSAGE on a thread he ticked: a thank-you changes nothing, a new
   question is a new step with a new id, and "I have not had it" is worth telling him.
-
+- "Tasks Ben added himself" are on his list already: never repeat one. "Put off by Ben": no
+  step, no `otherActions`, nothing in the bottom line until its day, unless someone has
+  written about it since.
 - "Projects" in `/tmp/update.md`: one marked NEW must be in `projects`. Give what is no
   longer true (`stands` with `sources`, `waiting`, `dates`), or only its `id` if all of it
-  still holds. A new thread about the same job goes in `parts`. Never suggest a new project
-  here. For the fields, see "Projects" in `prompts/routine-prompt.md`.
+  still holds. A new thread about the same job goes in `parts`. One marked LOOK FOR IT NOW
+  must be in `projects` too. For that one alone, read `/tmp/threads.md` and look for what
+  belongs to it, with `parts`, `stands`, `sources`, `waiting` and `dates`; give only its `id`
+  if nothing does. Leave finished ones alone. Never suggest a new project here. For the fields, see "Projects" in `prompts/routine-prompt.md`.
 
 ## 4. Merge, build and publish
 ```bash

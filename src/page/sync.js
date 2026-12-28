@@ -21,7 +21,8 @@ function makeTickSync(env) {
   var STORES = {
     done: 'briefing.tasks.done.v1', undone: 'briefing.tasks.undone.v1', auto: 'briefing.tasks.auto.v1',
     aside: 'briefing.tasks.aside.v1', steps: 'briefing.kit.steps.v1', dropped: 'briefing.proposals.dismissed.v1',
-    projects: 'briefing.projects.v1'
+    projects: 'briefing.projects.v1', own: 'briefing.tasks.own.v1', later: 'briefing.tasks.later.v1',
+    parts: 'briefing.projects.parts.v1'
   };
   var KEEP = 45 * 86400000; // as long as an open task lives
   var ROOM = 60000; // an issue holds 65,536 characters
@@ -36,8 +37,13 @@ function makeTickSync(env) {
     if (typeof value === 'number') return value;
     return (typeof value === 'string' ? Date.parse(value) : 'aside' in value ? Date.parse(value.at) : value.on) || env.now();
   }
-  /** Compare the stores with the log and write down what has changed since. */
-  function note() {
+  /** Too old to keep. What he put off for months counts from the day it comes back. */
+  function past(entry, now) { return Math.max(entry[1], Date.parse((entry[0] || {}).until) || 0) < now - KEEP; }
+  /**
+   * Compare the stores with the log and write down what has changed since. When he sets this
+   * up, the briefing has never heard of his tasks and projects here, however old they are.
+   */
+  function note(first) {
     var log = get(LOG), now = env.now(), changed = false;
     Object.keys(STORES).forEach(function (s) {
       var is = get(STORES[s]), was = log[s] = log[s] || {};
@@ -47,12 +53,15 @@ function makeTickSync(env) {
         // Ticks from before there was a log keep their own time. A change is always
         // later than what it changes, even where the other device's clock runs ahead.
         var at = old ? Math.max(now, old[1] + 1) : madeAt(is[id]);
-        if (at < now - KEEP) return;
+        if (past([is[id], at], now)) {
+          if (!first || ['own', 'projects', 'parts'].indexOf(s) < 0 || is[id].gone) return;
+          at = now;
+        }
         was[id] = [is[id], at];
         changed = true;
       });
       Object.keys(was).forEach(function (id) {
-        if (was[id][1] < now - KEEP) delete was[id];
+        if (past(was[id], now)) delete was[id];
         else if (was[id][0] !== null && !(id in is)) { was[id] = [null, Math.max(now, was[id][1] + 1)]; changed = true; }
       });
     });
@@ -66,7 +75,7 @@ function makeTickSync(env) {
       var mine = log[s] = log[s] || {}, is = get(STORES[s]), touched = false;
       Object.keys((theirs || {})[s] || {}).forEach(function (id) {
         var them = theirs[s][id], me = mine[id];
-        if (!Array.isArray(them) || them[1] < now - KEEP) return;
+        if (!Array.isArray(them) || past(them, now)) return;
         if (me && (me[1] > them[1] || (me[1] === them[1] && json(me[0]) >= json(them[0])))) return;
         mine[id] = them;
         if (json(id in is ? is[id] : null) === json(them[0])) return;
@@ -164,7 +173,7 @@ function makeTickSync(env) {
   var key = '', dead = '';
   /** One look at the issue, both ways. `pasted` is a new key being tried out. */
   async function round(pasted) {
-    note();
+    note(!!pasted);
     if (!env.password()) return 'locked';
     var issue;
     try { issue = await find(pasted || key); } catch (e) {

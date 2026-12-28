@@ -167,9 +167,11 @@ check('left alone, the overview is carried on', () => {
   assert.deepStrictEqual([p.name, p.stands.slice(0, 30), p.written], ['Hoop houses', 'The 4-year plastic is ordered ', 'yesterday 7 AM']);
   assert.strictEqual(wed.state.projects.list.length, 1);
 });
-check('without a project there is no trace of any on the page', () => {
+check('without a project there is only the way to start one', () => {
   const bare = rehearse({ write: ref => ({ ...brief(ref), projects: undefined }) });
-  hasNot(bare.page, /id="view-projects"|href="#project|id="task-project"|data-project="/);
-  hasNot(words(bare.page).replace(/Claude does not suggest projects\.[^.]*again/, ''), /\bprojects?\b/i);
+  const page = bare.page.replace(/<(template|script|style)[\s\S]*?<\/\1>/g, '');
+  hasNot(page, /href="#project-|data-project="|data-project-page|data-idea/);
+  has(page, /<a href="#projects" data-place="projects" hidden>/, 'the name at the top waits for the first project');
+  has(page, /<p class="small" id="start-line" hidden>/);
 });
 console.log(`${passed} checks passed.`);

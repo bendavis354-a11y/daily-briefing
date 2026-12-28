@@ -57,8 +57,12 @@ export function readTicks(log = {}) {
     // Taken back: not the same as never ticked, or no longer kept.
     unticked: new Map(Object.entries(log.done || {}).filter(([, [value]]) => value === null).map(([id, [, at]]) => [id, at])),
     undone: new Map(live('undone').map(([id, [sign]]) => [id, sign])),
+    // What he added himself, and what he put off (own.mjs). Taken away means brought back.
+    own: new Map(live('own').map(([id, [task, at]]) => [id, { ...task, on: Math.max(task.on || 0, at) }])),
+    later: new Map(Object.entries(log.later || {}).map(([id, [value, at]]) => [id, { until: value?.until || '', on: value?.on || at }])),
     // What he said to each suggested project (projects.mjs).
     projects: new Map(live('projects').map(([id, [choice]]) => [id, choice])),
+    parts: new Map(live('parts').map(([id, [part]]) => [id, part])),
     moved: new Map(live('aside').map(([id, [put]]) => [id, { aside: put.aside, at: ms(put.at) }]))
   };
 }
@@ -82,7 +86,7 @@ export function applyTicks({ ticked, unticked, undone }, { actions = [], tasks =
     const at = ticked.get(t.id), asked = ms(t.askedAt || t.addedAt);
     if (t.status === 'completed' && t.completedBy === 'ben' && unticked.get(t.id) >= ms(t.completedAt)) reopen(t);
     if (t.status === 'completed' && t.completedBy === 'reply' && refused(undone.get(t.id), { how: 'You answered', at: ms(t.completedAt) })) reopen(t);
-    if (t.status !== 'completed' && at && (t.putBack ? at : upTo(at, t.id.startsWith('todo-imsg-'))) >= asked) {
+    if (t.status !== 'completed' && at && (t.putBack || t.origin === 'own' ? at : upTo(at, t.id.startsWith('todo-imsg-'))) >= asked) {
       const when = new Date(at).toISOString();
       Object.assign(t, { status: 'completed', completedAt: when, completedBy: 'ben', completedFrom: '', detectedAt: when });
     }

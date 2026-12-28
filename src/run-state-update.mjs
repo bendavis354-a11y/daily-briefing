@@ -150,6 +150,9 @@ for (const t of updateData.todos || []) {
     addedAt: t.addedAt || prior?.addedAt || now.toISOString(),
     lastSeenAt: now.toISOString(),
     ...(t.putBack && t.status !== 'completed' ? { putBack: true } : {}),
+    // His own words on it (own.mjs).
+    ...(t.origin === 'own' ? { due: t.due || '', project: t.project || '', saidAt: t.saidAt || 0 } : {}),
+    ...(t.later && t.status !== 'completed' ? { later: t.later } : {}),
     ...(t.status === 'completed' || prior?.status === 'completed'
       ? {
           status: 'completed',
@@ -161,6 +164,7 @@ for (const t of updateData.todos || []) {
       : {})
   });
 }
+for (const g of updateData.ownGone || []) tasksById.delete(g.id);
 // It is kept with the reason, in case he wants it back. What he moved back himself stays.
 const wanted = new Set((updateData.todos || []).filter(t => t.wanted).map(t => t.id));
 for (const [id, t] of tasksById) {
@@ -217,6 +221,8 @@ const updatedState = {
   done: updateData.done || currentState.done || [],
   // What he keeps as a project, what was suggested, and what he said no to (projects.mjs).
   projects: updateData.projects || currentState.projects,
+  // Tasks of his own that he removed, so that no old copy of the page brings one back (own.mjs).
+  ownGone: updateData.ownGone || currentState.ownGone || [],
   // The finished brief and the calendar it was written on, for an update to build on.
   lastBrief: updateData.brief ? {
     kind, schedule: updateData.schedule, writtenAt: updateData.writtenAt, fullAt: kind === 'full' ? updateData.writtenAt : currentState.lastBrief?.fullAt,

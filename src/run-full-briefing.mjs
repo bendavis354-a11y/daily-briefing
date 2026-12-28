@@ -24,7 +24,8 @@ import { scheduleFor } from './run-kind.mjs';
 import { buildUpdate } from './update-digest.mjs';
 import { applyTicks, loadTicks, readTicks } from './ticks.mjs';
 import { keepRecord, readUpTo } from './done.mjs';
-import { projectLines, startProjects } from './projects.mjs';
+import { isNew, projectLines, startProjects } from './projects.mjs';
+import { holds, isOwn, ownLines, putOff, takeLater, takeOwn } from './own.mjs';
 
 // ── STEP 1: Dates ─────────────────────────────────────────────────────────────
 const TZ = 'America/New_York';
@@ -834,6 +835,7 @@ const wanted = (id, asked) => { const m = ticks.moved.get(id); return Boolean(m)
 const merged = carryForwardTasks(todos, assistantState.openTasks || []);
 for (const { item } of assistantState.setAside || []) if (item && wanted(item.id, item.askedAt) && !merged.some(t => t.id === item.id)) merged.push({ ...item, carriedForward: true });
 for (const t of merged) t.wanted = wanted(t.id, t.askedAt);
+const ownGone = takeOwn(merged, ticks.own, { record: assistantState.done, gone: assistantState.ownGone, now });
 const putBack = new Set((assistantState.openTasks || []).filter(t => t.putBack).map(t => t.id));
 for (const t of merged) if (putBack.has(t.id)) t.putBack = true;
 // Email conversations plus the text chats, so a reply by either medium closes
@@ -881,6 +883,10 @@ for (const c of conversations) {
     else if (c.status === 'waiting_on_ben') Object.assign(item, askOfMail(c, hit.upTo), { again: hit });
   }
 }
+takeLater(merged, ticks.later, { before: assistantState.openTasks, actions: [...lastActions, ...pastActions], mail: listed });
+const later = putOff(merged, ticks.later);
+for (const t of merged) if (isOwn(t) || t.later) t.wanted = true;
+for (const i of listed) if (holds(later[`todo-${i.conversationKey}`], Date.parse(i.askedAt || i.date || ''))) i.wanted = true;
 for (const c of chats) {
   const hit = settled.get(c.key), t = hit?.since && merged.find(x => x.conversationKey === c.key && x.status !== 'completed');
   if (!t) continue;
@@ -914,18 +920,20 @@ console.log(`Action items: ${todos.length} total, ${completedNow} auto-completed
 // against. All of it holds private mail and texts, so /tmp only.
 // The week comes first and keeps its names; what is further off can be cited too.
 const laterEvents = upcoming.filter(e => !weekEvents.some(x => eventKey(x) === eventKey(e))).sort((a, b) => String(a.start).localeCompare(String(b.start)));
-const cite = buildRefs({ conversations, texts: freshTexts, events: [...weekEvents, ...laterEvents], tasks: todos, benEmails });
+const cite = buildRefs({ conversations, texts: freshTexts, events: [...weekEvents, ...laterEvents], tasks: todos.filter(t => !isOwn(t) && !(t.later?.until > scheduleISO)), benEmails });
 // An update is a small change to a briefing, not the briefing he last read.
 const lastBriefAt = Math.max(0, ...(assistantState.recentRuns || []).filter(r => r.kind !== 'update').map(r => Date.parse(r.completedAt) || 0));
-const projects = startProjects(assistantState.projects, ticks.projects, now);
+const partOf = id => [...lastActions, ...pastActions].find(a => a.id === id) || todos.find(t => t.id === id) || listed.find(i => `todo-${i.conversationKey}` === id);
+const projects = startProjects(assistantState.projects, ticks.projects, now, { parts: ticks.parts, threadOf: id => { const x = partOf(id); return x?.thread || x?.conversationKey || ''; } });
 console.log(`Projects: ${projects.list.filter(p => p.state === 'kept').length} kept, ${projects.list.filter(p => p.state === 'suggested').length} suggested`);
-const projectPart = projectLines(projects, cite, { now, full: !updating });
+const projectPart = projectLines(projects, cite, { now, full: !updating, wordsOf: id => partOf(id)?.text || partOf(id)?.subject || '' });
+const ownPart = ownLines(todos, { later: ticks.later, actions: [...lastActions, ...pastActions], projects: projects.list, about: scheduleISO, now });
 fs.writeFileSync('/tmp/threads.md', buildDigest(conversations, {
-  storylines: assistantState.storylines, lastBriefAt, now, invitations, lastActions, record, settled, projectPart,
+  storylines: assistantState.storylines, lastBriefAt, now, invitations, lastActions, record, settled, projectPart, ownPart,
   onPage: {
     notDone: todos.filter(t => t.notDone),
     aside: todos.filter(t => ticks.moved.get(t.id)?.aside && ticks.moved.get(t.id).at >= (Date.parse(t.askedAt || '') || 0)),
-    back: todos.filter(t => t.wanted && t.status !== 'completed')
+    back: todos.filter(t => t.wanted && !isOwn(t) && !t.later && t.status !== 'completed')
   },
   cite: { ...cite, chats, events: weekEvents, later: laterEvents, tasks: todos }
 }));
@@ -940,7 +948,7 @@ for (const e of [...weekEvents, ...scheduleEvents, ...invitations]) e.who = cite
 const toRead = personalToRead(activeConvos, connectorMessages.incomplete, updating ? Date.parse(assistantState.lastBrief.writtenAt) - 600000 : lastBriefAt || now - 2 * 86400000, isBulk);
 if (toRead.length) console.log(`READ IN FULL with get_thread, then save and run this step once more: ${toRead.join(', ')}`);
 if (updating) {
-  const update = buildUpdate({ last: assistantState.lastBrief, conversations, texts: freshTexts, upcoming, calendars: [...calendarsRead], lastActions, settled, projectPart, alerts: assistantState.alerts, tagOf: cite.tagOf, now });
+  const update = buildUpdate({ last: assistantState.lastBrief, conversations, texts: freshTexts, upcoming, calendars: [...calendarsRead], lastActions, settled, projectPart, ownPart, started: projects.list.filter(isNew).length, alerts: assistantState.alerts, tagOf: cite.tagOf, now });
   fs.writeFileSync('/tmp/update.md', update.text);
   fs.writeFileSync('/tmp/update.json', JSON.stringify({ last: assistantState.lastBrief, watch: watched, changed: update.changed }));
   console.log(update.news ? `UPDATE: ${update.news} new. READ /tmp/update.md, then follow prompts/update-prompt.md` : 'UPDATE: NOTHING NEW. Stop here: publish nothing.');
@@ -1004,6 +1012,11 @@ const briefing = {
     // What is finished, each with how that is known. He can take it back on the page.
     done: record,
     projects,
+    // What he put off, by id, and the tasks of his own that he has removed (own.mjs).
+    later,
+    ownGone,
+    // Earlier stories, so that the search finds them.
+    earlier: earlierStories(),
     // Threads set aside earlier, with the reason, so they are not listed as waiting.
     setAside: setAside.filter(a => a.thread),
     // The same signs as the refresh publishes, for the actions an update leaves on the page.
@@ -1055,12 +1068,21 @@ fs.writeFileSync('/tmp/briefing-state-update.json', JSON.stringify({
   ticks: saved.log,
   done: record,
   projects,
+  ownGone,
   textsAt: imessageStatus === 'fresh' ? imessageData.exportedAt || '' : '',
   replyObservations
 }, null, 2));
 console.log('State update payload written to /tmp/briefing-state-update.json');
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+/** Stories of the last weeks with what the memory says of each. The page leaves out those it still shows. */
+function earlierStories() {
+  return Object.values(assistantState.storylines || {}).sort((a, b) => String(b.lastBriefedAt).localeCompare(String(a.lastBriefedAt))).slice(0, 150).map(s => {
+    const ids = (s.conversationKeys || []).map(k => priorConvos[k]?.gmailThreadIdByAccount?.[s.account]).filter(Boolean);
+    return { id: s.id, title: s.title, account: s.account || '', last: s.lastBriefedAt || '', notes: [...new Set([...(s.history || []).slice(-3).map(x => x.replace(/^\d{4}-\d\d-\d\d: /, '')), s.memory])].filter(Boolean).slice(-3), viewThreadId: ids.at(-1) || '' };
+  });
+}
+
 function isoOf(ms) { return ms ? new Date(ms).toISOString() : ''; }
 
 function parseSender(from) {

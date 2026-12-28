@@ -7,6 +7,21 @@
   var all = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
   var byId = function (id) { return document.getElementById(id); };
 
+  /** What is kept in this browser under a name, and shared with his other devices (sync.js). */
+  function read(name) { try { return JSON.parse(localStorage.getItem(name)) || {}; } catch (e) { return {}; } }
+  function keep(name, map) { try { localStorage.setItem(name, JSON.stringify(map)); } catch (e) {} }
+  function newYork(d) {
+    var p = {};
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' })
+      .formatToParts(d).forEach(function (x) { p[x.type] = x.value; });
+    return p.year + '-' + p.month + '-' + p.day;
+  }
+  var today = newYork(new Date());
+  /** "Tue, Mar 16". Days are plain dates, so no time zone can move them. */
+  function dayName(date, long) { return new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: long ? 'long' : 'short', month: long ? 'long' : 'short', day: 'numeric' }); }
+  function addDays(date, n) { return new Date(Date.parse(date + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10); }
+  function short(s, n) { s = String(s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n).trim() + '…' : s; }
+
   // ── ticks ───────────────────────────────────────────────────────────────────
   // Kept in this browser under the same name the current page uses, so a box
   // ticked on one stays ticked on the other. A tick settles what was asked up to
@@ -122,9 +137,10 @@
   /** The one line a closed story shows: what is left to do in it. */
   function nextSteps() {
     all('.story[data-yours]').forEach(function (story) {
-      var boxes = all('.todo .tick', story), left = boxes.filter(function (b) { return !b.checked; });
+      var boxes = all('.todo .tick', story), undoneYet = boxes.filter(function (b) { return !b.checked; }), left = undoneYet.filter(function (b) { return !isLater(b); });
       if (!boxes.length) return;
-      story.querySelector('.next').textContent = !left.length ? (story.querySelector('.badge').hidden ? 'Nothing left for you to do here.' : 'What was asked before is done. Open it for what is new.')
+      story.querySelector('.next').textContent = undoneYet.length && !left.length ? 'Put off until ' + dayName(undoneYet.map(function (b) { return laterOf(b).until; }).sort()[0]) + '.'
+        : !left.length ? (story.querySelector('.badge').hidden ? 'Nothing left for you to do here.' : 'What was asked before is done. Open it for what is new.')
         : left.some(function (b) { return b.sign && !b.sign.sure; }) ? 'This looks done. Open it to say if it is.'
         : 'To do: ' + left[0].closest('label').querySelector('.what').textContent + (left.length > 1 ? ', and ' + (left.length - 1) + ' more' : '');
     });
@@ -159,7 +175,7 @@
     return moved && Date.parse(moved.at) >= askedAt(row.querySelector('.tick')) ? moved.aside : row.hasAttribute('data-aside');
   }
   function count() {
-    var rows = all('#task-list .row'), n = { open: 0, done: 0, aside: 0 }, more = [];
+    var rows = all('#task-list .row'), n = { open: 0, later: 0, done: 0, aside: 0 }, more = [];
     rows.forEach(function (r) {
       var is = stateOf(r);
       n[is]++;
@@ -171,21 +187,49 @@
     line.hidden = !first;
     if (first) line.querySelector('span').textContent = more.length + (more.length === 1 ? ' more task is' : ' more tasks are') + ' not part of these. ' + (more.length === 1 ? 'It is: ' : 'First: ') + first.querySelector('.what').textContent + (due ? ', ' + due.textContent : '') + '.';
     Object.keys(n).forEach(function (k) { document.querySelector('[data-tab="' + k + '"] .n').textContent = n[k]; });
+    document.querySelector('[data-tab="later"]').hidden = !n.later && current !== 'later';
     all('[data-open-in]').forEach(function (el) {
       var id = el.getAttribute('data-open-in');
       var left = rows.filter(function (r) { return text(r, 'project') === id && stateOf(r) === 'open'; }).length;
-      el.textContent = left ? left + (left === 1 ? ' task' : ' tasks') : 'Nothing for you to do';
+      var is = standing(id);
+      el.textContent = is.state === 'done' ? 'Finished ' + dayOf(is.at).toLowerCase().replace(/\b(mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/g, function (d) { return d.charAt(0).toUpperCase() + d.slice(1); }) : left ? left + (left === 1 ? ' task' : ' tasks') : 'Nothing for you to do';
     });
   }
-  all('.tick').forEach(function (box) {
-    box.addEventListener('change', function () {
-      // Without a sign it still means "not done as of now", so nothing older ticks it again.
-      if (!box.checked) refuse(box, box.sign && box.sign.sure ? box.sign : { how: '', at: new Date().toISOString() });
-      remember(box, null);
-      clearSign(box);
-      setTick(box, box.checked);
-    });
+  document.addEventListener('change', function (e) {
+    var box = e.target, sign = box.sign, before = snap();
+    if (!box.classList || !box.classList.contains('tick')) return;
+    // Without a sign it still means "not done as of now", so nothing older ticks it again.
+    if (!box.checked) refuse(box, sign && sign.sure ? sign : { how: '', at: new Date().toISOString() });
+    remember(box, null);
+    clearSign(box);
+    setTick(box, box.checked);
+    if (box.checked) offerUndo('Done: ' + wordsOf(box) + '.', before, function () { if (sign) explain(box, sign); });
   });
+  function wordsOf(box) { return short(box.closest('.row, label').querySelector('.what').textContent, 60); }
+
+  // ── taking back what was just pressed ───────────────────────────────────────
+  // Everything as it was before, entry by entry, so nothing that came in from another
+  // device meanwhile is lost. Unlike unticking, it leaves no "this is not done" behind.
+  function snap() {
+    var is = {};
+    [STORE, UNDONE, AUTO, PUT, LATER, OWN, CHOICES, PARTS].forEach(function (name) { is[name] = read(name); });
+    return is;
+  }
+  function offerUndo(words, before, after) {
+    var then = snap();
+    toast(words + ' ', 'Undo', function () {
+      Object.keys(before).forEach(function (name) {
+        var now = read(name), was = before[name], had = then[name], same = JSON.stringify;
+        Object.keys(Object.assign({}, was, had)).forEach(function (id) {
+          if (same(was[id]) === same(had[id]) || same(now[id]) !== same(had[id])) return;
+          if (id in was) now[id] = was[id]; else delete now[id];
+        });
+        keep(name, now);
+      });
+      drawAll();
+      if (after) after();
+    });
+  }
   /** Show every box as it is kept: when the page opens, and when another device changed something. */
   function redraw() {
     var signs = auto();
@@ -197,8 +241,10 @@
       else if (sign) { if (!box.hasAttribute('data-done') && (!box.sign || !box.sign.sure)) explain(box, sign); }
       else if (box.checked || (box.sign && box.sign.sure)) clearSign(box);
     });
-    settleStories(false); hideAside(); count(); placeRows();
+    drawLater(); settleStories(false); hideRows(); count(); placeRows();
   }
+  /** Everything the page draws from what is kept: after Undo, and when another device changed something. */
+  function drawAll() { drawOwn(); drawProjects(); redraw(); arrange(); }
 
   // ── tasks ───────────────────────────────────────────────────────────────────
   // Moving a task to or from "Set aside" is kept in this browser, like the ticks,
@@ -207,15 +253,16 @@
   function put() { try { return JSON.parse(localStorage.getItem(PUT)) || {}; } catch (e) { return {}; } }
   var list = byId('task-list'), current = 'open';
   var picks = { find: byId('task-find'), sort: byId('task-sort'), kind: byId('task-kind'), acct: byId('task-acct'), project: byId('task-project') };
-  var KINDS = { story: 'From the stories', email: 'Email', text: 'Texts', event: 'Calendar' };
+  var KINDS = { story: 'From the stories', email: 'Email', text: 'Texts', event: 'Calendar', own: 'Your own' };
   var NOTES = {
-    open: '', done: 'What you ticked and what was ticked for you, in the last 30 days. Untick anything that is not done after all, and it goes back on your list.',
+    open: '', later: 'You put these off. Each comes back by itself on its day, or sooner if someone writes to you about it.', done: 'What you ticked and what was ticked for you, in the last 30 days. Untick anything that is not done after all, and it goes back on your list.',
     aside: 'These do not seem to need you, each with the reason. Move back any that do.'
   };
-  function stateOf(row) { return row.querySelector('.tick').checked ? 'done' : isAside(row) ? 'aside' : 'open'; }
+  function stateOf(row) { var box = row.querySelector('.tick'); return box.checked ? 'done' : isLater(box) ? 'later' : isAside(row) ? 'aside' : 'open'; }
   function text(row, name) { return row.getAttribute('data-' + name) || ''; }
   var ORDER = {
-    due: function (a, b) { return (text(a, 'due') || '9999').localeCompare(text(b, 'due') || '9999') || text(a, 'place') - text(b, 'place'); },
+    // What he asked to be reminded of comes first.
+    due: function (a, b) { return !text(a, 'back') - !text(b, 'back') || (text(a, 'due') || '9999').localeCompare(text(b, 'due') || '9999') || text(a, 'place') - text(b, 'place'); },
     new: function (a, b) { return text(b, 'when') - text(a, 'when'); },
     old: function (a, b) { return (Number(text(a, 'when')) || Infinity) - (Number(text(b, 'when')) || Infinity) || 0; },
     who: function (a, b) { return !text(a, 'who') - !text(b, 'who') || text(a, 'who').localeCompare(text(b, 'who')) || ORDER.new(a, b); },
@@ -233,28 +280,31 @@
     var words = picks.find.value.trim().toLowerCase().split(/\s+/).filter(Boolean), sort = picks.sort.value, last = null, shown = 0;
     all('.head', list).forEach(function (h) { h.remove(); });
     // What is done has no due date left; what counts is when.
-    picks.sort.options[0].textContent = tab === 'done' ? 'Date done' : 'Due date';
-    all('.row', list).sort(tab === 'done' && sort === 'due' ? function (a, b) { return finished(b) - finished(a); } : ORDER[sort]).forEach(function (row) {
+    picks.sort.options[0].textContent = tab === 'done' ? 'Date done' : tab === 'later' ? 'Return day' : 'Due date';
+    all('.row', list).sort(tab === 'done' && sort === 'due' ? function (a, b) { return finished(b) - finished(a); } : tab === 'later' && sort === 'due' ? function (a, b) { return until(a).localeCompare(until(b)); } : ORDER[sort]).forEach(function (row) {
       var says = row.textContent.toLowerCase();
       var fits = stateOf(row) === tab && (paper === true || (!picks.kind.value || text(row, 'kind') === picks.kind.value) && (!picks.acct || !picks.acct.value || text(row, 'acct') === picks.acct.value) && (!picks.project || !picks.project.value || text(row, 'project') === picks.project.value) &&
         words.every(function (w) { return says.indexOf(w) >= 0; }));
       row.hidden = !fits;
       if (fits) {
         shown++;
-        var head = sort === 'due' ? (tab === 'open' ? text(row, 'group') : tab === 'done' ? dayOf(finished(row)) : '') : sort === 'kind' ? KINDS[text(row, 'kind')] : sort === 'who' ? text(row, 'who') || 'No one in particular' : sort === 'project' ? kept(text(row, 'project')) || 'Not in a project' : '';
+        var head = sort === 'due' ? (tab === 'open' ? (text(row, 'back') ? 'You asked to be reminded' : text(row, 'group')) : tab === 'done' ? dayOf(finished(row)) : tab === 'later' ? 'Back on ' + dayName(until(row), true) : '') : sort === 'kind' ? KINDS[text(row, 'kind')] : sort === 'who' ? text(row, 'who') || 'No one in particular' : sort === 'project' ? kept(text(row, 'project')) || 'Not in a project' : '';
         if (head && head !== last) {
           var li = document.createElement('li'), h = document.createElement('h3');
           li.className = 'head'; h.textContent = last = head; li.appendChild(h); list.appendChild(li);
         }
-        row.querySelector('.move').textContent = tab === 'aside' ? 'Move to my tasks' : 'Set aside';
-        row.querySelector('.move').hidden = tab === 'done';
+        var mine = row.hasAttribute('data-own-task'), move = row.querySelector('.move'), off = row.querySelector('.put-off');
+        move.textContent = tab === 'later' ? 'Put back now' : mine ? 'Change' : tab === 'aside' ? 'Move to my tasks' : 'Set aside';
+        move.hidden = tab === 'done';
+        off.textContent = tab === 'later' ? 'Pick another day' : 'Remind me later';
+        off.hidden = tab === 'done' || tab === 'aside';
       }
       list.appendChild(row);
     });
     var narrowed = words.length || picks.kind.value || (picks.acct && picks.acct.value) || (picks.project && picks.project.value);
     var none = byId('task-none');
     none.hidden = shown > 0;
-    none.textContent = narrowed ? 'Nothing matches. Clear the search or the filters to see the rest.' : { open: 'Nothing is waiting on you.', done: 'Nothing ticked yet.', aside: 'Nothing is set aside.' }[tab];
+    none.textContent = narrowed ? 'Nothing matches. Clear the search or the filters to see the rest.' : { open: 'Nothing is waiting on you.', later: 'Nothing is put off.', done: 'Nothing ticked yet.', aside: 'Nothing is set aside.' }[tab];
     byId('task-note').textContent = NOTES[tab];
     byId('task-note').hidden = !NOTES[tab];
     // On a phone the filters are folded away, so the button says when one is on.
@@ -266,76 +316,301 @@
   });
   all('[data-tab]').forEach(function (b) {
     b.addEventListener('click', function () {
-      current = b.getAttribute('data-tab');
-      all('[data-tab]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
-      arrange();
+      showTab(b.getAttribute('data-tab'));
     });
   });
+  function showTab(tab) {
+    current = tab;
+    all('[data-tab]').forEach(function (x) { x.setAttribute('aria-pressed', String(x.getAttribute('data-tab') === tab)); });
+    closeForms(); arrange(); count();
+  }
   Object.keys(picks).forEach(function (k) { if (picks[k]) picks[k].addEventListener('input', arrange); });
   // Printed from the Briefing, the tasks come after it: what is open, not every tab at once.
   window.addEventListener('beforeprint', function () { if (place !== 'tasks') arrange(true); });
   window.addEventListener('afterprint', arrange);
-  all('.move', list).forEach(function (b) {
-    b.addEventListener('click', function () {
-      var row = b.closest('.row'), map = put(), next = row.nextElementSibling;
-      map[idsOf(row.querySelector('.tick'))[0]] = { aside: !isAside(row), at: new Date().toISOString() };
-      try { localStorage.setItem(PUT, JSON.stringify(map)); } catch (e) {}
-      arrange(); hideAside(); count();
-      var to = next && !next.hidden && next.querySelector('.move');
-      (to || picks.find).focus({ preventScroll: true });
-    });
+  list.addEventListener('click', function (e) {
+    var b = e.target.closest('.move, .put-off'), row = b && b.closest('.row'), box = row && row.querySelector('.tick');
+    if (!b) return;
+    if (b.classList.contains('put-off')) { openLater(row); return; }
+    if (current !== 'later' && row.hasAttribute('data-own-task')) { openOwn(row.getAttribute('data-own-task'), row); return; }
+    var before = snap(), map = put(), next = nextTo(row), words = wordsOf(box);
+    closeForms();
+    if (current === 'later') { putOff(box, ''); words = 'Back on your list: ' + words + '.'; }
+    else {
+      var aside = !isAside(row);
+      map[idsOf(box)[0]] = { aside: aside, at: new Date().toISOString() };
+      keep(PUT, map);
+      words = (aside ? 'Set aside: ' : 'Moved to your tasks: ') + words + '.';
+    }
+    redraw(); arrange(); next();
+    offerUndo(words, before);
   });
-  /** What he set aside leaves its project too. */
-  function hideAside() {
+  /** Where the keyboard goes on once a row has left the list. */
+  function nextTo(row) {
+    var next = row.nextElementSibling;
+    return function () { var to = next && !next.hidden && next.querySelector('.acts button:not([hidden])'); (to || picks.find).focus({ preventScroll: true }); };
+  }
+  /** What he set aside or put off leaves its project too. */
+  function hideRows() {
     all('#task-list .row').forEach(function (row) {
-      var id = row.querySelector('.tick').getAttribute('data-task-id');
-      all('.project-body .row').forEach(function (r) { if (r.querySelector('.tick').getAttribute('data-task-id') === id) r.hidden = isAside(row); });
+      var id = row.querySelector('.tick').getAttribute('data-task-id'), is = stateOf(row);
+      all('.project-body .row').forEach(function (r) { if (r.querySelector('.tick').getAttribute('data-task-id') === id) r.hidden = is === 'aside' || is === 'later'; });
     });
   }
-  // ── the three places ────────────────────────────────────────────────────────
-  // Briefing, Tasks and Projects have an address each, and so has every project, so the
+  function closeForms() {
+    var note = byId('toast');
+    if (note) note.classList.remove('is-on'); // it is about what he did before this
+    ownForm.hidden = laterForm.hidden = true;
+    byId('own-open').setAttribute('aria-expanded', 'false');
+  }
+
+  // ── remind me later ─────────────────────────────────────────────────────────
+  // Off the list until a day he picks. A newer message on it brings it back before that,
+  // the same way it brings back what he ticked.
+  var LATER = 'briefing.tasks.later.v1', laterForm = byId('later-form'), laterRow = null;
+  function laterOf(box) {
+    var mine = read(LATER)[idsOf(box)[0]], best = box.hasAttribute('data-until') ? { until: box.getAttribute('data-until'), on: Number(box.getAttribute('data-put')) } : null;
+    if (mine && !(best && best.on > mine.on)) best = mine;
+    return best && best.until && best.on >= askedAt(box) ? best : null;
+  }
+  function isLater(box) { var l = laterOf(box); return !!l && l.until > today; }
+  function until(row) { var l = laterOf(row.querySelector('.tick')); return l ? l.until : ''; }
+  /** Put a task off until a day, or bring it back with ''. */
+  function putOff(box, day) {
+    var map = read(LATER), ids = idsOf(box), on = Date.now(), id = box.getAttribute('data-task-id');
+    // The older to-dos behind a story go with the last of its steps.
+    all('.story[data-yours]').forEach(function (story) {
+      var steps = all('.todo .tick', story);
+      if (!steps.some(function (b) { return b.getAttribute('data-task-id') === id; })) return;
+      if (!day || steps.every(function (b) { return b.checked || isLater(b) || b.getAttribute('data-task-id') === id; })) ids = ids.concat((story.getAttribute('data-tasks') || '').split(' ').filter(Boolean).map(decodeURIComponent));
+    });
+    ids.forEach(function (x) { if (map[x]) on = Math.max(on, map[x].on + 1); });
+    ids.forEach(function (x) { map[x] = { until: day, on: on }; });
+    keep(LATER, map);
+  }
+  function openLater(row) {
+    var due = text(row, 'due').slice(0, 10), week = addDays(today, (8 - new Date(today + 'T12:00:00Z').getUTCDay()) % 7 || 7), month = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 1, 12)).toISOString().slice(0, 10);
+    var days = { day: addDays(today, 1), week: week, month: month }, names = { day: 'Tomorrow', week: 'Next week', month: 'Next month' }, open = laterRow === row && !laterForm.hidden;
+    closeForms();
+    if (open) return;
+    laterRow = row;
+    all('[data-until-in]', laterForm).forEach(function (b) {
+      var k = b.getAttribute('data-until-in');
+      b.setAttribute('data-day-is', days[k]);
+      b.textContent = names[k] + ', ' + dayName(days[k]);
+    });
+    byId('later-day').value = ''; byId('later-day').min = days.day; byId('later-ok').hidden = true;
+    byId('later-due').textContent = due ? (due < today ? 'It was due ' : 'It is due ') + dayName(due) + '.' : '';
+    row.appendChild(laterForm); laterForm.hidden = false;
+    laterForm.querySelector('button').focus({ preventScroll: true });
+    if (laterForm.getBoundingClientRect().bottom > window.innerHeight) laterForm.scrollIntoView({ block: 'nearest' });
+  }
+  function pickLater(day) {
+    if (!laterRow || !(day > today)) return;
+    var before = snap(), box = laterRow.querySelector('.tick'), next = nextTo(laterRow);
+    closeForms(); putOff(box, day);
+    redraw(); arrange(); next();
+    offerUndo('Off your list until ' + dayName(day) + '.', before);
+  }
+  all('[data-until-in]').forEach(function (b) { b.addEventListener('click', function () { pickLater(b.getAttribute('data-day-is')); }); });
+  // A phone reports a day while he is still turning the pages of the calendar, so it waits for OK.
+  byId('later-day').addEventListener('input', function () { byId('later-ok').hidden = !(this.value > today); });
+  byId('later-day').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); pickLater(this.value); } });
+  byId('later-ok').addEventListener('click', function () { pickLater(byId('later-day').value); });
+  byId('later-cancel').addEventListener('click', function () { closeForms(); laterRow.querySelector('.put-off').focus(); });
+  /** Say on each row and step what was put off and what has come back. */
+  function drawLater() {
+    all('#task-list .row').forEach(function (row) {
+      var l = laterOf(row.querySelector('.tick'));
+      row.setAttribute('data-back', l && l.until <= today && !row.querySelector('.tick').checked ? l.until : '');
+    });
+    all('.todo .tick').forEach(function (box) {
+      var label = box.closest('label'), l = laterOf(box), note = label.querySelector('.until'), off = l && l.until > today && !box.checked;
+      if (!off) { if (note) note.remove(); return; }
+      if (!note) { note = document.createElement('span'); note.className = 'small until'; label.querySelector('.what').parentNode.appendChild(note); }
+      note.textContent = ' Put off until ' + dayName(l.until);
+    });
+  }
+
+  // ── his own tasks ───────────────────────────────────────────────────────────
+  // Kept like the ticks and drawn here, so that one he adds is on the list at once. The
+  // next briefing takes it into its memory, and brings it along to his other devices.
+  var OWN = 'briefing.tasks.own.v1', ownForm = byId('own-form'), given = JSON.parse(list.getAttribute('data-own')), ownId = '', ownIn = '', rowsMade = 0;
+  function ownTasks() {
+    var store = read(OWN), ticked = load(), out = {}, over = {}, dropped = false;
+    given.list.forEach(function (t) { out[t.id] = Object.assign({}, t); });
+    given.gone.forEach(function (g) { over[g.id] = g.at; });
+    Object.keys(store).forEach(function (id) {
+      var o = store[id];
+      // Finished long ago, and no longer on the page either.
+      if (!out[id] && !o.gone && Date.parse(ticked[id]) < Date.now() - 30 * 86400000) { delete store[id]; dropped = true; return; }
+      // A device he has not opened for weeks still has them as they were then.
+      if (over[id] >= o.on || (out[id] && out[id].on > o.on)) return;
+      if (o.gone) delete out[id]; else out[id] = Object.assign({ id: id }, out[id], { text: o.text, due: o.due || '', project: o.project || '', made: o.made });
+    });
+    if (dropped) keep(OWN, store);
+    return out;
+  }
+  /** The heading a due date goes under, counted from the day of the briefing like the others. */
+  function groupOf(due) {
+    var n = due ? Math.round((Date.parse(due) - Date.parse(BRIEF_DATE)) / 86400000) : null;
+    return n === null ? 'When you can' : n < 0 ? 'Overdue' : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n < 7 ? 'By ' + new Date(due + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long' }) : 'Later';
+  }
+  function drawOwn() {
+    var tasks = ownTasks(), have = {};
+    all('[data-own-task]', list).forEach(function (row) {
+      var id = row.getAttribute('data-own-task');
+      if (tasks[id]) { have[id] = row; return; }
+      if (row.contains(ownForm)) byId('add-task').after(ownForm);
+      row.remove();
+    });
+    Object.keys(tasks).forEach(function (id) {
+      var t = tasks[id], row = have[id];
+      if (!row) {
+        row = byId('own-blank').content.firstElementChild.cloneNode(true);
+        var box = row.querySelector('.tick');
+        box.id = 'own-row-' + (++rowsMade); row.querySelector('label').setAttribute('for', box.id);
+        box.setAttribute('data-task-id', encodeURIComponent(id));
+        if (t.doneAt) box.setAttribute('data-done', t.doneAt);
+        if (t.until) { box.setAttribute('data-until', t.until); box.setAttribute('data-put', t.put); }
+        row.setAttribute('data-own-task', id);
+        list.appendChild(row);
+        show(box, !!doneAt(box));
+      }
+      row.querySelector('.what').textContent = t.text;
+      var label = row.querySelector('label'), by = label.querySelector('.small');
+      if (by) by.remove();
+      if (t.due) { by = document.createElement('span'); by.className = 'small'; by.textContent = (t.due < today ? 'was due ' : 'by ') + dayName(t.due); label.appendChild(document.createTextNode(' ')); label.appendChild(by); }
+      row.setAttribute('data-due', t.due ? t.due + 'T24:00' : '');
+      row.setAttribute('data-group', groupOf(t.due));
+      row.setAttribute('data-when', t.made || 0);
+      row.setAttribute('data-place', -(t.made || 0));
+      row.setAttribute('data-from', t.project || '');
+    });
+  }
+  /** One form for adding and changing. It opens where it is needed: above the list, in a row, or in a project. */
+  function openOwn(id, host, project) {
+    var t = id ? ownTasks()[id] : {}, names = keptNames();
+    closeForms();
+    ownId = id || ''; ownIn = project || '';
+    host.appendChild(ownForm); ownForm.hidden = false;
+    byId('own-text').value = t.text || ''; byId('own-due').value = t.due || '';
+    var pick = byId('own-project');
+    pick.textContent = '';
+    pick.add(new Option('No project', ''));
+    Object.keys(names).sort(function (a, b) { return names[a].localeCompare(names[b]); }).forEach(function (p) { pick.add(new Option(names[p], p)); });
+    pick.value = names[t.project || project] ? t.project || project : '';
+    byId('own-project-pick').hidden = !!project || !Object.keys(names).length;
+    byId('own-label').textContent = id ? 'Your task' : 'What do you want to do?';
+    byId('own-save').textContent = id ? 'Save' : 'Add it';
+    byId('own-cancel').textContent = id ? 'Cancel' : 'Close';
+    byId('own-remove').hidden = !id;
+    byId('own-text').focus({ preventScroll: true });
+    if (ownForm.getBoundingClientRect().bottom > window.innerHeight) ownForm.scrollIntoView({ block: 'nearest' });
+  }
+  byId('own-open').addEventListener('click', function () {
+    if (!ownForm.hidden && !ownId && byId('add-task').contains(ownForm)) { closeForms(); return; }
+    if (current !== 'open') showTab('open');
+    openOwn('', byId('add-task'));
+    byId('own-open').setAttribute('aria-expanded', 'true');
+  });
+  function closeOwn() {
+    var row = ownId && ownForm.closest('.row');
+    closeForms();
+    var to = row ? row.querySelector('.move') : ownForm.parentNode.id === 'add-task' ? byId('own-open') : document.querySelector('[data-add-in="' + ownIn + '"]');
+    if (to) to.focus({ preventScroll: true });
+  }
+  byId('own-cancel').addEventListener('click', closeOwn);
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (!ownForm.hidden) closeOwn(); else if (!laterForm.hidden) byId('later-cancel').click();
+  });
+  ownForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var store = read(OWN), words = byId('own-text').value.replace(/\s+/g, ' ').trim(), was = ownId && ownTasks()[ownId], now = Date.now(), before = snap();
+    if (!words) return;
+    var id = ownId || 'own-' + now.toString(36) + Math.random().toString(36).slice(2, 5), due = byId('own-due').value;
+    store[id] = { text: words, due: /^\d{4}-\d\d-\d\d$/.test(due) ? due : '', project: ownIn || byId('own-project').value, made: (was && was.made) || now, on: Math.max(now, store[id] ? store[id].on + 1 : 0) };
+    keep(OWN, store);
+    if (ownId) closeOwn();
+    // Left open for the next one.
+    else { byId('own-text').value = byId('own-due').value = ''; byId('own-text').focus(); }
+    drawAll();
+    offerUndo((was ? 'Changed: ' : 'On your list: ') + short(words, 60) + '.', before);
+  });
+  byId('own-remove').addEventListener('click', function () {
+    var store = read(OWN), before = snap(), words = short(ownTasks()[ownId].text, 60), next = nextTo(ownForm.closest('.row'));
+    store[ownId] = { gone: true, on: Math.max(Date.now(), store[ownId] ? store[ownId].on + 1 : 0) };
+    keep(OWN, store);
+    byId('add-task').appendChild(ownForm); closeForms();
+    drawAll(); next();
+    offerUndo('Removed: ' + words + '.', before);
+  });
+  // ── the places ──────────────────────────────────────────────────────────────
+  // Briefing, Tasks, Projects and Search have an address each, and so has every project, so the
   // links are plain links, Back works and any of them can be bookmarked. Each place is
   // left where it was scrolled to; Tasks and Projects open at their top.
-  var projectTab = document.querySelector('[data-place="projects"]'), place = 'briefing', left = {};
+  var projectTab = document.querySelector('[data-place="projects"]'), place = 'briefing', left = {}, starting = false;
   try { history.scrollRestoration = 'manual'; } catch (e) {}
-  function wanted() { var m = location.hash.match(/^#project-([a-z0-9-]+)$/); return m && kept(m[1]) ? m[1] : ''; }
+  function wanted() { var m = location.hash.match(/^#project-([a-z0-9-]+)$/); return m && named(m[1]) ? m[1] : ''; }
   function follow() {
-    var project = wanted(), view = location.hash === '#tasks' ? 'tasks' : /^#project/.test(location.hash) && projectTab && !projectTab.hidden ? 'projects' : 'briefing';
+    var project = wanted(), view = location.hash === '#tasks' || location.hash === '#search' ? location.hash.slice(1) : /^#project/.test(location.hash) && !projectTab.hidden ? 'projects' : 'briefing';
     var to = view + (project ? ' ' + project : '');
     if (to === place) return;
     left[place] = window.scrollY;
     place = to;
     all('.view').forEach(function (v) { v.hidden = v.id !== 'view-' + view; });
     all('[data-place]').forEach(function (a) { if (a.getAttribute('data-place') === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    closeForms(); closeChoosers();
     if (view === 'tasks') arrange();
-    if (projectTab) {
-      byId('project-list').hidden = !!project;
-      all('[data-project-page]').forEach(function (p) { p.hidden = p.getAttribute('data-project-page') !== project; });
-      placeRows();
-      // What was just said about a project is said once.
-      if (view !== 'projects' && !said.hidden) { said.hidden = true; drawProjects(); }
-    }
-    window.scrollTo(0, view === 'briefing' ? left.briefing || 0 : Math.min(window.scrollY, document.querySelector('header').offsetHeight));
+    if (view === 'search') lookFor();
+    byId('project-list').hidden = !!project;
+    bodies.forEach(function (p) { p.hidden = p.getAttribute('data-project-page') !== project; });
+    placeRows();
+    // What was just said about a project is said once.
+    if (view !== 'projects' && (!said.hidden || starting)) { said.hidden = true; startForm(false); drawProjects(); }
+    window.scrollTo(0, view === 'briefing' || view === 'search' ? left[view] || 0 : Math.min(window.scrollY, document.querySelector('header').offsetHeight));
     if (project) document.querySelector('[data-project-page="' + project + '"] h2').focus({ preventScroll: true });
   }
   function go(name) { location.hash = name; follow(); }
   window.addEventListener('hashchange', follow);
   window.addEventListener('popstate', follow);
-  hideAside();
 
   // ── projects ────────────────────────────────────────────────────────────────
-  // Claude suggests, he decides. What he chooses is kept like the ticks, with its moment:
+  // Claude suggests or he starts one, he decides. What he chooses is kept like the ticks, with its moment:
   // a choice counts until a briefing that has taken it in says so itself.
   var CHOICES = 'briefing.projects.v1';
-  var section = byId('view-projects'), bodies = all('[data-project-page]'), said = byId('project-said'), local = byId('project-local'), shared = '';
-  function choices() { try { return JSON.parse(localStorage.getItem(CHOICES)) || {}; } catch (e) { return {}; } }
+  var section = byId('view-projects'), bodies = all('[data-project-page]', section), said = byId('project-said'), local = byId('project-local'), shared = '';
+  function choices() { return read(CHOICES); }
   /** What a project is now: { state, name }. */
   function standing(id) {
     var body = bodies.filter(function (b) { return b.getAttribute('data-project-page') === id; })[0], mine = choices()[id];
     if (!body) return { state: '' };
     var is = { state: body.getAttribute('data-state'), name: body.querySelector('[data-name]').getAttribute('data-was') || body.querySelector('[data-name]').textContent, at: Number(body.getAttribute('data-at')) || 0 };
-    if (mine && mine.on > is.at) { is.state = mine.state; is.name = mine.name || is.name; is.mine = true; }
+    if (mine && mine.on > is.at) { is.state = mine.state; is.name = mine.name || is.name; is.at = mine.on; is.mine = true; }
     return is;
+  }
+  /** The name of a project he keeps or has finished, or ''. */
+  function named(id) { var is = id && standing(id); return is && (is.state === 'kept' || is.state === 'done') ? is.name : ''; }
+  function keptNames() {
+    var names = {};
+    bodies.forEach(function (b) { var id = b.getAttribute('data-project-page'); if (kept(id)) names[id] = kept(id); });
+    return names;
+  }
+  /** One he started on the page is not in the briefing yet, so its card and page are made here. */
+  function makeBodies() {
+    var map = choices(), blank = byId('project-blank').innerHTML;
+    Object.keys(map).forEach(function (id) {
+      if (!/^mine-[a-z0-9]+$/.test(id) || !map[id].name || (map[id].state !== 'kept' && map[id].state !== 'done') || bodies.some(function (b) { return b.getAttribute('data-project-page') === id; })) return;
+      var box = document.createElement('div'), words;
+      box.innerHTML = blank.split('mine-blank').join(id);
+      words = box.querySelector('[data-about-words]');
+      box.querySelector('[data-project-card] .next').textContent = map[id].about || '';
+      if (map[id].about) { words.textContent = 'What you said about it: “' + map[id].about + '”'; words.hidden = false; }
+      byId('project-rows').appendChild(box.querySelector('[data-project-card]'));
+      section.appendChild(box.querySelector('[data-project-page]'));
+      bodies = all('[data-project-page]', section);
+    });
   }
   /** The name of a project he keeps, or ''. */
   function kept(id) { var is = id && standing(id); return is && is.state === 'kept' ? is.name : ''; }
@@ -348,8 +623,9 @@
     var map = choices(), was = map[id];
     map[id] = { state: state, on: Math.max(Date.now(), was ? was.on + 1 : 0) };
     if (name || (was && was.name)) map[id].name = name || was.name;
-    try { localStorage.setItem(CHOICES, JSON.stringify(map)); } catch (e) {}
-    drawProjects();
+    if (was && was.about) map[id].about = was.about;
+    keep(CHOICES, map);
+    drawProjects(); redraw();
   }
   /** One line on what just happened, with a way back. */
   function tellProject(words, undo) {
@@ -362,25 +638,34 @@
     projectTab.hidden = false;
   }
   function drawProjects() {
-    if (!section) { drawOff(); return; }
-    var off = suggestionsOff(), names = {}, ideas = 0, unknown = false;
+    makeBodies(); assign();
+    var off = suggestionsOff(), names = {}, ideas = 0, unknown = false, over = 0;
     bodies.forEach(function (body) {
       var id = body.getAttribute('data-project-page');
       all('[data-name="' + id + '"]').forEach(function (n) { if (!n.hasAttribute('data-was')) n.setAttribute('data-was', n.textContent); });
       var is = standing(id), idea = is.state === 'suggested' && !off;
       all('[data-name="' + id + '"]').forEach(function (n) { n.textContent = is.name; });
-      all('[data-project-link="' + id + '"]').forEach(function (b) { b.hidden = is.state !== 'kept'; });
-      document.querySelector('[data-idea="' + id + '"]').hidden = !idea;
+      all('[data-project-link="' + id + '"]').forEach(function (b) { b.hidden = is.state !== 'kept' && !(is.state === 'done' && b.hasAttribute('data-project-card')); });
+      var card = section.querySelector('[data-project-card="' + id + '"]'), shelf = byId(is.state === 'done' ? 'project-rows-over' : 'project-rows'), line = body.querySelector('[data-over]'), none = body.querySelector('[data-no-overview]');
+      if (card.parentNode !== shelf) shelf.appendChild(card);
+      if (is.state === 'done') over++;
+      line.hidden = is.state !== 'done';
+      line.textContent = 'Finished ' + new Date(is.at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) + '.';
+      all('.project-end [data-choose], .add-here', body).forEach(function (b) { b.hidden = b.hasAttribute('data-reopen') !== (is.state === 'done'); });
+      if (none && !none.getAttribute('data-no-overview')) none.textContent = shared === 'off' ? 'Claude does not know about this project yet, because your ticks stay on this device.' : is.state === 'done' ? '' : 'The next briefing looks for the emails, texts and dates that belong to this, and writes here where it stands.';
+      if (section.querySelector('[data-idea="' + id + '"]')) section.querySelector('[data-idea="' + id + '"]').hidden = !idea;
       if (idea) ideas++;
       if (is.state === 'kept') { names[id] = is.name; if (is.mine) unknown = true; }
     });
     byId('project-off').hidden = !ideas;
     local.hidden = !(unknown && shared === 'off');
     var many = Object.keys(names).length, fresh = byId('project-new');
-    projectTab.hidden = !ideas && !many && said.hidden;
+    projectTab.hidden = !ideas && !many && !over && said.hidden && !starting;
+    byId('project-over').hidden = !over;
+    byId('start-line').hidden = !projectTab.hidden;
     byId('project-count').textContent = many || '';
     fresh.hidden = !ideas;
-    fresh.textContent = ideas + ' new';
+    fresh.innerHTML = ideas + '<span> new</span>';
     // The task page can group by project once there is one.
     var pickOne = picks.project, was = pickOne.value, group = picks.sort.querySelector('[value="project"]');
     while (pickOne.options.length > 1) pickOne.remove(1);
@@ -389,9 +674,98 @@
     byId('task-project-pick').hidden = !Object.keys(names).length;
     if (Object.keys(names).length && !group) picks.sort.add(new Option('Project', 'project'));
     if (!Object.keys(names).length && group) { if (picks.sort.value === 'project') picks.sort.value = 'due'; group.remove(); }
+    fillProjects();
     if (place === 'tasks') arrange();
     drawOff();
   }
+  // He can put any task in a project, or take it out. His word outranks what the briefing
+  // worked out. For a chat, which covers many matters, it is about what was asked by then.
+  var PARTS = 'briefing.projects.parts.v1';
+  /** Write on every row which project it is in now, with a link to it. */
+  function assign() {
+    var parts = read(PARTS);
+    all('.row', list).forEach(function (row) {
+      var box = row.querySelector('.tick'), x = !row.hasAttribute('data-own-task') && parts[idsOf(box)[0]];
+      if (!row.hasAttribute('data-from')) row.setAttribute('data-from', text(row, 'project'));
+      if (x && /^imsg/.test(box.getAttribute('data-thread') || '') && askedAt(box) > x.on) x = null;
+      var id = x ? x.project : text(row, 'from'), link = row.querySelector('.in-project');
+      row.setAttribute('data-project', id);
+      link.hidden = !kept(id);
+      if (!link.hidden) { link.textContent = kept(id); link.setAttribute('href', '#project-' + id); }
+    });
+  }
+  /** Each project shows the rows of the task list that are in it. */
+  function fillProjects() {
+    var rows = all('.row', list);
+    bodies.forEach(function (body) {
+      var id = body.getAttribute('data-project-page'), here = {};
+      all('.row', body).forEach(function (r) { here[r.querySelector('.tick').getAttribute('data-task-id')] = r; });
+      rows.forEach(function (row) {
+        var box = row.querySelector('.tick'), key = box.getAttribute('data-task-id'), own = row.hasAttribute('data-own-task'), is = here[key];
+        if (is && (own || text(row, 'project') !== id)) { is.remove(); is = null; }
+        delete here[key];
+        if (is || text(row, 'project') !== id) return;
+        var li = document.createElement('li'), copy = box.cloneNode(), div = document.createElement('div'), label = row.querySelector('label').cloneNode(true);
+        li.className = 'row'; copy.id = 'in-project-' + (++rowsMade); label.setAttribute('for', copy.id);
+        div.appendChild(label);
+        all('.why, .how', row).concat(row.querySelector('.meta .src') || []).forEach(function (el) { div.appendChild(el.cloneNode(true)); });
+        li.appendChild(copy); li.appendChild(div);
+        body.querySelector('[data-rows="open"]').appendChild(li);
+        show(copy, box.checked);
+      });
+      // Gone from the list altogether: a task of his own that he removed.
+      Object.keys(here).forEach(function (key) { here[key].remove(); });
+    });
+  }
+  function setPart(row, project) {
+    var id = idsOf(row.querySelector('.tick'))[0], own = row.hasAttribute('data-own-task'), map = read(own ? OWN : PARTS), on = Math.max(Date.now(), map[id] ? map[id].on + 1 : 0), t = own && ownTasks()[id];
+    map[id] = own ? { text: t.text, due: t.due, project: project, made: t.made, on: on } : { project: project, on: on };
+    keep(own ? OWN : PARTS, map);
+  }
+  function closeChoosers() {
+    all('[data-chooser]', section).forEach(function (c) { c.hidden = true; c.textContent = ''; });
+    all('[data-choose-tasks]', section).forEach(function (b) { b.setAttribute('aria-expanded', 'false'); b.textContent = 'Choose from your tasks'; });
+  }
+  /** Every open task with a box: ticked, it is in this project. */
+  function openChooser(b) {
+    var id = b.getAttribute('data-choose-tasks'), host = section.querySelector('[data-chooser="' + id + '"]'), open = host.hidden;
+    closeForms(); closeChoosers();
+    if (!open) return;
+    b.setAttribute('aria-expanded', 'true'); b.textContent = 'Done choosing';
+    host.hidden = false;
+    var note = document.createElement('p');
+    note.className = 'small'; note.textContent = 'Tick what belongs to this project.';
+    host.appendChild(note);
+    var rows = all('.row', list).filter(function (r) { var s = stateOf(r); return s === 'open' || s === 'later'; }).sort(ORDER.due);
+    if (!rows.length) note.textContent = 'There is nothing on your list to choose from.';
+    rows.forEach(function (row) {
+      var label = document.createElement('label'), box = document.createElement('input'), span = document.createElement('span'), other = text(row, 'project');
+      box.type = 'checkbox'; box.checked = other === id;
+      span.textContent = row.querySelector('.what').textContent;
+      if (other && other !== id && kept(other)) { var small = document.createElement('span'); small.className = 'small'; small.textContent = ' now in ' + kept(other); span.appendChild(small); }
+      box.addEventListener('change', function () { setPart(row, box.checked ? id : ''); drawOwn(); drawProjects(); redraw(); });
+      label.appendChild(box); label.appendChild(span); host.appendChild(label);
+    });
+  }
+  function startForm(open) {
+    starting = open;
+    byId('project-form').hidden = !open;
+    byId('project-start').setAttribute('aria-expanded', String(open));
+    byId('project-start').hidden = open;
+    if (open) { byId('project-name').value = byId('project-about').value = ''; byId('project-name').focus(); }
+  }
+  byId('project-start').addEventListener('click', function () { startForm(true); });
+  byId('start-first').addEventListener('click', function () { starting = true; drawProjects(); go('projects'); startForm(true); });
+  byId('project-cancel').addEventListener('click', function () { startForm(false); drawProjects(); if (projectTab.hidden) go('tasks'); else byId('project-start').focus(); });
+  byId('project-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var name = byId('project-name').value.replace(/\s+/g, ' ').trim(), about = byId('project-about').value.replace(/\s+/g, ' ').trim(), map = choices(), id = 'mine-' + Date.now().toString(36);
+    if (!name) return;
+    map[id] = { state: 'kept', name: name, on: Date.now() };
+    if (about) map[id].about = about;
+    keep(CHOICES, map);
+    startForm(false); drawProjects(); redraw(); go('project-' + id);
+  });
   function drawOff() { var line = byId('project-on'); if (line) line.hidden = !suggestionsOff(); }
   /** In each project: what is open, then what is finished. Done on opening, so nothing jumps as he ticks. */
   function placeRows() {
@@ -405,41 +779,167 @@
       body.querySelector('[data-finished]').hidden = !done.children.length;
     });
   }
-  all('[data-choose]').forEach(function (b) {
-    b.addEventListener('click', function () {
-      var id = b.getAttribute('data-for'), before = standing(id), state = b.getAttribute('data-choose');
-      choose(id, state);
-      if (state === 'kept') { said.hidden = true; document.querySelector('[data-project-card="' + id + '"]').focus(); return; }
-      tellProject('“' + before.name + '” ' + (before.state === 'kept' ? 'is put away. Your tasks are still on your list.' : 'will not be suggested again.'), function () { choose(id, before.state); });
-      if (before.state === 'kept') go('projects');
-    });
-  });
-  function renameForm(b) { return b.closest('.idea, .project-end').querySelector('.rename'); }
-  all('[data-rename-open]').forEach(function (b) {
-    b.addEventListener('click', function () {
-      var form = renameForm(b), field = form.querySelector('input');
+  function answer(b) {
+    var id = b.getAttribute('data-for'), before = standing(id), state = b.getAttribute('data-choose');
+    var waits = all('.row', list).filter(function (r) { return text(r, 'project') === id && stateOf(r) === 'open'; }).length;
+    choose(id, state);
+    if (state === 'kept') { said.hidden = true; if (before.state === 'suggested') section.querySelector('[data-project-card="' + id + '"]').focus(); else byId('view-projects').querySelector('[data-project-page="' + id + '"] h2').focus(); return; }
+    tellProject('“' + before.name + '” ' + (state === 'done' ? 'is finished. ' + (waits ? 'What is still open stays on your list.' : 'You can still look things up in it below.') : before.state === 'kept' ? 'is put away. Your tasks are still on your list.' : 'will not be suggested again.'), function () { choose(id, before.state); });
+    if (before.state === 'kept') go('projects');
+  }
+  // Pages of projects come and go, so their buttons are looked after from outside.
+  section.addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b) return;
+    if (b.hasAttribute('data-choose')) answer(b);
+    else if (b.hasAttribute('data-cancel')) b.closest('.rename').hidden = true;
+    else if (b.hasAttribute('data-choose-tasks')) openChooser(b);
+    else if (b.hasAttribute('data-add-in')) {
+      var host = section.querySelector('[data-form-in="' + b.getAttribute('data-add-in') + '"]'), open = !ownForm.hidden && host.contains(ownForm);
+      closeChoosers(); closeForms();
+      if (!open) openOwn('', host, b.getAttribute('data-add-in'));
+    } else if (b.hasAttribute('data-rename-open')) {
+      var form = b.closest('.idea, .project-end').querySelector('.rename'), field = form.querySelector('input');
       form.hidden = !form.hidden;
       if (!form.hidden) { field.value = standing(form.getAttribute('data-rename')).name; field.focus(); field.select(); }
-    });
+    }
   });
-  all('.rename').forEach(function (form) {
-    form.querySelector('[data-cancel]').addEventListener('click', function () { form.hidden = true; });
-    form.addEventListener('submit', function (e) {
-      e.preventDefault();
-      var name = form.querySelector('input').value.replace(/\s+/g, ' ').trim();
-      if (!name) return;
-      form.hidden = true;
-      choose(form.getAttribute('data-rename'), 'kept', name);
-    });
+  section.addEventListener('submit', function (e) {
+    var form = e.target, name;
+    if (!form.classList.contains('rename')) return;
+    e.preventDefault();
+    name = form.querySelector('input').value.replace(/\s+/g, ' ').trim();
+    if (!name) return;
+    var is = standing(form.getAttribute('data-rename')).state;
+    form.hidden = true;
+    choose(form.getAttribute('data-rename'), is === 'done' ? 'done' : 'kept', name);
   });
-  if (section) {
-    byId('project-off').addEventListener('click', function () {
-      choose('*', 'no');
-      tellProject('Claude will not suggest projects any more.', function () { choose('*', 'kept'); });
-    });
-    local.querySelector('button').addEventListener('click', function () { go('tasks'); openSetup(true); share.scrollIntoView({ block: 'center' }); });
-  }
+  byId('project-off').addEventListener('click', function () {
+    choose('*', 'no');
+    tellProject('Claude will not suggest projects any more.', function () { choose('*', 'kept'); });
+  });
+  local.querySelector('button').addEventListener('click', function () { go('tasks'); openSetup(true); share.scrollIntoView({ block: 'center' }); });
   if (byId('project-on')) byId('project-on').querySelector('button').addEventListener('click', function () { choose('*', 'kept'); });
+
+  // ── search everything ───────────────────────────────────────────────────────
+  // It reads the page itself, closed parts too, and opens what it found where it is.
+  var find = byId('find-all'), MOST_HITS = 8;
+  var plain = function (s) { return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘]/g, "'").toLowerCase(); };
+  /** The words of a part, without what is hidden for good or only a button. */
+  function saying(el) {
+    var copy = el.cloneNode(true);
+    all('button:not(.toggle), form, .later-form, .chooser, .kit-copy, svg, .vh, [data-name][data-none]', copy).forEach(function (x) { x.remove(); });
+    return copy;
+  }
+  function flash(el) {
+    el.classList.add('found');
+    el.scrollIntoView({ block: 'center' });
+    setTimeout(function () { el.classList.remove('found'); }, 2500);
+  }
+  /** Unfold whatever a part of the page is folded into. */
+  function reveal(el) {
+    for (var up = el; up && up !== document.body; up = up.parentNode) {
+      var b = up.id && document.querySelector('[data-opens~="' + up.id + '"]');
+      if (b && !isOpen(b)) unfold(b, true);
+      if (up.classList.contains('off')) { account.value = 'all'; account.dispatchEvent(new Event('change')); }
+    }
+    nameOpenAll();
+  }
+  function toStory(el, spot) {
+    var top = el.querySelector('.toggle');
+    if (spot && spot.closest('.line')) spot = null; // that line shows only while the story is closed
+    go('briefing'); reveal(spot || el);
+    if (top && !isOpen(top)) unfold(top, true);
+    nameOpenAll();
+    flash(spot || el);
+  }
+  function toTask(row) {
+    picks.find.value = picks.kind.value = picks.project.value = ''; if (picks.acct) picks.acct.value = '';
+    go('tasks'); showTab(stateOf(row)); flash(row);
+    row.querySelector('.tick').focus({ preventScroll: true });
+  }
+  var STATE = { done: 'Done', aside: 'Set aside', later: 'Put off' };
+  /** Everything that can be found: its group, its name, the element, and how to open it. */
+  function shelves() {
+    var trailOf = function (el) { return function (spot) { toStory(el, spot); }; };
+    return [
+      ['Stories in this briefing', all('.story').map(function (el) { return { el: el, name: el.querySelector('.toggle').textContent, open: trailOf(el) }; })],
+      ['Tasks', all('.row', list).map(function (row) { return { el: row, name: row.querySelector('.what').textContent, tag: STATE[stateOf(row)] || '', open: function () { toTask(row); } }; })],
+      ['Projects', bodies.filter(function (b) { return named(b.getAttribute('data-project-page')); }).map(function (b) { var id = b.getAttribute('data-project-page'); return { el: b, name: named(id), tag: standing(id).state === 'done' ? 'Finished' : '', open: function (spot) { go('project-' + id); if (spot) flash(spot); } }; })],
+      ['Good to know', all('.know-list > *').map(function (el) { return { el: el, name: '', open: trailOf(el) }; })],
+      ['Maybe a plan', all('.proposal').filter(function (p) { return !p.hidden; }).map(function (el) { return { el: el, name: el.querySelector('b').textContent, open: trailOf(el) }; })],
+      ['This week', all('.day-panel .event, .day-panel > p').map(function (el) { var day = el.closest('.day-panel'), h = el.querySelector('h3'); return { el: el, name: h ? h.textContent : '', tag: day.querySelector('h2').textContent, open: function () { go('briefing'); pick(day.getAttribute('data-day')); flash(el); } }; })]
+    ];
+  }
+  /** The text with the searched words marked. */
+  function marked(words, tag, cls, value) {
+    var el = document.createElement(tag), rest = String(value).normalize('NFC'), low = Array.from(rest).map(function (c) { return plain(c).charAt(0) || ' '; }).join('');
+    if (cls) el.className = cls;
+    if (low.length !== rest.length) { el.textContent = rest; return el; }
+    for (;;) {
+      var first = -1, size = 0;
+      words.forEach(function (w) { var i = low.indexOf(w); if (i >= 0 && (first < 0 || i < first || (i === first && w.length > size))) { first = i; size = w.length; } });
+      if (first < 0) break;
+      el.appendChild(document.createTextNode(rest.slice(0, first)));
+      var m = document.createElement('mark'); m.textContent = rest.slice(first, first + size); el.appendChild(m);
+      rest = rest.slice(first + size); low = low.slice(first + size);
+    }
+    el.appendChild(document.createTextNode(rest));
+    return el;
+  }
+  /** The smallest part that holds the most of the words, to show and to go to. */
+  function spotIn(el, words) {
+    var best = null, most = 0;
+    all('p, li, label, h3, h4', el).forEach(function (part) {
+      if (part.closest('.later-form, form, .chooser')) return;
+      var says = plain(part.textContent), n = words.filter(function (w) { return says.indexOf(w) >= 0; }).length;
+      if (n > most || (n === most && n && best.contains(part))) { best = part; most = n; }
+    });
+    return best;
+  }
+  function around(value, words) {
+    var s = String(value).replace(/\s+/g, ' ').trim(), low = plain(s), at = Math.min.apply(null, words.map(function (w) { var i = low.indexOf(w); return i < 0 ? Infinity : i; }));
+    if (s.length <= 170 || at === Infinity) return short(s, 170);
+    var from = Math.max(0, at - 60); if (from) from = s.indexOf(' ', from) + 1;
+    return (from ? '…' : '') + short(s.slice(from), 170);
+  }
+  function lookFor() {
+    var words = plain(find.value).trim().split(/\s+/).filter(Boolean), out = byId('find-list'), total = 0;
+    out.textContent = '';
+    var hits = function (says) { return words.length && words.every(function (w) { return says.indexOf(w) >= 0; }); };
+    if (words.length) shelves().forEach(function (shelf) {
+      var found = shelf[1].map(function (x) { x.says = saying(x.el).textContent + ' ' + x.name; return x; }).filter(function (x) { return hits(plain(x.says)); });
+      if (!found.length) return;
+      total += found.length;
+      // A name that matches is likelier what he is after than a word somewhere in it.
+      found.sort(function (a, b) { return hits(plain(b.name)) - hits(plain(a.name)); });
+      var box = document.createElement('section'), h = document.createElement('h3'), ul = document.createElement('ul');
+      box.className = 'hits'; h.textContent = shelf[0]; box.appendChild(h); box.appendChild(ul); out.appendChild(box);
+      var add = function (x) {
+        var li = document.createElement('li'), b = document.createElement('button'), spot = spotIn(x.el, words), words1 = spot ? around(saying(spot).textContent, words) : '';
+        b.type = 'button'; b.className = 'hit';
+        if (x.name) b.appendChild(marked(words, 'b', '', x.name));
+        if (x.tag) { var t = document.createElement('span'); t.className = 'turn'; t.textContent = x.tag; b.appendChild(t); }
+        if (words1 && plain(words1).indexOf(plain(x.name || '\n')) !== 0) b.appendChild(marked(words, 'span', 'hit-says', words1));
+        else if (!x.name) b.appendChild(marked(words, 'span', 'hit-says', around(x.says, words)));
+        b.addEventListener('click', function () { x.open(spot); });
+        li.appendChild(b); ul.appendChild(li);
+      };
+      found.slice(0, MOST_HITS).forEach(add);
+      if (found.length > MOST_HITS) {
+        var more = document.createElement('button');
+        more.type = 'button'; more.className = 'link-btn'; more.textContent = 'Show ' + (found.length - MOST_HITS) + ' more';
+        more.addEventListener('click', function () { more.remove(); found.slice(MOST_HITS).forEach(add); });
+        box.appendChild(more);
+      }
+    });
+    var old = all('#earlier .old').filter(function (el) { el.hidden = !hits(plain(el.textContent)); return !el.hidden; });
+    byId('earlier').hidden = !old.length;
+    total += old.length;
+    byId('find-says').textContent = !words.length ? 'This looks through the stories, your tasks, your projects, the week ahead, and stories from earlier briefings.' : total ? total + (total === 1 ? ' result' : ' results') : 'Nothing found. Try fewer letters, or only part of a name.';
+  }
+  find.addEventListener('input', lookFor);
+  document.querySelector('[data-place="search"]').addEventListener('click', function (e) { e.preventDefault(); go('search'); find.focus({ preventScroll: true }); find.select(); });
 
   // ── the week, the folded parts and the account buttons ──────────────────────
   function pick(date) {
@@ -504,13 +1004,6 @@
 
   // ── opened on a later day ───────────────────────────────────────────────────
   // "Tomorrow" on the page is counted from the day it was written.
-  function newYork(d) {
-    var p = {};
-    new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' })
-      .formatToParts(d).forEach(function (x) { p[x.type] = x.value; });
-    return p.year + '-' + p.month + '-' + p.day;
-  }
-  var today = newYork(new Date());
   if (BRIEF_DATE && today > BRIEF_DATE) {
     var days = Math.round((Date.parse(today) - Date.parse(BRIEF_DATE)) / 86400000);
     var late = byId('late');
@@ -588,9 +1081,12 @@
     } finally { btn.disabled = false; }
   }
   byId('check').addEventListener('click', function () { check(false); });
-  setInterval(function () { if (!document.hidden) { check(true); ticks.sync(); } }, EVERY);
+  /** Left open past midnight: what was put off until today comes back. */
+  function newDay() { var is = newYork(new Date()); if (is !== today) { today = is; drawAll(); } }
+  setInterval(function () { if (!document.hidden) { newDay(); check(true); ticks.sync(); } }, EVERY);
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { ticks.hurry(); return; }
+    newDay();
     if (Date.now() - lastLook > 60000) check(true);
     if (ticks.stale(20000)) ticks.sync();
   });
@@ -681,10 +1177,10 @@
   // How they are shared is in sync.js. Here: when to look, and what the page says.
   var share = byId('sync'), setup = byId('sync-setup'), opener = byId('sync-open');
   var SAYS = {
-    off: ['Ticks stay on this device, so other devices and the next briefing do not know about them.', 'Make my ticks count everywhere'],
-    on: ['Your ticks are saved for all your devices and the next briefing.'], saving: ['Saving your ticks…'],
-    failed: ['Your ticks could not be saved just now. They are safe on this device and will be sent as soon as it works.'],
-    expired: ['The key that saves your ticks has run out. They stay on this device until you make a new one.', 'Make a new key']
+    off: ['What you tick and add stays on this device, so other devices and the next briefing do not know about it.', 'Make it count everywhere'],
+    on: ['What you tick and add is saved for all your devices and the next briefing.'], saving: ['Saving…'],
+    failed: ['Your changes could not be saved just now. They are safe on this device and will be sent as soon as it works.'],
+    expired: ['The key that saves your ticks has run out. What you tick and add stays on this device until you make a new one.', 'Make a new key']
   };
   function openSetup(open) { setup.hidden = !open; opener.setAttribute('aria-expanded', String(open)); }
   var ticks = makeTickSync({
@@ -694,7 +1190,7 @@
     storage: { getItem: function (k) { return localStorage.getItem(k); }, setItem: function (k, v) { localStorage.setItem(k, v); } },
     now: function () { return Date.now(); },
     password: function () { try { return sessionStorage.getItem('briefing.key'); } catch (e) { return null; } },
-    changed: function () { drawProjects(); redraw(); drawSteps(); hideDropped(); drawPlans(); follow(); },
+    changed: function () { drawOwn(); drawProjects(); redraw(); drawSteps(); hideDropped(); drawPlans(); follow(); },
     tell: function (state) {
       if (state !== 'saving') { shared = state; drawProjects(); }
       share.hidden = !SAYS[state];
@@ -720,6 +1216,7 @@
   // Whatever was pressed, compare what is kept with what was sent.
   ['click', 'change'].forEach(function (kind) { document.addEventListener(kind, function () { setTimeout(ticks.touched, 50); }); });
 
+  drawOwn();
   drawProjects();
   redraw();
   arrange();

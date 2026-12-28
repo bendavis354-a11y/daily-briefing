@@ -384,7 +384,7 @@ function priorityItems() {
  * "show completed" toggle rather than deleted.
  */
 function actionItems() {
-  const todos = sections.todos || [];
+  const todos = (sections.todos || []).filter(t => !(t.later?.until > meta.date));
   if (!todos.length) return '';
   const byPriThenAge = (a, b) => {
     const rank = { high: 0, medium: 1, low: 2 };
