@@ -55,13 +55,13 @@ Then attach it with `add_repo` (access `push`). Check that it is public and that
 
 ```bash
 mkdir pickup && cd pickup && git init -q
-git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing 1025a590dbef687dc82a0a17d1f2fa823d432991
+git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing c6b89ad798445e0958ac1498f8a4367f20d64aa9
 git checkout -q FETCH_HEAD
 ```
 
 If that is refused, attach that project with `add_repo` (access `read`) and fetch it again. If
 that fails too, ask me to open
-https://github.com/bendavis354-a11y/daily-briefing/archive/1025a590dbef687dc82a0a17d1f2fa823d432991.zip ,
+https://github.com/bendavis354-a11y/daily-briefing/archive/c6b89ad798445e0958ac1498f8a4367f20d64aa9.zip ,
 which downloads one file, and to drop that file into this conversation.
 
 Copy everything inside its `kit` folder, hidden files included, to the top of my new
@@ -152,8 +152,8 @@ In a new folder outside my repository:
 ```bash
 mkdir newest && cd newest && git init -q
 git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing HAVE
-git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing 1025a590dbef687dc82a0a17d1f2fa823d432991
-git diff --binary HAVE 1025a590dbef687dc82a0a17d1f2fa823d432991 -- kit ':!kit/setup/START.md' ':!kit/setup/project.json' > ../newest.patch
+git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing c6b89ad798445e0958ac1498f8a4367f20d64aa9
+git diff --binary HAVE c6b89ad798445e0958ac1498f8a4367f20d64aa9 -- kit ':!kit/setup/START.md' ':!kit/setup/project.json' > ../newest.patch
 ```
 
 Then in my repository, on a new branch: `git apply --3way -p2 /full/path/to/newest.patch`. It keeps
