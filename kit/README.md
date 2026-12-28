@@ -1,0 +1,94 @@
+# Daily briefing kit
+
+Sets up a private daily briefing for someone, in their own Claude account: one page, written
+each morning from their Gmail and Google Calendar. This repository holds the kit only. No
+person's mail, name or key belongs here, and it must be public, because every copy fetches
+its updates from here without signing in.
+
+## Giving it to someone
+
+Send them the setup page. They connect Gmail, Google Calendar and GitHub and press a button
+that opens Claude with the whole task written out. Claude does the rest, and tests it. The
+task is `setup/HANDOVER.md`. `npm run page` builds `setup/START.md`, which the button opens,
+and the page as `dist/setup-page.html`; that one is published as a Claude artifact.
+
+## Changing it
+
+- `template/`: the scripts, prompts and page every copy gets. `{{NAME}}`, `{{EMAIL}}` and the
+  other blanks are filled in by `setup/new-person.mjs`.
+- `setup/files/`: what a copy gets once, when it is set up, and no update replaces: the
+  updater, the lock (`guard.mjs`, `settings.json`) that stops Claude from sending mail or
+  changing the calendar, a `CLAUDE.md` and a README.
+- `template/prompts/help.md`: what a person's Claude does when they say the briefing did not
+  come, or want something changed. `template/src/check.mjs` tells it what is not in order.
+- `setup/project.json`: where this kit lives, and what the page says about its maker: `maker` (a
+  name), `support` (a link for donations) and `contact` (an address for private feedback). An empty
+  one is not mentioned. Copies look for updates at `repository`.
+- `setup/practice.mjs`: a whole briefing from invented mail. The tests use it, and every copy
+  does before it accepts an update.
+
+- `setup/scan.mjs`: looks for bugs. It plays whole mornings with invented mail (`setup/invented.mjs`),
+  busy, empty and broken ones, opens the pages as a phone and a computer and presses the buttons.
+
+```bash
+npm install
+npm test
+npm run scan
+```
+
+## Buckets and choices
+
+A person sorts their mail into buckets on the page, and says there what matters to them. The page
+keeps that in its own store (`choices/buckets`, `moves`, `wishes`, `page`), which only they and
+their Claude can open. The buttons above the stories show one bucket at a time (`src/page/filter.js`):
+each story, task and plan carries the short names of the mail it is about (`data-in`, from `mailFinder`),
+and the page looks up which bucket that mail is in now. Each run reads it with `db_list`, sorts what is new (`src/buckets.mjs`,
+`src/sort-mail.mjs`) and remembers who always goes where. Nothing is moved in Gmail.
+
+In the same step the run writes one line for each conversation that is new or has a new message
+(`src/synopsis.mjs`). The page shows it while the conversation is closed. Stories have a `synopsis` for the
+same purpose.
+
+## The calendar
+
+The calendar page (`src/page/cal-live.js`, `src/page/calendar.js`) reads and changes the person's Google
+Calendar itself, through the connector that the page declares (`mcp`, next to `db`), and only when they
+press for it. The runs stay locked to reading. There is no connector for Apple Calendar: the Google
+account is added to the iPhone or Mac instead, as the page's Settings explain. `setup/practice-calendar.mjs`
+is an invented calendar for the scan and for demos, and `setup/try-calendar.mjs` uses it as a person would.
+
+## When something goes wrong
+
+1. A script that crashes notes where and what kind of error, never what it was reading
+   (`src/trouble.mjs`). The page and the run's last message then offer **Report it**.
+2. That opens a new issue here, filled in. The person sees all of it and sends it themselves.
+3. The scheduled task "Briefing bugs" reads issues, runs the scan, mends what it finds and prepares
+   a pull request (`.claude/skills/find-and-fix/SKILL.md`). Merging it sends the mended version to
+   everyone, with their next briefing.
+
+## Sending an improvement out
+
+Every copy runs its `update.mjs` before each briefing and takes the commit named in
+`setup/release.json` on `main`. A change reaches nobody until that file changes. Ask Claude to
+"send it to me first" and, a day later, to "send it to everyone": the steps are in
+`.claude/skills/send-to-everyone/SKILL.md`.
+
+```bash
+node setup/release.mjs --first "What changed, in plain words."
+node setup/release.mjs --everyone
+node setup/release.mjs --undo "Why. The version before comes back."
+```
+
+If an update fails its practice run or this repository cannot be reached, a copy keeps the
+version it has. If one fails in a real run, that copy goes back by itself.
+
+Copies in use depend on `setup/release.json` (`version`, `commit`, `changes`, `files`, `trial`),
+on `node setup/new-person.mjs` with `--for` and `--change`, on `src/run-kind.mjs` with the two
+prompts it leads to, on `prompts/help.md`, `src/check.mjs`, `src/buckets.mjs` with `--start` and `src/save-memory.mjs`, and on
+the result line of `update.mjs`. Keep those working, and keep this repository's name and address.
+
+Whoever can merge here decides what runs in everyone's briefing. Protect the account.
+
+## Who owns it
+
+Free to use, and not to copy or sell: `LICENSE.md`.

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Daily briefing setup</title>
+<meta name="claude:search" content="Steps for setting up a private daily briefing in your own Claude account. You connect Gmail, Google Calendar and GitHub, then copy one long instruction with a button and paste it into Claude, which does the rest. A how-to page in sage green and slate with a small example of the finished briefing.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--sage:light-dark(#e3e8d9,#1f2a1c);--paper:light-dark(#faf7ec,#161c14);--card:light-dark(#fff,#243021);--ink:light-dark(#2b3622,#eef0e2);--soft:light-dark(#59634d,#b3bda3);--slate:light-dark(#3f617a,#8fb6d2);--fill:#46667f;--gold:#e0b040;--go:light-dark(#2b3622,#e9edd9);--goink:light-dark(#faf7ec,#1b2417)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 'Schibsted Grotesk',system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,5vw,60px) max(5vw,16px)}
+.in{max-width:1100px;margin:auto}
+.top{background:var(--sage)}
+.top .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:clamp(24px,5vw,64px);align-items:center}
+h1{font-size:clamp(34px,5vw,50px);line-height:1.05;font-weight:600;letter-spacing:-.02em;margin:0 0 16px;text-wrap:balance}
+h2{font-size:26px;line-height:1.15;margin:0 0 18px}h3{font-size:19px;margin:0 0 4px}p{margin:0 0 12px;max-width:62ch}
+a{color:var(--slate);text-underline-offset:3px;font-weight:600}
+button,.go{font-family:inherit;font-size:19px;font-weight:700;min-height:56px;padding:0 28px;border:0;border-radius:6px;background:var(--go);color:var(--goink);cursor:pointer}
+.go{display:inline-grid;place-items:center;text-decoration:none}
+button.alt{font-size:17px;min-height:48px;padding:0 20px;background:none;color:var(--ink);border:1.5px solid var(--soft)}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--slate);outline-offset:3px}
+.eg{background:var(--card);border-radius:8px;padding:22px;font-size:14px;line-height:1.4;box-shadow:0 14px 34px #1c26141f}
+.eg b.l{font-size:22px;line-height:1.15;display:block;margin:6px 0 14px;font-weight:600}
+.eg small{font-size:13px;color:var(--soft)}
+.days{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:5px;margin-bottom:16px}.days div{background:var(--sage);border-radius:5px;padding:9px 10px;min-height:76px}.days div:first-child{background:var(--fill);color:#fff}
+.tag{background:var(--gold);color:#2b2407;font-weight:700;border-radius:3px;padding:2px 8px;font-size:13px}
+.eg p{margin:8px 0 4px}.eg .t{display:flex;gap:10px;align-items:center;margin-top:8px;font-weight:600}.eg .t i{width:18px;height:18px;border:1.5px solid var(--soft);border-radius:3px;flex:none}
+ol{list-style:none;counter-reset:s;margin:0;padding:0;display:grid;gap:26px}
+li{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,1fr);gap:16px}li::before{content:counter(s);width:44px;height:44px;border-radius:50%;background:var(--fill);color:#fff;font-weight:700;font-size:20px;display:grid;place-items:center}
+li p:last-child{margin-bottom:0}
+#said{display:block;min-height:26px;margin-top:10px;font-weight:600;color:var(--slate)}
+details{margin-top:6px}.stuck details{border-top:1px solid color-mix(in srgb,var(--soft) 40%,transparent);margin:0;padding:4px 0}.stuck details p{padding-bottom:10px}summary{cursor:pointer;min-height:44px;padding:8px 0;line-height:1.3;display:flex;align-items:center;font-weight:600;color:var(--slate)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border-radius:6px;padding:18px;font:14px/1.5 ui-monospace,Menlo,monospace;max-height:420px;overflow:auto;margin:0}
+.know{background:var(--sage)}.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px clamp(24px,5vw,64px)}.two p{margin:0}
+@media(max-width:720px){.top .in,.two{grid-template-columns:minmax(0,1fr)}li{grid-template-columns:36px minmax(0,1fr);gap:12px}li::before{width:36px;height:36px;font-size:17px}button,.go{width:100%}}
+</style></head><body>
+<header class="band top"><div class="in"><div>
+<h1>Get your own daily briefing</h1>
+<p>Every morning, one private page tells you what matters in your Gmail and Google Calendar, and what is waiting on you. It also sorts all your mail into buckets that you choose, and shows your whole calendar, which you can change right there.</p>
+<p>You connect three things and press one button. Claude does the rest. Nothing is installed on your computer.</p>
+</div>
+<div class="eg" aria-label="Example of a finished briefing"><small>Example with made-up names</small>
+<b class="l">Joan needs a yes or no on the fence by Friday.</b>
+<div class="days"><div><b>Today</b><br>10:00 Dentist</div><div><b>Thu</b><br>Nothing set</div><div><b>Fri</b><br>Fence price ends</div></div>
+<span class="tag">Your turn</span><p><b>Fence quote.</b> Joan put the price at $1,250 in writing.</p><small>Email from Joan, yesterday 3:33 PM</small>
+<div class="t"><i></i>Tell Joan yes or no</div></div>
+</div></header>
+<main class="band"><div class="in">
+<h2>What you do</h2>
+<ol>
+<li><div><h3>Have a paid Claude plan</h3><p>Open <a href="https://claude.ai" target="_blank" rel="noopener">claude.ai</a> and sign in. The free plan can't run this each morning.</p></div></li>
+<li><div><h3>Connect your mail and calendar</h3><p>Open <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">your Claude connectors</a>. Connect <b>Gmail</b>, then <b>Google Calendar</b>. Use the Google account you want to be briefed on.</p></div></li>
+<li><div><h3>Connect GitHub</h3><p>GitHub is a free place where Claude keeps the briefing's files, in a private folder. If you have no account, <a href="https://github.com/signup" target="_blank" rel="noopener">make one here</a>.</p><p>Then open <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a> and follow its steps. When GitHub asks which repositories, choose <b>All repositories</b>. Don't press <b>Skip</b>.</p></div></li>
+<li><div><h3>Start it</h3><p>This opens Claude with everything already written for you.</p>
+<a class="go" id="open" href="{{OPEN}}" target="_blank" rel="noopener">Open Claude and set it up</a>
+<p style="margin-top:14px">Open the folder menu below the message box and choose <b>No repository</b>. It may be called <b>Start from scratch</b>. Then send the message.</p></div></li>
+<li><div><h3>Stay close for the first few minutes</h3><p>If Claude needs a click from you, it gives you the link and says what to press. After that it works alone, and tests itself once. When it's done, you get the link to your page. The first time, the page shows you around and lets you set up your buckets.</p></div></li>
+</ol></div></main>
+<section class="band stuck" style="padding-top:0"><div class="in"><h2>If you get stuck</h2>
+<details><summary>The message box is empty</summary><p>Copy the text here, then click in Claude's message box, paste, and send.</p>
+<p><button type="button" class="alt" id="copy">Copy the text for Claude</button><span id="said" role="status"></span></p>
+<details id="more"><summary>See the whole text</summary><pre id="text" tabindex="0">{{TEXT}}</pre></details></details>
+<details><summary>Claude says it can't do this here</summary><p>You are probably in an ordinary chat. The address must be <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a>. Use the button in step 4 again.</p></details>
+<details><summary>Claude keeps asking for permission</summary><p>Press <b>+</b> in the message box, then <b>Permission mode</b>, then <b>Auto</b>. The rules in the text still hold.</p></details>
+<details><summary>It stopped halfway, or you closed the window</summary><p>Find the conversation again at <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a> and write “carry on”. Or use the button in step 4 again. Claude sees what is already done and doesn't start over.</p></details>
+<details><summary>It's a work or school account</summary><p>An administrator may have to allow the connections first. Claude tells you what to ask for.</p></details>
+<details><summary>Later: the briefing didn't come, or you want to change something</summary><p>Open <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a>, choose <b>daily-briefing</b>, and say it in your own words: “My briefing didn't come.” “Send it at 7.”</p></details>
+</div></section>
+<section class="band know"><div class="in"><h2>Good to know</h2><div class="two">
+<div><h3>By itself it only reads</h3><p>It never sends or drafts an email, and a lock keeps every morning run from changing your calendar. Only you change it, by pressing Save on the calendar page. The buckets are on your page only, so nothing moves in Gmail.</p></div>
+<div><h3>Do you use Apple Calendar?</h3><p>The calendar on the page is your Google Calendar. Your page says how to add it to your iPhone or Mac once. Then the same events show in both.</p></div>
+<div><h3>It stays with you</h3><p>The page and the files are private, in your own Claude and GitHub accounts. Nobody else gets a sign-in to them.</p></div>
+<div><h3>One Google account</h3><p>It reads one Gmail address and its calendars. It doesn't read text messages.</p></div>
+<div><h3>It gets better by itself</h3><p>When the person who made it sends out a new version, yours takes it before the next briefing. So they decide how it works. Only use this if you trust them. You can ask Claude to stop the updates.</p></div>
+<div><h3>GitHub's free plan is enough</h3><p>The briefing's memory is scrambled and kept in your private GitHub folder, together with its key. Keep that folder private.</p></div>
+<div><h3>Something wrong, or an idea?</h3><p>Press <b>Feedback</b> on your page. You see every word before you send it, and nothing from your mail is added.</p></div>
+<div><h3>It uses some of your Claude plan</h3><p>It runs once each morning. Ask Claude if you want another time, a second run, or a pause.</p></div>
+</div></div></section>
+<script>{
+const $=i=>document.getElementById(i),said=$('said');
+$('copy').addEventListener('click',async()=>{
+  try{await navigator.clipboard.writeText($('text').textContent);said.textContent='Copied. Now paste it into Claude.'}
+  catch(e){$('more').open=true;const r=document.createRange();r.selectNodeContents($('text'));const s=getSelection();s.removeAllRanges();s.addRange(r);
+    said.textContent='The text below is selected. Press Ctrl+C, or Command+C on a Mac, to copy it.'}
+});
+}</script></body></html>

@@ -1,0 +1,1085 @@
+/**
+ * Full daily briefing gather — Steps 1–6 + iMessage + weekSchedule
+ * Writes briefing.json and /tmp/briefing-state.json for the state update step.
+ */
+
+import './trouble.mjs';
+import fs from 'node:fs';
+import { getAccessToken } from './google-auth.mjs';
+import { emptyState } from './drive-state.mjs';
+import { loadDurableState } from './state-store.mjs';
+import { scanConfiguredMailboxes, loadConnectorMessages, personalToRead } from './gmail-api.mjs';
+import { dedupeMessages, groupConversations, reconcileThreadStatus, isBulkSender, possibleAnswer } from './continuity.mjs';
+import { isConnectorAccount, loadAccounts } from './accounts.mjs';
+import { loadImessageExport, tokenExpiryWarning, REPAIR_COMMAND, LAGGING_AFTER_HOURS } from './imessage-store.mjs';
+import { isSetAside, carryForwardTasks, answeredInAnotherChat, applyReplyCompletions, retainTasks, dedupeTasks, extractReplyObservations, conversationIndex } from './tasks.mjs';
+import { threadLinks, threadFiles } from './home-account.mjs';
+import { buildDigest, answerIndex, isBulk, lookupIds, unescapeHtml } from './thread-digest.mjs';
+import { askOfMail, askOfTexts } from './asks.mjs';
+import { buildRefs, displayName, eventKey, groupTexts, guestNames, hasWords, isShortcode, isTapback } from './refs.mjs';
+import { EVENTS_FILE, SOURCES_FILE, isImported, sourceIndex } from './action-kit.mjs';
+import { findProposal } from './scheduling.mjs';
+import { benResponseTo, listCalendars, listEvents, loadConnectorEvents } from './calendar-api.mjs';
+import { checkWatch, gatherEvidence } from './proof.mjs';
+import { scheduleFor } from './run-kind.mjs';
+import { buildUpdate } from './update-digest.mjs';
+import { SORT_FILE, readChoices, sortMail, sortText, wishesText } from './buckets.mjs';
+
+// ── STEP 1: Dates ─────────────────────────────────────────────────────────────
+const TZ = '{{TIME_ZONE}}';
+const now = new Date();
+
+function localDate(date, tz) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  const obj = Object.fromEntries(parts.map(p => [p.type, p.value]));
+  return `${obj.year}-${obj.month}-${obj.day}`;
+}
+
+function formatDateLabel(date, tz) {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: tz, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
+  }).format(date);
+}
+
+function addDays(date, n) {
+  const d = new Date(date);
+  d.setDate(d.getDate() + n);
+  return d;
+}
+
+// Detect current NY offset (EDT = -4, EST = -5)
+function nyOffset(date) {
+  const utcHour = date.getUTCHours();
+  const nyDate = new Date(date.toLocaleString('en-US', { timeZone: TZ }));
+  const diff = Math.round((nyDate - date) / 3600000);
+  return diff >= 0 ? `+0${diff}:00` : `-0${Math.abs(diff)}:00`;
+}
+
+const todayISO = localDate(now, TZ);
+const tomorrowISO = localDate(addDays(now, 1), TZ);
+const NY_OFFSET = nyOffset(now);
+
+// The brief is written at 5pm for an evening read, so section 5 covers
+// TOMORROW — by the time he opens it, today's commitments are behind him. It
+// covered today while the run was at 7am. The briefing JSON keys stay
+// `tomorrowSchedule` / `eventsTomorrow` / `tomorrowLabel` throughout, because
+// the schema and five other consumers read those names; only the day they
+// describe has moved. A run before 3 PM covers today instead, and an update keeps
+// to the day of the briefing it updates. BRIEFING_SCHEDULE_DAY overrides both.
+const updating = process.argv.includes('--update');
+const assistantState = loadState();
+if (updating && !assistantState.lastBrief?.brief) {
+  console.error('There is no briefing to update. Write a full one: see prompts/routine-prompt.md');
+  process.exit(1);
+}
+const schedule = process.env.BRIEFING_SCHEDULE_DAY || (updating && assistantState.lastBrief.schedule) || scheduleFor(now);
+const scheduleISO = schedule === 'today' ? todayISO : tomorrowISO;
+const scheduleMin = `${scheduleISO}T00:00:00${NY_OFFSET}`;
+const scheduleMax = `${scheduleISO}T23:59:59${NY_OFFSET}`;
+const weekMin = `${todayISO}T00:00:00${NY_OFFSET}`;  // the week always starts today
+const weekMax = `${localDate(addDays(now, 6), TZ)}T23:59:59${NY_OFFSET}`;
+
+console.log(`STEP 1: today=${todayISO}  schedule day=${scheduleISO}  offset=${NY_OFFSET}  week window=${weekMin} to ${weekMax}`);
+
+// ── Credentials ───────────────────────────────────────────────────────────────
+const accounts = loadAccounts();
+const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID;
+const clientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+const liveUrl = process.env.GITHUB_PAGES_URL || '';
+
+if (accounts.some(a => !isConnectorAccount(a)) && (!clientId || !clientSecret)) throw new Error('Missing GOOGLE_OAUTH_CLIENT_ID or GOOGLE_OAUTH_CLIENT_SECRET');
+if (!accounts.length) throw new Error('GMAIL_ACCOUNTS_JSON is empty');
+
+// ── STEP 2: Load durable state ────────────────────────────────────────────────
+// Memory lives encrypted in the repo (state.enc on claude/briefing) — no Google
+// token or connector involved. See state-store.mjs for the precedence order.
+function loadState() {
+  try {
+    return loadDurableState();
+  } catch (err) {
+    console.error('ERROR loading state:', err.message);
+    process.exit(1);
+  }
+}
+// Plaintext copy for the agent's analysis step (storylines, patterns, tasks).
+fs.writeFileSync('/tmp/current-state.json', JSON.stringify(assistantState, null, 2));
+
+// No Drive token is minted any more: memory lives in state.enc and the iMessage
+// export in imessages.enc, both on the deploy branch. Nothing else read Drive.
+
+const priorConvos = assistantState.conversations || {};
+const ignoredKeys = new Set(Object.keys(assistantState.ignoredConversations || {}));
+const snoozedKeys = new Set(
+  Object.entries(assistantState.snoozedConversations || {})
+    .filter(([, v]) => v.until && v.until > todayISO)
+    .map(([k]) => k)
+);
+
+// ── STEP 2B: Load iMessage export ─────────────────────────────────────────────
+// Read from the repo (imessages.enc on the deploy branch), not Drive. See
+// imessage-store.mjs for why the Drive path could never have worked.
+console.log('STEP 2B: Loading iMessage export…');
+const imessageResult = loadImessageExport({ now });
+const imessageData = imessageResult.data;
+const imessageStatus = imessageResult.status;
+const imessageAgeHours = imessageResult.ageHours;
+
+if (imessageStatus === 'fresh') {
+  console.log(`iMessage export loaded from ${imessageResult.source}: ${imessageData.messages?.length || 0} messages, exported ${imessageData.exportedAt} (${imessageAgeHours.toFixed(1)}h old)`);
+} else if (imessageStatus === 'stale') {
+  const age = imessageAgeHours != null ? `${imessageAgeHours.toFixed(1)}h old` : 'undated';
+  console.log(`iMessage export is stale (${age}, exported at ${imessageData?.exportedAt || 'unknown'})`);
+} else if (imessageStatus === 'error') {
+  console.error(`iMessage export failed to decrypt: ${imessageResult.error}`);
+} else {
+  console.log(`iMessage export unavailable (${imessageResult.error || 'not found'}) — continuing without iMessages`);
+}
+
+// ── STEP 3: Scan Gmail ────────────────────────────────────────────────────────
+console.log('STEP 3: Scanning Gmail…');
+const benEmails = accounts.map(a => a.email.toLowerCase());
+let mailboxResults;
+try {
+  // After a missed day the window stretches to cover it, or that mail is never read.
+  const lastRun = Math.max(0, ...(assistantState.recentRuns || []).map(r => Date.parse(r.completedAt) || 0));
+  const days = lastRun ? Math.min(14, Math.max(2, Math.ceil((now - lastRun) / 86400000) + 1)) : 2;
+  if (days > 2) console.warn(`WARN last run was ${days - 1} days ago — search the personal mailbox with newer_than:${days}d too`);
+  mailboxResults = await scanConfiguredMailboxes({
+    bodies: true,
+    days,
+    unansweredDays: 14,
+    lookup: lookupIds(assistantState.openTasks, assistantState.storylines, now)
+  });
+} catch (err) {
+  console.error('ERROR scanning Gmail:', err.message);
+  process.exit(1);
+}
+
+const accessTokensByAccount = Object.fromEntries(
+  mailboxResults.map(r => [r.account.email, r.accessToken])
+);
+
+for (const r of mailboxResults) {
+  const sent = r.messages.filter(m => m.labelIds.includes('SENT') && !m.backfill).length;
+  console.log(`  ${r.account.email}: ${r.messages.length} messages, ${sent} sent by {{NAME}}`);
+}
+const oauthMessages = mailboxResults.flatMap(r => r.messages);
+const connectorMessages = loadConnectorMessages();
+if (!connectorMessages.length) console.warn('WARN no personal mail was supplied — say so in the bottom line');
+const allMessages = [...oauthMessages, ...connectorMessages];
+console.log(`Raw messages: ${allMessages.length} (oauth=${oauthMessages.length}, connector=${connectorMessages.length})`);
+
+const deduped = dedupeMessages(allMessages);
+console.log(`After dedupe: ${deduped.length}`);
+
+const conversations = reconcileThreadStatus(groupConversations(deduped, benEmails));
+console.log(`Conversations: ${conversations.length}`);
+const continued = conversations.filter(c => c.status === 'thread_continued').length;
+console.log(`Already answered by {{NAME}} (thread continued without him): ${continued}`);
+
+const mixed = conversations.filter(c => c.benAnswer && c.messages.some(m => !m.fromMe) && c.accountsSeen.length > 1).length;
+console.log(`Threads joined across accounts that include an answer from {{NAME}}: ${mixed}`);
+
+// Filter out ignored / snoozed, and older threads fetched only as evidence.
+const activeConvos = conversations.filter(c => {
+  if (c.messages.every(m => m.backfill)) return false;
+  return !c.aliases.some(k => ignoredKeys.has(k) || snoozedKeys.has(k));
+});
+
+// A thread's key can change once its header-ful copy turns up, so remembered
+// facts are looked up under every key it has had.
+const priorFor = convo => convo.aliases.map(k => priorConvos[k]).find(Boolean);
+console.log(`Active conversations: ${activeConvos.length}`);
+
+// ── STEP 4: Scan Calendar ─────────────────────────────────────────────────────
+console.log('STEP 4: Scanning calendar…');
+const allCalendars = [];
+const scheduleEvents = [];
+const weekEvents = [];
+const seenCalIds = new Set();
+const invitations = []; // next 30 days, with his answer
+const upcoming = []; // everything in the next 30 days, for the actions the brief proposes
+const calendarsRead = new Set(); // only these can show that an event has gone
+
+for (const account of accounts) {
+  // Connector accounts have no usable OAuth token; their calendar is supplied by
+  // the agent through the Calendar connector and added after this loop.
+  if (isConnectorAccount(account)) continue;
+  const refreshToken = process.env[account.refreshTokenEnv];
+  let accessToken;
+  try {
+    accessToken = await getAccessToken({ clientId, clientSecret, refreshToken });
+  } catch (err) {
+    console.error(`Calendar auth error for ${account.email}: ${err.message}`);
+    continue;
+  }
+
+  try {
+    const cals = await listCalendars({ accessToken });
+    for (const cal of cals) {
+      if (!seenCalIds.has(cal.id)) {
+        seenCalIds.add(cal.id);
+        allCalendars.push({ id: cal.id, name: cal.summary || cal.id, color: cal.backgroundColor || '#3A7556' });
+      }
+    }
+
+    // Tomorrow events
+    for (const cal of cals) {
+      try {
+        const evts = await listEvents({ accessToken, calendarId: cal.id, timeMinISO: scheduleMin, timeMaxISO: scheduleMax });
+        for (const ev of evts) {
+          const key = `${ev.summary || '(no title)'}${benResponse(ev) === 'declined' ? ' (declined)' : ''}|${ev.start?.dateTime || ev.start?.date}`;
+          if (!scheduleEvents.find(e => `${e.title}|${e.start}` === key)) {
+            scheduleEvents.push(buildEvent(ev, cal));
+          }
+        }
+      } catch (_) {}
+    }
+
+    for (const cal of cals) {
+      try {
+        const until = addDays(now, 30).toISOString();
+        for (const ev of await listEvents({ accessToken, calendarId: cal.id, timeMinISO: now.toISOString(), timeMaxISO: until })) {
+          const e = buildEvent(ev, cal);
+          if (!upcoming.some(x => x.title === e.title && x.start === e.start)) upcoming.push({ ...e, readOnly: isImported(cal.id) });
+          if (e.benResponse && !invitations.some(x => x.title === e.title && x.start === e.start)) invitations.push(e);
+        }
+        calendarsRead.add(cal.id);
+      } catch (_) {}
+    }
+
+    // Week events
+    for (const cal of cals) {
+      try {
+        const evts = await listEvents({ accessToken, calendarId: cal.id, timeMinISO: weekMin, timeMaxISO: weekMax });
+        for (const ev of evts) {
+          const key = `${ev.summary || '(no title)'}${benResponse(ev) === 'declined' ? ' (declined)' : ''}|${ev.start?.dateTime || ev.start?.date}`;
+          if (!weekEvents.find(e => `${e.title}|${e.start}` === key)) {
+            weekEvents.push(buildEvent(ev, cal));
+          }
+        }
+      } catch (_) {}
+    }
+  } catch (err) {
+    console.error(`Calendar scan error for ${account.email}: ${err.message}`);
+  }
+}
+
+// His personal calendar, saved by the agent from the Calendar connector. The same
+// meeting is often on a work calendar too, so only what is missing is added.
+const connectorEvents = loadConnectorEvents();
+for (const { event, calendar } of connectorEvents) {
+  const e = buildEvent(event, calendar);
+  calendarsRead.add(calendar.id);
+  const missingFrom = list => !list.some(x => eventKey(x) === eventKey(e));
+  const from = String(e.start || '').slice(0, 10), until = String(e.end || e.start || '').slice(0, 10);
+  const lastDay = e.allDay && until > from ? localDate(new Date(Date.parse(`${until}T12:00:00Z`) - 86400000), TZ) : from;
+  const day = e.allDay ? null : localDate(new Date(e.start), TZ);
+  const on = (first, last) => e.allDay ? from <= last && lastDay >= first : day >= first && day <= last;
+  if (on(scheduleISO, scheduleISO) && missingFrom(scheduleEvents)) scheduleEvents.push(e);
+  if (on(todayISO, localDate(addDays(now, 6), TZ)) && missingFrom(weekEvents)) weekEvents.push(e);
+  if (e.benResponse && Date.parse(e.end || e.start) > now && missingFrom(invitations)) invitations.push(e);
+  if (Date.parse(e.end || e.start) > now && Date.parse(e.start) < addDays(now, 30) && missingFrom(upcoming)) upcoming.push({ ...e, readOnly: isImported(calendar.id) });
+}
+console.log(`Personal calendar: ${connectorEvents.length} events supplied`);
+
+scheduleEvents.sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
+weekEvents.sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
+console.log(`Calendar: ${scheduleEvents.length} events on ${scheduleISO}, ${weekEvents.length} this week`);
+
+function benResponse(ev) {
+  return benResponseTo(ev, benEmails);
+}
+
+// A declined meeting stays listed, so its absence is never a puzzle, but says so.
+function buildEvent(ev, cal) {
+  return {
+    benResponse: benResponse(ev),
+    title: `${ev.summary || '(no title)'}${benResponse(ev) === 'declined' ? ' (declined)' : ''}`,
+    start: ev.start?.dateTime || ev.start?.date || null,
+    end: ev.end?.dateTime || ev.end?.date || null,
+    allDay: Boolean(ev.start?.date),
+    location: ev.location || '',
+    calendarName: cal.summary || cal.id,
+    calendarId: cal.id,
+    color: cal.backgroundColor || '',
+    htmlLink: ev.htmlLink || '',
+    busy: ev.transparency !== 'transparent',
+    openAccount: benEmails.includes(String(cal.id).toLowerCase()) ? cal.id : '',
+    attendees: (ev.attendees || []).map(a => a.email).filter(Boolean),
+    guests: (ev.attendees || []).filter(a => a.email && !a.resource).map(a => ({ email: a.email, name: a.displayName || '' }))
+  };
+}
+
+// ── STEP 5: Classify emails ───────────────────────────────────────────────────
+console.log('STEP 5: Classifying emails…');
+
+const urgent = [], business = [], personal = [], financial = [], newsletter = [], waiting = [], spam = [];
+const calendarProposals = [], suggestedReplies = [], todos = [];
+
+const accountIndex = Object.fromEntries(accounts.map((a, i) => [a.email, i]));
+
+// Build gmailLinks for a conversation's latest message. Cross-account duplicates
+// are merged during dedup, so per-account thread ids live on
+// latestMessage.gmailThreadIdByAccount as well as on individual messages.
+function threadIdsByAccount(convo) {
+  const byAccount = {};
+  for (const msg of convo.messages) {
+    for (const [acct, tid] of Object.entries(msg.gmailThreadIdByAccount || {})) {
+      if (acct && tid && !byAccount[acct]) byAccount[acct] = tid;
+    }
+    if (msg.sourceAccount && msg.gmailThreadId && !byAccount[msg.sourceAccount]) {
+      byAccount[msg.sourceAccount] = msg.gmailThreadId;
+    }
+  }
+  return byAccount;
+}
+
+function buildGmailLinks(convo) {
+  return Object.entries(threadIdsByAccount(convo))
+    .map(([sourceAccount, gmailThreadId]) => ({ sourceAccount, gmailThreadId }));
+}
+
+// Every thread's links, including older ones fetched only as evidence, so the
+// merge step can point brief items at the right account whatever they cite.
+const linksFor = new Map(conversations.map(c => [c, {
+  ...threadLinks(c, threadIdsByAccount(c), benEmails),
+  files: threadFiles(c, benEmails)
+}]));
+fs.writeFileSync('/tmp/thread-links.json', JSON.stringify([...linksFor].map(([c, links]) => ({
+  names: c.aliases, threadIds: Object.values(threadIdsByAccount(c)), at: c.latestMessage?.internalDate || 0, links
+}))));
+const strayed = activeConvos.filter(c => linksFor.get(c).missingFrom).length;
+console.log(`Threads opening in the account they were sent to: ${activeConvos.length - strayed} of ${activeConvos.length}`);
+
+// An invitation he has answered in the calendar no longer waits on him.
+const answeredEvents = new Set(invitations.filter(e => e.benResponse !== 'needsAction').map(e => e.title.replace(/ \(declined\)$/, '').toLowerCase()));
+
+for (const convo of activeConvos) {
+  const latest = convo.latestMessage;
+  if (!latest) continue;
+  const invited = String(latest.subject || '').match(/^\s*(?:updated )?invitation:\s*(.+?)\s*@ /i);
+  if (invited && convo.status === 'waiting_on_ben' && answeredEvents.has(invited[1].toLowerCase())) convo.status = 'fyi';
+
+  const labels = latest.labelIds || [];
+  const subject = String(latest.subject || '').toLowerCase();
+  const from = String(latest.from || '').toLowerCase();
+  const snippet = String(latest.snippet || '');
+  const sender = parseSender(latest.from || '');
+  const prior = priorFor(convo);
+  const answer = convo.benAnswer;
+  const elsewhere = possibleAnswer(convo, conversations);
+
+  const latestMsgId = latest.rfcMessageId;
+  const priorLatestMsgId = prior?.latestRfcMessageId;
+  const hasNewActivity = !prior || latestMsgId !== priorLatestMsgId;
+
+  if (prior?.status === 'done' && !hasNewActivity) continue;
+  if (prior?.status === 'ignored' && !hasNewActivity) continue;
+
+  const gmailLinks = buildGmailLinks(convo);
+  const links = linksFor.get(convo);
+  const { viewThreadAccount, viewThreadId } = links;
+
+  const item = {
+    id: convo.conversationKey,
+    conversationKey: convo.conversationKey,
+    sourceAccount: latest.sourceAccount,
+    account: links.home || latest.sourceAccount,
+    gmailThreadId: latest.gmailThreadId,
+    gmailMessageId: latest.gmailMessageId,
+    gmailLinks,
+    viewThreadAccount,
+    viewThreadId,
+    missingFrom: links.missingFrom,
+    copyAccount: links.copyAccount || '',
+    copyThreadId: links.copyThreadId || '',
+    files: links.files,
+    sender: latest.from || '',
+    senderName: sender.name,
+    senderEmail: sender.email,
+    // The other side, also when the newest message is {{NAME}}'s own.
+    askedByName: displayName([...convo.messages].reverse().find(m => !m.fromMe && !m.isAside)?.from),
+    subject: latest.subject || '(no subject)',
+    snippet: snippet.slice(0, 200),
+    summary: prior?.summary || snippet.slice(0, 200),
+    date: latest.date || '',
+    askedAt: isoOf(latest.internalDate),
+    benAnsweredAt: isoOf(answer?.internalDate),
+    benAnsweredFrom: answer?.sourceAccount || '',
+    benAnswer: (answer?.body || unescapeHtml(answer?.snippet)).replace(/\s+/g, ' ').slice(0, 200),
+    aliases: convo.aliases,
+    ...(convo.status === 'waiting_on_ben' ? askOfMail(convo) : {}),
+    possibleAnswer: elsewhere ? { at: isoOf(elsewhere.internalDate), from: elsewhere.sourceAccount, subject: elsewhere.subject } : null,
+    status: convo.status
+  };
+
+  // Spam / Trash
+  if (labels.includes('SPAM') || labels.includes('TRASH')) {
+    spam.push(item);
+    continue;
+  }
+
+  // Promotions / Social → newsletter
+  if (labels.includes('CATEGORY_PROMOTIONS') || labels.includes('CATEGORY_SOCIAL')) {
+    newsletter.push(item);
+    continue;
+  }
+
+  // Newsletter heuristics
+  if (
+    subject.includes('newsletter') || subject.includes('unsubscribe') || subject.includes('digest') ||
+    from.includes('no-reply') || from.includes('noreply') || from.includes('newsletter') ||
+    from.includes('mailchimp') || from.includes('do-not-reply') || from.includes('donotreply') ||
+    from.includes('updates@') || from.includes('notifications@') ||
+    subject.includes('weekly update') || subject.includes('monthly update')
+  ) {
+    newsletter.push(item);
+    continue;
+  }
+
+  // Financial
+  const isFinancial =
+    subject.includes('invoice') || subject.includes('payment') || subject.includes('receipt') ||
+    subject.includes('billing') || subject.includes('statement') || subject.includes('bank') ||
+    subject.includes('payroll') || subject.includes('tax') || subject.includes('refund') ||
+    subject.includes('donation') || subject.includes('order confirmation') ||
+    from.includes('stripe') || from.includes('quickbooks') || from.includes('paypal') ||
+    from.includes('venmo') || from.includes('zelle');
+
+  // Urgent
+  const isUrgentEmail = isUrgent(latest);
+  if (isUrgentEmail) {
+    urgent.push(item);
+    if (convo.status === 'waiting_on_ben' && hasNewActivity && !isAutoReply(latest)) {
+      suggestedReplies.push({
+        id: `reply-${convo.conversationKey}`,
+        conversationKey: convo.conversationKey,
+        account: item.account,
+        sourceAccount: item.sourceAccount,
+        sender: latest.from,
+        senderName: sender.name,
+        senderEmail: sender.email,
+        to: sender.email,
+        subject: latest.subject,
+        title: `Reply to: ${latest.subject}`,
+        detail: `Urgent message from ${sender.name || sender.email}`,
+        body: buildReplyBody(sender.name, latest.subject),
+        gmailThreadId: latest.gmailThreadId,
+        gmailLinks,
+        viewThreadAccount,
+        viewThreadId
+      });
+    }
+    continue;
+  }
+
+  if (isFinancial) {
+    financial.push(item);
+    if (convo.status === 'waiting_on_ben' && !isBulkSender(latest)) {
+      todos.push({
+        id: `todo-fin-${convo.conversationKey}`,
+        conversationKey: convo.conversationKey,
+        account: item.account,
+        sourceAccount: item.sourceAccount,
+        priority: 'medium',
+        text: `Review: ${latest.subject}`,
+        askedAt: item.askedAt,
+        askedBy: sender.email,
+        subject: latest.subject,
+        status: 'open',
+        origin: 'email'
+      });
+    }
+    continue;
+  }
+
+  // Waiting on other
+  if (convo.status === 'waiting_on_other') {
+    waiting.push(item);
+    continue;
+  }
+  if (labels.includes('CATEGORY_UPDATES') && convo.status !== 'waiting_on_ben') {
+    waiting.push(item);
+    continue;
+  }
+
+  // Business vs personal
+  const isBusiness = isBusinessEmail(latest, accounts);
+  if (isBusiness) {
+    business.push(item);
+  } else {
+    personal.push(item);
+  }
+
+  // Suggested replies (waiting_on_ben)
+  if (convo.status === 'waiting_on_ben' && !isAutoReply(latest) && !latest.fromMe) {
+    if (!sender.email.includes('no-reply') && !sender.email.includes('noreply') && sender.email) {
+      suggestedReplies.push({
+        id: `reply-${convo.conversationKey}`,
+        conversationKey: convo.conversationKey,
+        account: item.account,
+        sourceAccount: item.sourceAccount,
+        sender: latest.from,
+        senderName: sender.name,
+        senderEmail: sender.email,
+        to: sender.email,
+        subject: latest.subject,
+        title: `Reply to: ${latest.subject}`,
+        detail: hasNewActivity
+          ? `New message from ${sender.name || sender.email}`
+          : `Awaiting your reply — from ${sender.name || sender.email}`,
+        body: buildReplyBody(sender.name, latest.subject),
+        gmailThreadId: latest.gmailThreadId,
+        gmailLinks,
+        viewThreadAccount,
+        viewThreadId,
+        _isNew: hasNewActivity
+      });
+    }
+  }
+
+  // Calendar proposals
+  if (looksLikeMeeting(latest)) {
+    calendarProposals.push({
+      id: `proposal-${convo.conversationKey}`,
+      conversationKey: convo.conversationKey,
+      account: item.account,
+      sourceAccount: item.sourceAccount,
+      viewThreadAccount,
+      viewThreadId,
+      title: (latest.subject || 'Meeting').replace(/^(re:|fwd:|fw:)\s*/i, '').trim(),
+      start: null,
+      end: null,
+      location: '',
+      detail: snippet.slice(0, 200),
+      context: `From: ${sender.name || sender.email}`,
+      sourceSender: latest.from,
+      sourceSubject: latest.subject,
+      calendarId: 'primary'
+    });
+  }
+
+  // Todos
+  if (needsTodo(latest, convo.status, prior)) {
+    todos.push({
+      id: `todo-${convo.conversationKey}`,
+      conversationKey: convo.conversationKey,
+      account: item.account,
+      sourceAccount: item.sourceAccount,
+      priority: 'medium',
+      text: `Follow up: ${latest.subject}`,
+      askedAt: item.askedAt,
+      askedBy: sender.email,
+      subject: latest.subject,
+      status: 'open',
+      origin: 'email'
+    });
+  }
+}
+
+// Sort and cap suggested replies
+suggestedReplies.sort((a, b) => (b._isNew ? 1 : 0) - (a._isNew ? 1 : 0));
+const trimmedReplies = suggestedReplies.slice(0, 8).map(r => { delete r._isNew; return r; });
+
+// ── STEP 5B: Process iMessages ────────────────────────────────────────────────
+const imessageSection = [];
+// Chat-shaped records handed to the reply detector alongside email
+// conversations; populated only from a FRESH export, never a stale one.
+const imessageConversations = [];
+let imessagesScanned = 0;
+let imessagesActionable = 0;
+
+// Only a fresh export is processed. A stale one used to fall into this branch
+// too (the stale else-if below was unreachable), so a dead Mac exporter kept
+// resurfacing weeks-old chats as new todos and meeting proposals every day.
+if (imessageData && imessageStatus === 'fresh') {
+  const messages = imessageData.messages || [];
+  imessagesScanned = messages.length;
+  console.log(`Processing ${imessagesScanned} iMessages…`);
+
+  // Fresh enough to use, but texts from the last several hours are missing.
+  // The id carries 'notice' so the renderer keeps it out of the chat list; it
+  // is here for the analysis step, which must say in the bottom line that
+  // texts lag rather than imply the inbox is complete.
+  if (imessageAgeHours > LAGGING_AFTER_HOURS) {
+    imessageSection.push({
+      id: 'imsg-lagging-notice',
+      sender: 'System',
+      handle: '',
+      chat: 'system',
+      date: now.toISOString(),
+      summary: `iMessage export is ${imessageAgeHours.toFixed(1)}h old (uploaded ${imessageData.exportedAt}); ` +
+        `texts after that are not in this brief. The Mac has not uploaded since — it may be asleep.`,
+      priority: 'low',
+      needsReply: false,
+      todoText: null
+    });
+  }
+
+  // Group by chat
+  const chatMap = new Map();
+  for (const msg of messages) {
+    const chatKey = msg.chat_id || msg.handle || 'unknown';
+    if (!chatMap.has(chatKey)) chatMap.set(chatKey, []);
+    chatMap.get(chatKey).push(msg);
+  }
+
+  for (const [chatKey, chatMsgs] of chatMap.entries()) {
+    chatMsgs.sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
+    // A chat that ends in a tapback ("Loved “…”"), from anyone, has been
+    // acknowledged: in a 1:1 it is the other side answering {{NAME}}, in a group it
+    // is usually one member accepting another's question. Either way it is not
+    // waiting on {{NAME}}. The tapback is skipped for what the chat says, and
+    // {{NAME}}'s own tapback still counts as his response for auto-completion.
+    const rawLatest = chatMsgs[chatMsgs.length - 1];
+    const endsInTapback = isTapback(rawLatest.text || rawLatest.body);
+    const real = chatMsgs.filter(m => !isTapback(m.text || m.body));
+    const latest = real.length ? real[real.length - 1] : rawLatest;
+    const isFromMe = latest.is_from_me || false;
+    // A shortcode (bank codes, alerts) cannot be replied to, and a message with
+    // no words (a lone emoji, an attachment placeholder) asks nothing.
+    // Exception: someone else's tapback on a message that names {{NAME}} ("{{NAME}}, can
+    // you bring the chairs?") is a third party agreeing, not {{NAME}} answering.
+    const acknowledged = endsInTapback &&
+      (rawLatest.is_from_me || !/(?<![a-z\u00c0-\u024f]){{NAME_PATTERN}}(?![a-z\u00c0-\u024f])/i.test(String(latest.text || latest.body || '')));
+    const needsReply = !isFromMe && !acknowledged &&
+      hasWords(latest.text || latest.body) && !isShortcode(latest.handle || chatKey);
+    const msgDate = latest.date || latest.timestamp || '';
+    const senderName = latest.sender_name || latest.handle || chatKey;
+
+    // Determine priority
+    const text = String(latest.text || latest.body || '').toLowerCase();
+    // Requests for help, not the word: a bare 'help' fired on "happy to help",
+    // while "please help" and "can you help?" must still rank high.
+    const isUrgentMsg = !isFromMe && (
+      /\b(?:urgent|asap|emergency|911|sos|call me|right away)\b/.test(text) ||
+      /\b(?:help me|helping me|(?:need|needs|needed) (?:your |some )?help|(?:please|pls|can you|could you|would you) help)\b/.test(text) ||
+      /\bhelp!/.test(text));
+    const priority = isUrgentMsg ? 'high' : (needsReply ? 'medium' : 'low');
+
+    const proposal = findProposal(real, now);
+
+    let isActionable = needsReply || isUrgentMsg || Boolean(proposal);
+    if (isActionable) imessagesActionable++;
+
+    // Build todo if needs reply
+    let todoText = null;
+    if (needsReply && !isFromMe) {
+      todoText = `Reply to iMessage from ${senderName}`;
+    }
+
+    imessageSection.push({
+      id: `imsg-${chatKey}`,
+      sender: senderName,
+      handle: latest.handle || chatKey,
+      chat: chatKey,
+      date: msgDate,
+      summary: String(latest.text || latest.body || `${chatMsgs.length} messages`).slice(0, 160),
+      priority,
+      needsReply,
+      todoText
+    });
+
+    // A pseudo-conversation per chat, shaped like an email conversation, so the
+    // reply detector in STEP 5C can close text items the same way it closes
+    // email ones. The export carries {{NAME}}'s own outgoing messages, so "he
+    // answered" is observable here — it just needs to be expressed in the shape
+    // applyReplyCompletions already understands.
+    imessageConversations.push({
+      conversationKey: `imsg:${chatKey}`,
+      latestMessage: {
+        // {{NAME}}'s last act in the chat, tapback included, is what closes an ask.
+        fromMe: rawLatest.is_from_me || false,
+        internalDate: Date.parse(rawLatest.date || rawLatest.timestamp || '') || null
+      }
+    });
+
+    // iMessage-derived todo. The conversationKey is what lets it auto-complete;
+    // the context excerpt is what keeps it meaningful once the message itself
+    // drops out of the export's rolling window (48h by default) while the item
+    // lives on for up to 14 days.
+    if (todoText) {
+      const excerpt = String(latest.text || latest.body || '').trim();
+      const asks = askOfTexts({
+        texts: real.slice(real.findLastIndex(m => m.is_from_me) + 1).map(m => String(m.text || m.body || '')),
+        handle: latest.handle || chatKey, name: senderName, mine: benEmails
+      });
+      todos.push({
+        id: `todo-imsg-${chatKey}`,
+        conversationKey: `imsg:${chatKey}`,
+        priority,
+        text: todoText,
+        // The question itself where there is one: the last words may be an aside.
+        context: (asks.ask || excerpt).slice(0, 140),  // non-empty: needsReply requires words
+        quiet: asks.quiet,
+        askedAt: isoOf(Date.parse(msgDate)),
+        status: 'open',
+        origin: 'imessage'
+      });
+    }
+
+    // iMessage-derived calendar proposal
+    if (proposal) {
+      calendarProposals.push({
+        id: `proposal-imsg-${chatKey}`,
+        title: `Meet with ${senderName}`,
+        start: proposal.start,
+        end: null,
+        day: proposal.day,
+        location: '',
+        quote: proposal.messages,
+        sourceSender: senderName,
+        sourceSubject: `iMessage from ${senderName}`,
+        calendarId: 'primary'
+      });
+    }
+  }
+} else if (imessageStatus === 'stale') {
+  const ageDays = imessageAgeHours != null ? (imessageAgeHours / 24).toFixed(1) : '?';
+  imessageSection.push({
+    id: 'imsg-stale-notice',
+    sender: 'System',
+    handle: '',
+    chat: 'system',
+    date: now.toISOString(),
+    summary: `iMessage export is stale — last upload ${imessageData?.exportedAt || 'unknown'} (${ageDays} days ago). ` +
+      `The Mac exporter has stopped. On the Mac, run: ${REPAIR_COMMAND}`,
+    priority: imessageAgeHours != null && imessageAgeHours > 48 ? 'high' : 'low',
+    needsReply: false,
+    todoText: null
+  });
+} else if (imessageStatus === 'error') {
+  imessageSection.push({
+    id: 'imsg-error-notice',
+    sender: 'System',
+    handle: '',
+    chat: 'system',
+    date: now.toISOString(),
+    summary: `iMessage export could not be decrypted (${imessageResult.error}). ` +
+      `The Mac exporter is running, but its encryption_key does not match this ` +
+      `environment's key (STATE_ENCRYPTION_KEY, or BRIEFING_PASSWORD when unset). ` +
+      `On the Mac, run: ${REPAIR_COMMAND}`,
+    priority: 'high',
+    needsReply: false,
+    todoText: null
+  });
+}
+
+// Token expiry is the likeliest scheduled failure in the whole chain, and the
+// only one that can be caught BEFORE it bites. Warned on any export that
+// carries the date, stale ones included, and raised as an action item so it
+// lands on the checklist rather than only in the texts section.
+const tokenWarning = tokenExpiryWarning(imessageData, now);
+if (tokenWarning) {
+  const { daysLeft } = tokenWarning;
+  const overdue = daysLeft <= 0;
+  imessageSection.unshift({
+    id: 'imsg-token-expiry',
+    sender: 'System',
+    handle: '',
+    chat: 'system',
+    date: now.toISOString(),
+    summary: overdue
+      ? `The Mac exporter's GitHub token has EXPIRED. Texts have stopped. On the Mac, run: ${REPAIR_COMMAND}`
+      : `The Mac exporter's GitHub token expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'}. ` +
+        `Mint a replacement with Contents: Read and write, then set it as github_token ` +
+        `in ~/.config/daily-briefing/imessage-export.json.`,
+    priority: daysLeft <= 7 ? 'high' : 'medium',
+    needsReply: false,
+    todoText: null
+  });
+  todos.push({
+    id: 'todo-imsg-token-expiry',
+    priority: daysLeft <= 7 ? 'high' : 'medium',
+    text: overdue
+      ? 'Renew the expired GitHub token for the Mac iMessage exporter'
+      : `Renew the Mac iMessage exporter's GitHub token (${daysLeft} days left)`,
+    context: 'Without it the Mac stops publishing texts and the briefing loses them silently.',
+    status: 'open',
+    origin: 'imessage'
+  });
+  console.log(`Token expiry warning: ${daysLeft} days left`);
+}
+
+console.log(`iMessages: scanned=${imessagesScanned}, actionable=${imessagesActionable}`);
+
+// ── STEP 5C: Action item lifecycle ───────────────────────────────────────────
+// Carry prior tasks forward (open items keep appearing until completed, even
+// after their source message ages out of the scan window), then auto-complete
+// any task whose conversation shows {{NAME}} replied after it was raised — the
+// sent-mail scan is the evidence. Auto-completed items linger one day on the
+// page under "Recently completed". Detection uses the full conversation list
+// (pre-ignore/snooze) so a reply on a snoozed thread still completes its task.
+const merged = carryForwardTasks(todos, assistantState.openTasks || []);
+// Email conversations plus the text chats, so a reply by either medium closes
+// its item. extractReplyObservations below deliberately sees only the email
+// list: the habit profile is built from addressed correspondence.
+applyReplyCompletions(merged, [...conversations, ...imessageConversations], now);
+if (imessageStatus === 'fresh') answeredInAnotherChat(merged, imessageData.messages || [], now);
+
+// The actions the last brief asked for, against everything read tonight. This is
+// the only look at his personal mail and calendar, which the refresh cannot open.
+const watched = assistantState.watch || [];
+const proven = new Map(checkWatch(watched, gatherEvidence({
+  conversations, texts: imessageStatus === 'fresh' ? imessageData.messages || [] : [], events: upcoming, calendars: [...calendarsRead], now
+})).map(d => [d.id, d]));
+const lastActions = watched.map(w => ({ id: w.id, text: w.text, account: w.account, tasks: w.tasks || [], done: proven.get(w.id) || null }));
+for (const a of lastActions.filter(x => x.done?.sure)) {
+  for (const t of merged) {
+    if (!a.tasks.includes(t.id) || t.status === 'completed') continue;
+    // A question asked after the proof is a new one.
+    if (Date.parse(t.askedAt || '') > a.done.at) continue;
+    Object.assign(t, { status: 'completed', completedAt: isoOf(a.done.at), completedBy: 'proof', detectedAt: now.toISOString() });
+  }
+}
+console.log(`Actions from the last brief: ${lastActions.length} watched, ${lastActions.filter(a => a.done?.sure).length} done, ${lastActions.filter(a => a.done && !a.done.sure).length} to confirm`);
+const convoByKey = conversationIndex(conversations);
+for (const t of merged) {
+  const convo = convoByKey.get(t.conversationKey);
+  t.aliases = convo?.aliases;
+  if (!linksFor.has(convo)) continue;
+  // Remembered with the task, which outlives the scan that found its thread.
+  const { home, viewThreadAccount, viewThreadId, missingFrom, copyAccount, copyThreadId } = linksFor.get(convo);
+  Object.assign(t, { account: home || t.account, viewThreadAccount, viewThreadId, missingFrom, copyAccount, copyThreadId });
+}
+todos.length = 0;
+// Dedupe before capping: dedupe keeps the first (carried, dated) copy of an
+// ask, and the cap ranks by recency, so capping first could cut that original
+// in favour of a fresh duplicate and lose its age.
+// What a briefing set aside stays aside, until someone writes again.
+const setAside = assistantState.setAside || [];
+todos.push(...retainTasks(dedupeTasks(merged.filter(t => t.status === 'completed' || !isSetAside(t, setAside))), now));
+const completedNow = todos.filter(t => t.status === 'completed').length;
+console.log(`Action items: ${todos.length} total, ${completedNow} auto-completed by replies`);
+
+// ── STEP 5D: What the analysis step reads ────────────────────────────────────
+// Full timelines, plus the evidence merge-narrative checks the finished brief
+// against. All of it holds private mail and texts, so /tmp only.
+const freshTexts = imessageStatus === 'fresh' ? imessageData.messages || [] : [];
+// The week comes first and keeps its names; what is further off can be cited too.
+const laterEvents = upcoming.filter(e => !weekEvents.some(x => eventKey(x) === eventKey(e))).sort((a, b) => String(a.start).localeCompare(String(b.start)));
+// ── The buckets {{NAME}} sorts mail into, and what the page was asked for ─────────
+const choices = readChoices(assistantState.sorting);
+const sectionOf = new Map(Object.entries({ urgent, business, personal, financial, waiting, newsletter, spam }).flatMap(([name, list]) => list.map(i => [i.conversationKey, { name, waits: i.status === 'waiting_on_ben' && !i.quiet && !isSetAside(i, setAside) }])));
+const mail = sortMail({
+  conversations: activeConvos.filter(c => sectionOf.get(c.conversationKey)?.name !== 'spam'),
+  read: conversations, choices, memory: assistantState.sorting,
+  sectionOf: c => sectionOf.get(c.conversationKey)?.name,
+  needsAnswer: c => sectionOf.get(c.conversationKey)?.waits,
+  threadOf: c => linksFor.get(c)?.viewThreadId
+});
+fs.writeFileSync(SORT_FILE, sortText(mail, choices.moves));
+const cite = buildRefs({ conversations, texts: freshTexts, events: [...weekEvents, ...laterEvents], tasks: todos, benEmails });
+// An update is a small change to a briefing, not the briefing he last read.
+const lastBriefAt = Math.max(0, ...(assistantState.recentRuns || []).filter(r => r.kind !== 'update').map(r => Date.parse(r.completedAt) || 0));
+fs.writeFileSync('/tmp/threads.md', wishesText(choices) + buildDigest(conversations, {
+  storylines: assistantState.storylines, lastBriefAt, now, invitations, lastActions,
+  cite: { ...cite, chats: groupTexts(freshTexts), events: weekEvents, later: laterEvents, tasks: todos }
+}));
+fs.writeFileSync('/tmp/refs.json', JSON.stringify({ now: now.toISOString(), refs: cite.refs, threads: cite.threads, mine: benEmails }));
+fs.writeFileSync('/tmp/own-answers.json', JSON.stringify(answerIndex(conversations)));
+// What merge-narrative checks a proposed action against: the event it corrects,
+// the page it opens, the number it rings.
+fs.writeFileSync(EVENTS_FILE, JSON.stringify(upcoming, null, 1));
+fs.writeFileSync(SOURCES_FILE, JSON.stringify(sourceIndex([...allMessages.map(m => m.body), ...(imessageData?.messages || []).map(m => m.text)])));
+for (const e of [...weekEvents, ...scheduleEvents, ...invitations]) e.who = cite.refs[cite.tagOf(e)]?.who || guestNames(e, benEmails, new Map());
+// ── What to read before writing ──────────────────────────────────────────────
+const toRead = personalToRead(activeConvos, connectorMessages.incomplete, updating ? Date.parse(assistantState.lastBrief.writtenAt) - 600000 : lastBriefAt || now - 2 * 86400000, isBulk);
+if (toRead.length) console.log(`READ IN FULL with get_thread, then save and run this step once more: ${toRead.join(', ')}`);
+if (updating) {
+  const update = buildUpdate({ last: assistantState.lastBrief, conversations, texts: freshTexts, upcoming, calendars: [...calendarsRead], lastActions, alerts: assistantState.alerts, tagOf: cite.tagOf, now });
+  fs.writeFileSync('/tmp/update.md', wishesText(choices) + update.text);
+  fs.writeFileSync('/tmp/update.json', JSON.stringify({ last: assistantState.lastBrief, watch: watched, changed: update.changed }));
+  const changed = mail.memory.mark !== assistantState.sorting?.mark;
+  console.log(update.news ? `UPDATE: ${update.news} new. READ /tmp/update.md, then follow prompts/update-prompt.md`
+    : changed ? 'UPDATE: ONLY THE BUCKETS CHANGED. Sort the mail as below, then write {} as the brief and go on from step 4.' : 'UPDATE: NOTHING NEW. Stop here: publish nothing.');
+} else {
+  fs.rmSync('/tmp/update.json', { force: true });
+  console.log('READ /tmp/threads.md BEFORE WRITING THE BRIEF: {{NAME}}\'s answers from every account, the storyline check, texts, the week\'s calendar, and full thread timelines.');
+}
+
+if (mail.open.length || mail.tell.length) console.log(`SORT ${mail.open.length} messages into the buckets and write a line for ${mail.tell.length} conversations: read ${SORT_FILE}, write /tmp/sorted.json, run src/sort-mail.mjs`);
+else console.log('SORT: every message has its bucket and its line.');
+if (choices.state === 'unread' || choices.state === 'off') console.warn(`WARN the choices made on the page were ${choices.state === 'off' ? 'not kept: the page has no store. See "The page does not keep choices" in prompts/help.md' : 'not read, so the ones from last time count'}`);
+
+// Observed {{NAME}}-replies (correspondent + latency) for the habit profile.
+const replyObservations = extractReplyObservations(conversations);
+console.log(`Reply observations: ${replyObservations.length}`);
+
+// ── STEP 6: Write briefing.json ───────────────────────────────────────────────
+console.log('STEP 6: Writing briefing.json…');
+
+const generatedAt = now.toISOString();
+const lastSuccessfulBuildAt = assistantState.recentRuns?.find(r => r.success)?.completedAt ||
+  assistantState.recentRuns?.slice(-1)[0]?.completedAt || generatedAt;
+
+const briefing = {
+  metadata: {
+    generatedAt,
+    date: todayISO,
+    timezone: TZ,
+    kind: updating ? 'update' : 'full',
+    schedule,
+    lastSuccessfulBuildAt,
+    dataFreshThrough: generatedAt,
+    liveUrl,
+    // How far each source was read, for the line at the foot of the page.
+    sources: {
+      mailboxes: mailboxResults.map(m => m.account.email),
+      personalMail: connectorMessages.length > 0,
+      personalCalendar: connectorEvents.length > 0,
+      texts: { status: imessageStatus, exportedAt: imessageData?.exportedAt || '' }
+    },
+    todayLabel: formatDateLabel(now, TZ),
+    tomorrowLabel: formatDateLabel(scheduleISO === todayISO ? now : addDays(now, 1), TZ)
+  },
+  stats: {
+    emailsScanned: deduped.length,
+    urgent: urgent.length,
+    eventsTomorrow: scheduleEvents.length,
+    eventsThisWeek: weekEvents.length,
+    proposedEvents: calendarProposals.length,
+    suggestedReplies: trimmedReplies.length,
+    todos: todos.length,
+    imessagesScanned,
+    imessagesActionable
+  },
+  accounts: accounts.map(a => ({ email: a.email, label: a.label || a.email, type: a.type || 'Personal' })),
+  calendars: allCalendars.length ? allCalendars : [{ id: 'primary', name: 'Primary Calendar', color: '#3A7556' }],
+  sections: {
+    urgent,
+    tomorrowSchedule: scheduleEvents,
+    weekSchedule: weekEvents,
+    // For the calendar page, until it shows the calendar live.
+    upcoming,
+    invitations: invitations.filter(e => e.benResponse === 'needsAction'),
+    calendarProposals,
+    suggestedReplies: trimmedReplies,
+    todos,
+    // Asked for by the last brief and now shown to be done, each with what shows it.
+    finished: lastActions.filter(a => a.done?.sure).map(({ done, ...a }) => ({ ...a, how: done.how, at: done.calendar ? '' : isoOf(done.at) })),
+    // Threads set aside earlier, with the reason, so they are not listed as waiting.
+    setAside: setAside.filter(a => a.thread),
+    // The same signs as the refresh publishes, for the actions an update leaves on the page.
+    signs: updating ? lastActions.filter(a => a.done).map(a => ({ ...a.done, at: isoOf(a.done.at) })) : [],
+    business,
+    personal,
+    financial,
+    waiting,
+    newsletter,
+    spam,
+    imessage: imessageSection,
+    mail: { buckets: mail.buckets, rows: mail.rows, older: mail.older, named: mail.named, past: mail.memory.past }
+  },
+  // What the page was told so far, for as long as its own store has not answered.
+  choices: { ...choices.docs, buckets: { list: mail.buckets } },
+  // What counts as new on the mail page: since the briefing before this one.
+  since: updating ? Date.parse(assistantState.lastBrief.fullAt) - 86400000 : Math.min(lastBriefAt || now, now - 20 * 3600000)
+};
+
+fs.writeFileSync(new URL('../briefing.json', import.meta.url), JSON.stringify(briefing, null, 2));
+console.log('briefing.json written');
+console.log(`Stats: urgent=${urgent.length} business=${business.length} personal=${personal.length} financial=${financial.length} waiting=${waiting.length} newsletter=${newsletter.length} spam=${spam.length}`);
+console.log(`Actions: replies=${trimmedReplies.length} todos=${todos.length} calProposals=${calendarProposals.length}`);
+
+// Export state payload for update step
+const statePayload = {
+  conversations: activeConvos.map(c => ({
+    conversationKey: c.conversationKey,
+    status: c.status,
+    accountsSeen: c.accountsSeen,
+    aliases: c.aliases,
+    benAnsweredAt: isoOf(c.benAnsweredAt),
+    latestRfcMessageId: c.latestMessage?.rfcMessageId || '',
+    latestGmailThreadId: c.latestMessage?.gmailThreadId || '',
+    latestSubject: c.latestMessage?.subject || '',
+    latestDate: c.latestMessage?.date || '',
+    sourceAccount: c.latestMessage?.sourceAccount || '',
+    gmailThreadIdByAccount: Object.fromEntries(
+      c.messages.flatMap(m => [[m.sourceAccount, m.gmailThreadId], ...Object.entries(m.gmailThreadIdByAccount || {})]).filter(([a, t]) => a && t)
+    )
+  })),
+  briefing,
+  assistantState,
+  imessageStatus,
+  replyObservations
+};
+fs.writeFileSync('/tmp/briefing-state-full.json', JSON.stringify(statePayload, null, 2));
+console.log('State payload written to /tmp/briefing-state-full.json');
+
+// run-state-update.mjs consumes this exact filename and shape (conversations + todos).
+fs.writeFileSync('/tmp/briefing-state-update.json', JSON.stringify({
+  conversations: statePayload.conversations,
+  todos,
+  replyObservations,
+  mail: { ...mail, open: mail.open.map(r => r.k) }
+}, null, 2));
+console.log('State update payload written to /tmp/briefing-state-update.json');
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function isoOf(ms) { return ms ? new Date(ms).toISOString() : ''; }
+
+function parseSender(from) {
+  const match = String(from || '').match(/^"?([^"<]+?)"?\s*<([^>]+)>/) ||
+                String(from || '').match(/^([^@\s]+@[^\s]+)$/);
+  if (match && match[2]) return { name: match[1].trim(), email: match[2].trim().toLowerCase() };
+  if (match && match[1]) return { name: '', email: match[1].trim().toLowerCase() };
+  return { name: '', email: from || '' };
+}
+
+function isUrgent(msg) {
+  const subject = String(msg.subject || '').toLowerCase();
+  return (
+    subject.includes('urgent') || subject.includes('asap') || subject.includes('action required') ||
+    subject.includes('time sensitive') || subject.includes('deadline') || subject.includes('overdue') ||
+    subject.includes('past due') || subject.includes('final notice') || subject.includes('immediately')
+  );
+}
+
+function isAutoReply(msg) {
+  const subject = String(msg.subject || '').toLowerCase();
+  return (
+    subject.startsWith('re: out of office') || subject.includes('auto-reply') ||
+    subject.includes('automatic reply') || subject.includes('out of office')
+  );
+}
+
+function isBusinessEmail(msg, accounts) {
+  const acct = accounts.find(a => a.email === msg.sourceAccount);
+  if (acct?.type === 'business') return true;
+  const acctEmail = String(msg.sourceAccount || '');
+  const from = String(msg.from || '').toLowerCase();
+  const domainMatch = from.match(/@([a-z0-9.-]+)(?:>|$)/);
+  const domain = domainMatch ? domainMatch[1] : '';
+  const personalDomains = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com', 'me.com', 'aol.com', 'protonmail.com'];
+  if (domain && !personalDomains.some(d => domain.endsWith(d))) return true;
+  return false;
+}
+
+function looksLikeMeeting(msg) {
+  const subject = String(msg.subject || '').toLowerCase();
+  const snippet = String(msg.snippet || '').toLowerCase();
+  return (
+    (subject.includes('meeting') || subject.includes('call') || subject.includes('schedule') ||
+     subject.includes('appointment') || subject.includes('zoom') || subject.includes('conference')) &&
+    (snippet.includes('availability') || snippet.includes('are you free') || snippet.includes('pick a time') ||
+     snippet.includes('calendar') || snippet.includes('when') || snippet.includes('schedule'))
+  );
+}
+
+function needsTodo(msg, status, prior) {
+  if (status !== 'waiting_on_ben') return false;
+  if (prior?.todoAdded) return false;
+  if (isBulkSender(msg)) return false;
+  const subject = String(msg.subject || '').toLowerCase();
+  return (
+    subject.includes('follow up') || subject.includes('action') || subject.includes('please') ||
+    subject.includes('can you') || subject.includes('request') || subject.includes('reminder')
+  );
+}
+
+function buildReplyBody(senderName, subject) {
+  const greeting = senderName ? `Hi ${senderName.split(' ')[0]},` : 'Hi,';
+  return `${greeting}\n\nThank you for your message regarding "${subject}".\n\n[Add your response here.]\n\nBest,\nBen`;
+}
