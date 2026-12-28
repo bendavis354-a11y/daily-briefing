@@ -2,13 +2,18 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { copyFor, maker } from './new-person.mjs';
 import { startText } from './page.mjs';
 import { essentials, practise } from './practice.mjs';
-import { applySorted, mailFinder, remember, sortMail } from '../template/src/buckets.mjs';
-import { describe, scrub } from '../template/src/trouble.mjs';
 
+// Scripts are tried in a copy made for someone, since the template itself has blanks.
+const sample = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'briefing-sample-')), 'copy');
+copyFor(sample, { name: 'Maria', email: 'maria@gmail.com', timezone: 'America/Chicago' });
+const from = f => import(pathToFileURL(path.join(sample, 'src', f)));
+const { applySorted, mailFinder, remember, sortMail } = await from('buckets.mjs'), { describe, scrub } = await from('trouble.mjs');
 process.removeAllListeners('uncaughtExceptionMonitor'); // a failed check here is nobody's trouble
 let passed = 0;
 // Pages are large, so a failed check says which words it was about and not the whole page.
@@ -85,14 +90,14 @@ for (const { person, threePm } of people) {
     has(again, /Fence quote/); hasNot(again, /Seed order/);
   });
   ok('a story is closed at first and says what it is about', () => {
-    has(r.page, /<button type="button" class="story-open" aria-expanded="false" aria-controls="story-\d+">Fence quote<\/button>/);
-    has(r.page, /<p class="synopsis">Joan quoted \$1,250 for the fence\. To do: /);
-    has(r.page, /<div class="story-body" id="story-\d+" hidden>/);
+    has(r.page, /<button type="button" class="toggle" aria-expanded="false" aria-controls="[\w-]+"[^>]*>Fence quote<\/button>/);
+    has(r.page, /<p class="synopsis">Joan quoted \$1,250 for the fence\.<\/p><p class="next">To do: Tell Joan yes or no/);
+    has(r.page, /<div class="inside" id="[\w-]+" hidden>/);
   });
   ok('each part of the page knows the mail it is about, so that one bucket can be shown alone', () => {
     const { rows, older } = JSON.parse(r.page.match(/id="briefing-data">([\s\S]*?)<\/script>/)[1]);
     const fence = rows.find(x => x[4] === 'Fence quote')[0];
-    has(r.page, new RegExp(`<article class="story" data-yours[^>]* data-in="${fence}"`));
+    has(r.page, new RegExp(`<article class="story"[^>]* data-yours[^>]* data-in="${fence}"`));
     has(r.page, new RegExp(`<li class="row" data-in="${fence}" data-kind="story"`));
     assert.deepStrictEqual(older, []);
     has(r.updated, new RegExp(`<article class="story"[^>]* data-in="${fence}"`));
@@ -107,7 +112,7 @@ for (const { person, threePm } of people) {
   ok('the page has its introduction, a way to report a problem, and asks for nothing', () => {
     has(r.page, new RegExp(`Hello ${person.name}\\.`));
     has(r.page, /github\.com\/[\w.-]+\/[\w.-]+\/issues\/new/);
-    if (!settings.support) hasNot(r.page, /id="support-card"|Support this work/);
+    if (!settings.support) hasNot(r.page, /class="made-by"|id="donate"/);
   });
   ok('three in the afternoon is three where they live', () => assert.strictEqual(new Date(r.proposal.start).toISOString(), threePm));
   ok('the instructions name them, their mailbox and calendars, and leave no blank', () => {
@@ -144,6 +149,7 @@ ok('a note about a crash says where, and nothing of what was being read', () => 
 });
 ok('the maker, the link for support and the address are optional and checked', () => {
   assert.deepStrictEqual(maker({}), { MAKER: '', SUPPORT: '', CONTACT: '' });
+  assert.strictEqual(maker({ maker: "Ana's son Robin" }).MAKER, 'Ana’s son Robin');
   assert.strictEqual(maker({ support: 'https://ko-fi.com/robin' }).SUPPORT, 'https://ko-fi.com/robin');
   for (const bad of [{ support: 'http://ko-fi.com/robin' }, { support: 'javascript:alert(1)' }, { support: 'https://ko-fi.com/"><b>' }, { maker: "x', y: '" }, { contact: 'robin' }]) assert.throws(() => maker(bad), /setup\/project\.json/);
 });
@@ -170,4 +176,5 @@ ok('the text the setup button opens is the present one', () => {
 assert.throws(() => copyFor('/nowhere', { name: `D'Arcy`, email: 'a@b.example', timezone: 'America/Chicago' }), /letters only/);
 assert.throws(() => copyFor('/nowhere', { name: 'Ann', email: 'a@b.example', timezone: 'Central' }), /timezone/);
 passed++;
+fs.rmSync(path.dirname(sample), { recursive: true, force: true });
 console.log(`\n${passed} checks passed.`);

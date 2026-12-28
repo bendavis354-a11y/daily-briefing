@@ -63,7 +63,8 @@ export function cleanBuckets(list) {
 export function readChoices(memory = {}, file = CHOICES_FILE) {
   let got = { state: 'unread', docs: {} };
   try { got = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* unread */ }
-  const docs = got.docs || {}, known = got.state === 'ok' ? docs : { ...memory.docs, ...docs };
+  // What was ticked and added is kept beside these, and read by ticks.mjs.
+  const docs = Object.fromEntries(Object.entries(got.docs || {}).filter(([id]) => !id.startsWith('log-'))), known = got.state === 'ok' ? docs : { ...memory.docs, ...docs };
   const wish = k => oneLine(known.wishes?.[k], 1500);
   return {
     state: got.state,

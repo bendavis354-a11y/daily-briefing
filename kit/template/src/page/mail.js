@@ -48,8 +48,9 @@
     // The short list on the briefing itself: the buckets, or what is new in the one chosen there.
     var total = main ? fresh[main] || 0 : rows.filter(isNew).length;
     Array.prototype.forEach.call(document.querySelectorAll('.mail-count'), function (x) { x.textContent = total; });
+    byId('mail-new').textContent = rows.filter(isNew).length || '';
     var side = byId('mail-side'); side.textContent = '';
-    byId('mail-hint').textContent = main ? (total ? 'What wants an answer comes first. Press one to read it.' : 'Nothing new here since the last briefing.') : 'Sorted into your buckets. Press one to see its mail.';
+    byId('mail-hint').textContent = main ? (total ? 'What wants an answer comes first. Press one to read it.' : 'Nothing new here since the last briefing.') : total ? 'Sorted into your buckets. Press one to see its mail.' : 'Nothing new since the last briefing.';
     if (main) rows.filter(function (r) { return isNew(r) && r.in === main; }).sort(function (a, b) { return b.w - a.w || b.at - a.at; }).slice(0, 5).forEach(function (r) {
       var go = el('button', 'mail-line'); go.type = 'button';
       go.appendChild(el('b', '', r.n || r.e)); go.appendChild(el('span', '', ' ' + (r.g || r.s)));

@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { remember } from './buckets.mjs';
 import { isSetAside, retainTasks, updatePatterns } from './tasks.mjs';
 import { loadDurableState, saveStateLocal, STATE_FILE } from './state-store.mjs';
+import { ownWords } from './own.mjs';
 import { localDate } from './when.mjs';
 
 const now = new Date();
@@ -99,7 +100,7 @@ for (const fix of updateData.corrections || []) {
 // What it set aside, so the next run does not have to. An item comes back by itself
 // when someone writes again (askedAt is then later than "at").
 const setAside = new Map((currentState.setAside || []).filter(a => now - Date.parse(a.at) < CUTOFF_MS).map(a => [a.task || a.thread, a]));
-for (const a of updateData.setAside || []) setAside.set(a.task || a.thread, { task: a.task || '', thread: a.thread || '', why: a.why, at: updateData.writtenAt || now.toISOString() });
+for (const a of updateData.setAside || []) setAside.set(a.task || a.thread, { ...setAside.get(a.task || a.thread), task: a.task || '', thread: a.thread || '', why: a.why, at: updateData.writtenAt || now.toISOString() });
 
 // Prune conversations nobody has seen in 90 days. The map only ever grew (2,612
 // entries, about two thirds of state.enc by 10/09), and each daily commit adds
@@ -131,7 +132,9 @@ for (const t of updateData.todos || []) {
   const id = t.id || `task-${t.account || ''}-${t.text || ''}`;
   let prior = tasksById.get(id);
   // A new message on a thread {{NAME}} had answered is a new ask, not the old one.
-  if (prior?.status === 'completed' && t.status !== 'completed' && t.askedAt > (prior.completedAt || '')) prior = undefined;
+  // Nor does it stay closed if he took his tick back, or said a sign was wrong. How far a
+  // tick of his reaches was worked out by this run: the Mac may have sent an older text since.
+  if (prior?.status === 'completed' && t.status !== 'completed' && (t.askedAt > (prior.completedAt || '') || t.notDone || prior.completedBy === 'hand')) prior = undefined;
   tasksById.set(id, {
     id,
     text: t.text || prior?.text || '',
@@ -147,8 +150,13 @@ for (const t of updateData.todos || []) {
     subject: t.subject || prior?.subject || '',
     ...Object.fromEntries(['viewThreadAccount', 'viewThreadId', 'missingFrom', 'copyAccount', 'copyThreadId']
       .map(k => [k, (t.viewThreadId ? t[k] : prior?.[k]) || ''])),
+    ...Object.fromEntries(['links', 'attached', 'words'].map(k => [k, t[k] || prior?.[k]]).filter(([, v]) => v?.length)),
     addedAt: t.addedAt || prior?.addedAt || now.toISOString(),
     lastSeenAt: now.toISOString(),
+    ...(t.putBack && t.status !== 'completed' ? { putBack: true } : {}),
+    // His own words on it (own.mjs).
+    ...(t.origin === 'own' ? { ...ownWords(t), saidAt: t.saidAt || 0, ...(t.help || prior?.help ? { help: t.help || prior.help } : {}) } : {}),
+    ...(t.later && t.status !== 'completed' ? { later: t.later } : {}),
     ...(t.status === 'completed' || prior?.status === 'completed'
       ? {
           status: 'completed',
@@ -160,7 +168,15 @@ for (const t of updateData.todos || []) {
       : {})
   });
 }
-for (const [id, t] of tasksById) if (t.status !== 'completed' && isSetAside(t, [...setAside.values()])) tasksById.delete(id);
+for (const g of updateData.ownGone || []) tasksById.delete(g.id);
+// It is kept with the reason, in case he wants it back. What he moved back himself stays.
+const wanted = new Set((updateData.todos || []).filter(t => t.wanted).map(t => t.id));
+for (const [id, t] of tasksById) {
+  const a = t.status !== 'completed' && !wanted.has(id) && [...setAside.values()].find(x => isSetAside(t, [x]));
+  if (!a) continue;
+  a.item = t;
+  tasksById.delete(id);
+}
 const openTasks = retainTasks([...tasksById.values()], now);
 
 // Fold observed {{NAME}}-replies into the per-correspondent habit profile. The
@@ -168,17 +184,28 @@ const openTasks = retainTasks([...tasksById.values()], now);
 // stays in the scan window for 14 days) from double-counting.
 const patterns = updatePatterns(currentState.patterns, updateData.replyObservations || [], now);
 
-// Build recent runs (keep last 14)
+// Build recent runs
 const kind = updateData.kind || 'full';
 const thisRun = {
   date: today,
   kind,
   completedAt: now.toISOString(),
+  // How far it had read, to tell what a tick on it can have meant (done.mjs).
+  writtenAt: updateData.writtenAt || '',
+  textsAt: updateData.textsAt || '',
   success: true,
   emailsScanned: updateData.conversations.length,
   todos: (updateData.todos || []).length
 };
-const recentRuns = [thisRun, ...(currentState.recentRuns || [])].slice(0, 40);
+// Longer than a tick is kept (45 days, up to four runs a day): what it reaches is told from them.
+const recentRuns = [thisRun, ...(currentState.recentRuns || [])].slice(0, 200);
+
+function pastWatch() {
+  const fresh = new Set(updateData.watch.map(w => w.id)), seen = new Set();
+  return [...(currentState.watch || []), ...(currentState.pastWatch || [])]
+    .filter(w => !fresh.has(w.id) && !w.id.startsWith('invite:') && now - w.briefedAt < 14 * 86400000 && !seen.has(w.id) && seen.add(w.id))
+    .map(({ proof, ...w }) => w).slice(0, 100);
+}
 
 const updatedState = {
   ...currentState,
@@ -190,8 +217,18 @@ const updatedState = {
   patterns,
   // Who sends what where, the last week's mail by bucket, and what was chosen on the page.
   sorting: updateData.mail ? remember(updateData.mail) : currentState.sorting,
+  // As they were last read, for a run that cannot reach them.
+  ticks: updateData.ticks || currentState.ticks || {},
   // The newest brief's actions replace the last one's. With no brief, keep looking.
   watch: updateData.watch || currentState.watch || [],
+  // A page left open can still be ticked for a while after that.
+  pastWatch: updateData.watch ? pastWatch() : currentState.pastWatch || [],
+  // What is finished (done.mjs).
+  done: updateData.done || currentState.done || [],
+  // What he keeps as a project, what was suggested, and what he said no to (projects.mjs).
+  projects: updateData.projects || currentState.projects,
+  // Tasks of his own that he removed, so that no old copy of the page brings one back (own.mjs).
+  ownGone: updateData.ownGone || currentState.ownGone || [],
   // The finished brief and the calendar it was written on, for an update to build on.
   lastBrief: updateData.brief ? {
     kind, schedule: updateData.schedule, writtenAt: updateData.writtenAt, fullAt: kind === 'full' ? updateData.writtenAt : currentState.lastBrief?.fullAt,

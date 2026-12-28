@@ -208,21 +208,26 @@ export function checkWatch(watch, evidence) {
 export const needsCalendar = watch => (watch || []).some(w => (w.proof || []).some(p => p.kind === 'event'));
 
 /**
- * What to keep watching until the next brief: each of its steps that has a
- * proof, and every invitation still unanswered.
+ * What to keep watching until the next brief: each of its steps and every invitation
+ * still unanswered. A step nothing could prove is kept too, since he may tick it.
+ * `asked` is the moment the page counts a tick from. The rest is what the record of
+ * finished things needs once it is done (done.mjs).
  */
 export function buildWatch(brief, invitations = [], now = new Date()) {
   const briefedAt = now.getTime();
   const steps = [
-    ...(brief?.items || []).filter(i => i.status !== 'resolved').flatMap(i => (i.story?.steps || []).map(s => ({ ...s, account: i.account || s.account }))),
+    ...(brief?.items || []).filter(i => i.status !== 'resolved').flatMap(i => (i.story?.steps || []).map(s => ({ ...s, account: i.account || s.account, story: i.id, about: i.title }))),
     ...(brief?.extraSteps || [])
   ];
   const watch = steps.map(s => ({
-    id: s.id, text: s.text, account: s.account || '', tasks: s.tasks || [], since: s.since || 0, briefedAt: s.briefedAt || briefedAt,
+    id: s.id, text: s.text, account: s.account || '', tasks: s.tasks || [], story: s.story || '', about: s.about || '',
+    thread: s.thread || '', aliases: s.aliases || [], kind: s.source?.kind || '', href: s.source?.href || '', asked: s.event ? 0 : s.asked || 0, since: s.since || 0, briefedAt: s.briefedAt || briefedAt,
     proof: [...(s.byReply && s.thread ? [{ kind: 'reply', names: [...new Set([s.thread, ...(s.aliases || [])])] }] : []), ...(s.proof || [])]
   }));
+  const asked = new Set(steps.filter(s => (s.proof || []).some(p => p.kind === 'event' && p.state === 'answered')).map(s => s.event));
   for (const e of invitations) {
+    if (asked.has(eventKey(e))) continue; // one of the steps looks for that already
     watch.push({ id: `invite:${eventKey(e)}`, text: `Answer the invite: ${titleOf(e)}`, account: e.openAccount || e.calendarId || '', tasks: [], since: 0, briefedAt, proof: [{ kind: 'event', state: 'answered', title: titleOf(e), start: e.start, calendarId: e.calendarId || '' }] });
   }
-  return watch.filter(w => w.proof.length);
+  return watch;
 }

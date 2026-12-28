@@ -1,7 +1,7 @@
 /**
- * The parts of the page around the briefing: the buttons for one bucket, the sorted mail (#mail), the introduction and
- * settings (#start), feedback (#feedback), the calendar (#calendar) and the quiet question for
- * support. What they do in the browser is in page/choices.js, mail.js, filter.js, cal-live.js,
+ * The parts of the page around the briefing: the buttons for one bucket, the sorted mail (#mail), the
+ * calendar (#calendar), the introduction and settings (#start), feedback (#feedback), and at the foot
+ * who makes it, with a way to support that. What they do in the browser is in page/choices.js, mail.js, filter.js, cal-live.js,
  * calendar.js, start.js and talk.js.
  */
 import { gmailThreadUrl, openAs } from './home-account.mjs';
@@ -11,6 +11,7 @@ import { lines, noted } from './trouble.mjs';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const them = maker.name || 'the maker';
+/** The top of a page that opens over the briefing. */
 const top = (id, title, more = '') => `<div class="task-top"><div class="wrap"><div class="bar"><h2 id="${id}-title" tabindex="-1" autofocus>${title}</h2><button type="button" class="check" data-close>Back to the briefing</button></div>${more}</div></div>`;
 
 /** First in the page: notes what breaks later. Words of a message that could quote mail are left out. */
@@ -37,43 +38,44 @@ export const anyTrouble = () => noted().length > 0;
 /** Shows only what belongs to one bucket. page/filter.js puts the buckets in, by the names they have now. */
 export const bucketFilter = () => `<div id="filter-box" hidden><div class="filters" id="filters" role="group" aria-label="Show one bucket"></div><p class="small" id="filter-says" role="status"></p></div>`;
 
-export const mailSide = () => `
-      <section class="rule" id="mail-box"><h2>Mail, <span class="mail-count">0</span> new</h2>
-        <p class="small" id="mail-hint">Sorted into your buckets. Press one to see its mail.</p>
-        <ul id="mail-side"></ul>
-        <button type="button" class="big-btn open-mail">Open all mail</button>
-        <button type="button" class="link-btn open-start" data-at="buckets">Change the buckets</button></section>`;
+/** The new mail in a few lines, at the end of the briefing. */
+export const mailSide = () => `<section class="group" id="mail-box"><div class="group-top"><h2>New mail, <span class="mail-count">0</span></h2></div>
+      <p class="small" id="mail-hint">Sorted into your buckets. Press one to see its mail.</p>
+      <ul id="mail-side"></ul>
+      <div class="set"><button type="button" class="kit-btn open-mail">Open all mail</button><button type="button" class="link-btn open-start" data-at="buckets">Change the buckets</button></div></section>`;
 
 export const mailPage = () => `
-<dialog id="mail-page" aria-labelledby="mail-page-title">
-  ${top('mail-page', 'Mail', `<div class="pick" role="group" aria-label="Which bucket" id="mail-chips"></div>
+<div class="view" id="mail-page" data-view="mail" hidden>
+  <div class="band"><div class="wrap">
+    <h2 class="vh">Mail</h2>
+    <div class="pick" role="group" aria-label="Which bucket" id="mail-chips"></div>
     <div class="tools">
-      <label><span>Search</span><input type="search" id="mail-find" placeholder="Name or word" autocomplete="off"></label>
+      <label class="find"><span>Search</span><input type="search" id="mail-find" placeholder="Name or word" autocomplete="off"></label>
       <label><span>Show</span><select id="mail-since"><option value="new">What is new</option><option value="week">The whole week</option></select></label>
       <label class="tickbox"><input type="checkbox" id="mail-only"><span>Only what wants an answer</span></label>
-    </div>`)}
-  <div class="wrap task-body">
+    </div></div></div>
+  <div class="wrap body">
     <p class="small"><span id="mail-about"></span> Press a message to read it. Moving one here changes nothing in Gmail. <button type="button" class="link-btn open-start" data-at="buckets">Change the buckets</button></p>
     <ul id="mail-list"></ul>
     <p id="mail-none" hidden></p>
     <button type="button" class="check" id="mail-more" hidden>Show more</button>
   </div>
-</dialog>`;
+</div>`;
 
 const pickFrom = (attr, label, list) => `<div class="pick" role="group" aria-label="${label}">${list.map(([id, t], i) => `<button type="button" data-${attr}="${id}" aria-pressed="${!i}">${t}</button>`).join('')}</div>`;
 const when = (id, label) => `<div class="event-span"><label><span>${label}</span><input type="date" id="event-${id}" min="1970-01-01" max="2200-12-31"></label><label><span class="hush">${label} at</span><input type="time" id="event-t${id === 'from' ? 0 : 1}"></label></div>`;
 
 export const calendarPage = () => `
-<dialog id="calendar-page" aria-labelledby="calendar-page-title">
-  ${top('calendar-page', 'Calendar', `<div class="cal-bar"><div class="cal-move"><button type="button" class="check" id="cal-back" aria-label="Earlier">‹</button><button type="button" class="check" id="cal-now">Today</button><button type="button" class="check" id="cal-next" aria-label="Later">›</button><b id="cal-name" role="status"></b></div>
-    ${pickFrom('look', 'How to show it', [['month', 'Month'], ['week', 'Week'], ['list', 'List']])}</div>`)}
-  <div class="wrap task-body cal-body">
+<div class="view" id="calendar-page" data-view="calendar" hidden>
+  <div class="band"><div class="wrap"><h2 class="vh">Calendar</h2><div class="cal-bar"><div class="cal-move"><button type="button" class="check" id="cal-back" aria-label="Earlier">‹</button><button type="button" class="check" id="cal-now">Today</button><button type="button" class="check" id="cal-next" aria-label="Later">›</button><b id="cal-name" role="status"></b></div>
+    ${pickFrom('look', 'How to show it', [['month', 'Month'], ['week', 'Week'], ['list', 'List']])}</div></div></div>
+  <div class="wrap body cal-body">
     <div class="cal-state" id="cal-state" role="status"></div>
     <div class="cal-tools"><div class="cal-which" id="cal-which" role="group" aria-label="Which calendars"></div><button type="button" class="kit-btn" id="cal-new">Add an event</button></div>
     <div id="cal-view"></div>
     <p class="small">Do you use the calendar of your iPhone or Mac? <button type="button" class="link-btn open-start" data-at="calendar">Have the same events there</button></p>
   </div>
-</dialog>
+</div>
 <dialog id="event-page" class="sheet" aria-labelledby="event-name"><form id="event-form" novalidate>
   <h2 id="event-name" tabindex="-1"></h2>
   <fieldset id="event-fields">
@@ -100,12 +102,15 @@ export const startPage = () => `
       <dl>
         <dt>Bottom line</dt><dd>The day in two sentences, at the very top.</dd>
         <dt>Your turn</dt><dd>What is waiting on you, with who said what. Each source is a link to the message itself.</dd>
-        <dt>Tasks</dt><dd>Everything still open. Tick what you have done. When your mail or calendar shows it, it is ticked for you.</dd>
+        <dt>Tasks</dt><dd>Everything still open. Press the box when something is done, or the line to read more about it. When your mail or calendar shows that it is done, it is ticked for you. You can add tasks of your own, and put one off until a day you choose.</dd>
+        <dt>Projects</dt><dd>For work that runs over several emails and dates. Your Claude may suggest one, or you start it yourself under Tasks. It then keeps an overview of where it stands. You need not use this.</dd>
         <dt>Mail</dt><dd>Every message, sorted into buckets that you choose. That is the next step.</dd>
         <dt>One bucket at a time</dt><dd>Press a bucket above the stories, and the page shows only what belongs to it. Press “All” to see everything again.</dd>
         <dt>Calendar</dt><dd>Your whole calendar. Add, move and delete things there, and your phone shows it too.</dd>
+        <dt>Search</dt><dd>Looks through everything on this page, and through earlier briefings.</dd>
       </dl>
-      <p><b>By itself it only reads.</b> It sends nothing, and it changes nothing in your mail. Your calendar changes only when you press Save or Delete in it yourself. The page is private: it is in your own Claude account.</p>
+      <p>What you tick and add is the same on your phone and your computer, and your next briefing goes by it.</p>
+      <p><b>By itself it only reads.</b> Where it suggests words for a reply, you copy them and send them yourself. It sends nothing, and it changes nothing in your mail. Your calendar changes only when you press Save or Delete in it yourself. The page is private: it is in your own Claude account.</p>
     </div>
     <div data-step-body="buckets" hidden>
       <h3>Your buckets</h3>
@@ -136,7 +141,7 @@ export const startPage = () => `
     </div>
     <div data-step-body="help" hidden>
       <h3>If something is not right</h3>
-      <p class="kept-here" id="start-here" hidden><b>Your choices are kept in this browser only.</b> The briefing cannot see them yet. Open claude.ai/code, choose “daily-briefing” and write: “My page does not keep my choices.”</p>
+      <p class="kept-here" id="start-here" hidden><b>What you tick, add and choose is kept in this browser only.</b> Your other devices and the briefing cannot see it yet. Open claude.ai/code, choose “daily-briefing” and write: “My page does not keep my choices.”</p>
       <dl>
         <dt>No new briefing</dt><dd>Open claude.ai/code, choose “daily-briefing” and write: “My briefing didn’t come.” Claude finds out why.</dd>
         <dt>Something is wrong here</dt><dd><button type="button" class="link-btn open-talk" data-at="problem">Report a problem</button>, and it gets mended for everyone.</dd>
@@ -163,12 +168,10 @@ export const talkPage = () => `
   </div>
 </dialog>`;
 
-export const supportCard = () => (maker.support ? `
-  <section id="support-card" hidden><p><b>Do you enjoy your briefing?</b></p>
-    <p>If it makes your mornings easier, please consider supporting my work. A little goes a long way, once or every month.${maker.name ? ` <span class="signed">${esc(maker.name)}</span>` : ''}</p>
-    <div><a class="kit-btn" id="support-go" href="${esc(maker.support)}" target="_blank" rel="noopener">Support my work</a><button type="button" class="link-btn" id="support-later">Not now</button><button type="button" class="link-btn" id="support-never">Don’t ask again</button></div></section>` : '');
+/** At the foot of the page: who makes this, and under it the button to support that. */
+export const madeBy = () => (maker.name || maker.support ? `<section class="made-by">${maker.name ? `<p class="small">This briefing is made by</p><p class="signed">${esc(maker.name)}</p>` : '<p>Does this make your mornings easier?</p>'}${maker.support ? `<a class="kit-btn" id="donate" href="${esc(maker.support)}" target="_blank" rel="noopener">Donate</a><p class="small">Only if you want to. A little goes a long way.</p>` : ''}</section>` : '');
 
-export const footerButtons = () => `<p class="foot"><button type="button" class="link-btn open-start" data-at="read">How it works</button><button type="button" class="link-btn open-talk" data-at="problem">Report a problem</button><button type="button" class="link-btn open-talk" data-at="idea">Feedback</button>${maker.support ? `<a class="link" href="${esc(maker.support)}" target="_blank" rel="noopener">Support this work</a>` : ''}</p>`;
+export const footerButtons = () => '<p class="foot"><button type="button" class="link-btn open-start" data-at="read">How it works</button><button type="button" class="link-btn open-talk" data-at="problem">Report a problem</button><button type="button" class="link-btn open-talk" data-at="idea">Feedback</button></p>';
 
 /** The calendar as the run knew it: what is shown until the page has the real one. */
 function calendarFacts({ sections }, week, me) {

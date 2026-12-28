@@ -3,14 +3,15 @@
  *
  * The new page says where each fact came from: "Email from Lena Ortiz, Friday
  * 2:10 PM". Written by the analysis step, such a label could be wrong and nobody
- * would know. So the digest gives each message, text, calendar event and open
- * action item a short name (e12, t3, c2, k4), the brief cites the name, and the
- * label is filled in from the message itself (stories.mjs).
+ * would know. So the digest gives each message, text, calendar event, open action
+ * item and link a short name (e12, t3, c2, k4, l7), the brief cites the name, and
+ * the label is filled in from the message itself (stories.mjs).
  *
  * The result holds private mail. It is written to /tmp only, never to the repo.
  */
 import { addressesIn, canonAddress } from './continuity.mjs';
-import { openAs } from './home-account.mjs';
+import { messageHome, openAs } from './home-account.mjs';
+import { sameLink } from './links.mjs';
 import { unescapeHtml } from './thread-digest.mjs';
 
 const TAPBACK = [
@@ -65,38 +66,53 @@ export function buildRefs({ conversations = [], texts = [], events = [], tasks =
     const ref = `${letter}${(add[letter] = (add[letter] || 0) + 1)}`;
     refs[ref] = { ref, ...record };
     tags.set(source, ref);
+    return refs[ref];
+  };
+  // The links of a message, each once however often it was sent.
+  const known = new Map();
+  const addLinks = (r, { links = [] }, account = '') => {
+    for (const l of links) {
+      const same = known.get(sameLink(l.url)) || add('l', l, { kind: 'link', url: l.url, title: l.title || '', app: l.app || '', opens: l.kind, thread: r.thread || '', at: r.at, account });
+      known.set(sameLink(l.url), same);
+      tags.set(l, same.ref);
+      same.title ||= l.title || '';
+      (r.links ||= []).push(same.ref);
+    }
   };
 
   const newestFirst = [...conversations].sort((a, b) => (b.latestMessage?.internalDate || 0) - (a.latestMessage?.internalDate || 0));
   for (const c of newestFirst) {
     threads[c.conversationKey] = { kind: 'email', aliases: c.aliases || [], subject: c.latestMessage?.subject || '', people: (c.others || []).length + 1 };
     for (const m of c.messages || []) {
-      add('e', m, {
+      const r = add('e', m, {
         kind: 'email', id: m.rfcMessageId || `${m.sourceAccount}:${m.gmailMessageId}`, thread: c.conversationKey,
         at: m.internalDate || 0, fromMe: Boolean(m.fromMe), aside: Boolean(m.isAside), who: m.fromMe ? 'You' : displayName(m.from),
         from: addressesIn(m.from).at(-1) || '', to: addressesIn(`${m.to || ''}, ${m.cc || ''}`), subject: m.subject || '',
-        text: String(m.body || unescapeHtml(m.snippet)).trim()
+        text: String(m.body || unescapeHtml(m.snippet)).trim(), ...(m.body ? {} : { cut: true })
       });
+      if (m.links?.length) addLinks(r, m, messageHome(m, benEmails));
     }
   }
 
   for (const chat of groupTexts(texts)) {
     threads[chat.key] = { kind: 'text', aliases: [chat.key], subject: chat.name, people: chat.people + 1 };
     for (const m of chat.messages) {
-      add('t', m, {
+      const r = add('t', m, {
         kind: 'text', id: `imsg:${m.id ?? `${chat.id}:${m.date}`}`, thread: chat.key,
         at: Date.parse(m.date) || 0, fromMe: Boolean(m.is_from_me), aside: isTapback(m.text), who: m.is_from_me ? 'You' : m.sender_name || m.handle || chat.name,
-        text: String(m.text || '').trim()
+        text: String(m.text || '').trim(), ...(chat.people === 1 && /^\+?\d{10,}$/.test(m.handle || '') ? { phone: m.handle } : {})
       });
+      addLinks(r, m);
     }
   }
 
   const book = addressBook(conversations);
   for (const e of events) {
-    add('c', e, {
+    const r = add('c', e, {
       kind: 'event', id: eventKey(e), key: eventKey(e), at: Date.parse(e.allDay ? `${e.start}T12:00:00Z` : e.start) || 0, allDay: Boolean(e.allDay),
-      title: String(e.title || '').replace(/ \(declined\)$/, ''), who: guestNames(e, benEmails, book), answer: e.benResponse || '', link: openAs(e.openAccount, e.htmlLink)
+      title: String(e.title || '').replace(/ \(declined\)$/, ''), who: guestNames(e, benEmails, book), answer: e.benResponse || '', calendar: e.calendarId || '', link: openAs(e.openAccount, e.htmlLink)
     });
+    addLinks(r, e, e.openAccount || '');
   }
   for (const t of tasks) {
     if (t.status === 'completed') continue;

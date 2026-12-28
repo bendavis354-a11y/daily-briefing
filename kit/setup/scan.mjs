@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { days, inbox, oddDays, oddMail } from './invented.mjs';
 import { freshStart, workshop } from './practice.mjs';
 import { tryCalendar } from './try-calendar.mjs';
+import { tryTasks } from './try-tasks.mjs';
 
 const args = process.argv.slice(2), keepAt = args.indexOf('--keep'), keep = keepAt >= 0 ? path.resolve(args.splice(keepAt, 2)[1]) : '';
 const SELF = fileURLToPath(import.meta.url);
@@ -38,7 +39,7 @@ const STORIES = [
 const calendar = (me, events) => ({ summary: me, events });
 
 const MORNINGS = [
-  { name: 'a busy day, 150 mails', who: maria, mail: () => inbox(maria.email, { seed }), events: () => days(maria.email), maker: { name: 'Robin', support: 'https://ko-fi.com/example', contact: 'robin@example.com' }, choices: { buckets: { list: BUCKETS }, page: { welcomed: '2026-01-05T08:00:00Z' } } },
+  { name: 'a busy day, 150 mails', who: maria, mail: () => inbox(maria.email, { seed }), events: () => days(maria.email), maker: { name: 'Ana’s son Robin', support: 'https://ko-fi.com/example', contact: 'robin@example.com' }, choices: { buckets: { list: BUCKETS }, page: { welcomed: '2026-01-05T08:00:00Z' } } },
   { name: 'an empty mailbox', who: { name: 'José', email: 'jose@school.example', timezone: 'Asia/Kolkata' }, mail: () => [], events: () => [], choices: {} },
   { name: 'odd mail', who: { ...maria, timezone: 'Pacific/Auckland' }, mail: () => oddMail(maria.email), events: () => oddDays(), choices: { buckets: { list: [{ name: '</script><b>x' }, { name: 'x'.repeat(90), from: ['@example.com', 'nonsense', null] }, null, 'text'] }, moves: { map: { '0dd1': { to: 'gone', at: 'never' }, '0dd4': null } }, wishes: { always: '</script>', never: 7 }, page: null } },
   { name: 'odd mail among ordinary mail', who: { ...maria, timezone: 'America/Los_Angeles' }, mail: () => [...inbox(maria.email, { seed: seed + 1, perDay: 40 }), ...oddMail(maria.email)], events: () => [...days(maria.email), ...oddDays()], choices: null },
@@ -125,7 +126,7 @@ async function look(browser, m, html, n) {
       const check = async part => {
         const r = await page.evaluate(() => {
           const top = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body, wide = document.documentElement.scrollWidth - innerWidth;
-          const out = [...document.querySelectorAll('body *')].find(x => { const b = x.getBoundingClientRect(); return b.width && b.right > innerWidth + 1 && !x.closest('.week, .cal-week, .filters'); });
+          const out = [...document.querySelectorAll('body *')].find(x => { const b = x.getBoundingClientRect(); return b.width && b.right > innerWidth + 1 && !x.closest('.week, .cal-week, .filters, .places'); });
           return { text: top.innerText, wide: Math.max(wide, top.scrollWidth - top.clientWidth), out: out && `${out.tagName} ${out.className} “${out.textContent.trim().slice(0, 30)}”`, hacked: window.HACKED };
         });
         const nonsense = r.text.match(/.{0,40}(?:\bundefined\b|\bNaN\b|\[object |Invalid Date|\{\{).{0,40}/);
@@ -134,7 +135,7 @@ async function look(browser, m, html, n) {
         if (r.hacked) find(where, 'code from a mail was run');
       };
       const press = async (what, fn) => { try { await fn(); await page.waitForTimeout(40); } catch (err) { find(where, `${what} does not work: ${err.message.split('\n')[0]}`); } };
-      const open = s => page.locator(s).first();
+      const open = s => page.locator(s).first(), go = place => page.click(`.places [data-place="${place}"]`);
       await page.goto(`file://${file}`);
       await page.waitForTimeout(150);
       if (await page.locator('#start-page').evaluate(d => d.open)) {
@@ -142,55 +143,53 @@ async function look(browser, m, html, n) {
         if (!await page.evaluate(() => window.STORE['choices/page']?.welcomed)) find(where, 'the introduction would come again');
       }
       await check('the briefing');
-      if (await page.locator('#support-card').count()) await press('the question for support', async () => {
-        if (await page.locator('#support-card').isHidden()) throw new Error('it is not asked, months after the first day');
-        await page.click('#support-later');
-        await page.waitForFunction(() => window.STORE['choices/page']?.asked);
-        await page.reload(); await page.waitForTimeout(120);
-        // The stand-in forgets on a reload, and the page then goes by what the run knew.
+      await press('who makes it, and the button for support', async () => {
+        const said = await page.locator('.made-by').allInnerTexts(), link = page.locator('#donate');
+        if (!m.maker) { if (said.length) throw new Error('it names someone where nobody is named'); return; }
+        if (!said[0].includes(m.maker.name)) throw new Error('the name is missing');
+        if (await link.getAttribute('href') !== m.maker.support || !await link.isVisible()) throw new Error('the button is missing');
       });
       await press('opening and closing the stories', async () => {
-        const bodies = page.locator('.story-body:visible'), all = page.locator('#stories-all');
+        const bodies = page.locator('.story .inside:visible'), all = page.locator('#open-all');
         if (await page.locator('.story').count() !== 2) throw new Error('the stories are not there');
         if (await bodies.count()) throw new Error('they are not closed at first');
         if (!(await page.locator('.synopsis').allInnerTexts()).every(t => t.length > 20)) throw new Error('a closed story does not say what it is about');
-        await page.locator('.story-top').first().click(); if (await bodies.count() !== 1) throw new Error('it does not open');
+        await page.locator('.story .line').first().click(); if (await bodies.count() !== 1) throw new Error('it does not open');
         await check('an open story');
         await all.click(); if (await bodies.count() !== 2) throw new Error('not all open');
-        if (!await page.evaluate(() => localStorage.getItem('briefing.stories.open.v1'))) throw new Error('all open is not remembered');
+        if (!await page.evaluate(() => JSON.parse(localStorage.getItem('briefing.stories.all.v1')).on)) throw new Error('all open is not remembered');
         await all.click(); if (await bodies.count()) throw new Error('not all close');
       });
       await press('one bucket at a time', async () => {
         const seen = () => page.evaluate(() => {
           const shown = x => x.getClientRects().length > 0, of = s => [...document.querySelectorAll(s)];
           return { chosen: document.querySelector('#filters [aria-pressed="true"]')?.dataset.bucket, says: document.querySelector('#filter-says').textContent,
-            wrong: of('main [data-in]').filter(x => shown(x) && !x.buckets.includes(document.querySelector('#filters [aria-pressed="true"]').dataset.bucket)).length,
-            parts: of('main [data-in]').filter(shown).length, stories: of('main .story').filter(shown).length, side: of('aside .group .row').filter(shown).length,
-            open: Number(document.querySelector('.open-count').textContent), bare: of('aside .group h3').filter(h => shown(h) && ![...h.parentNode.querySelectorAll('.row')].some(shown)).length };
+            wrong: of('#view-briefing [data-in]').filter(x => shown(x) && !x.buckets.includes(document.querySelector('#filters [aria-pressed="true"]').dataset.bucket)).length,
+            parts: of('#view-briefing [data-in]').filter(shown).length, bare: of('#view-briefing [data-holds]').filter(g => shown(g) && ![...g.querySelectorAll(g.dataset.holds)].some(x => !x.classList.contains('off'))).map(g => g.innerText.slice(0, 60)) };
         });
         if (await page.locator('#filter-box').isHidden()) { if (await page.locator('#filters button').count() > 2) throw new Error('the buttons are not there'); return; }
-        const before = await seen(), ids = await page.locator('#filters button').evaluateAll(l => l.map(b => b.dataset.bucket)), open = {};
+        const before = await seen(), ids = await page.locator('#filters button').evaluateAll(l => l.map(b => b.dataset.bucket));
         if (before.chosen !== '') throw new Error('it does not start with all of it');
         for (const [i, id] of ids.entries()) {
           await page.locator('#filters button').nth(i).click();
           const now = await seen();
-          open[id] = now.open;
           if (now.chosen !== id) throw new Error('the button does not stay pressed');
           if (id && now.wrong) throw new Error(`${now.wrong} parts of another bucket stay`);
-          if (now.bare) throw new Error('a heading stands alone');
-          if (now.side !== Math.min(6, now.open)) throw new Error(`${now.side} tasks beside the stories, and ${now.open} are open`);
+          if (id && now.bare.length) throw new Error(`a heading stands alone: ${now.bare[0]}`);
           if (id && !now.says) throw new Error('it does not say what is shown');
           if (i < 4) await check(`the bucket ${i}`);
         }
         const places = await page.evaluate(() => [...document.querySelectorAll('.story')].map(s => s.buckets));
         if (places.some(p => !p.length) && m.mail().some(t => t.kind === 'work')) throw new Error('a story is in no bucket');
-        // The task page starts from the same bucket, and all of it comes back.
-        const some = ids.find(id => id && open[id]);
-        if (some) {
-          await page.locator('#filters button').nth(ids.indexOf(some)).click(); await page.click('.nav .open-tasks');
-          if (await page.locator('#task-list .row:visible').count() !== open[some]) throw new Error('the task page shows other tasks');
-          await page.keyboard.press('Escape'); await page.waitForTimeout(60);
+        // Under Tasks a bucket is chosen by itself.
+        await go('tasks'); if (device === 'phone') await page.click('#task-more');
+        await page.evaluate(() => { window.OPEN = [...document.querySelectorAll('#task-list .row')].filter(r => r.getClientRects().length); });
+        for (const id of ids.filter(Boolean)) {
+          await page.selectOption('#task-bucket', id);
+          const [seen, fit] = await page.evaluate(id => [[...document.querySelectorAll('#task-list .row')].filter(r => r.getClientRects().length).length, window.OPEN.filter(r => r.buckets.includes(id)).length], id);
+          if (seen !== fit) throw new Error(`Tasks shows ${seen} of ${fit}`);
         }
+        await page.selectOption('#task-bucket', ''); await go('briefing');
         await page.locator('#filters button').first().click();
         const after = await seen();
         if (after.parts !== before.parts || after.says) throw new Error(`not everything comes back: ${after.parts} of ${before.parts}`);
@@ -204,13 +203,13 @@ async function look(browser, m, html, n) {
         if (!await story.evaluate((s, to) => s.buckets.includes(to) && s.querySelector('.in-bucket').textContent, to)) throw new Error('it stays where it was');
         await page.evaluate(t => window.briefing.choices.change('moves', d => { delete d.map[t]; return d; }), t);
       });
-      await press('the mail page', () => page.click('.nav .open-mail'));
+      await press('the mail page', () => go('mail'));
       await press('the whole week', () => page.selectOption('#mail-since', 'week'));
       await check('the mail page');
       const rows = await page.locator('.mail-row').count();
       if (rows) {
         await press('moving a message', async () => {
-          await open('.mail-line').click(); // on a phone the buckets show once it is open
+          await open('#mail-list .mail-line').click(); // on a phone the buckets show once it is open
           const pick = open('.mail-row select'), other = await pick.evaluate(s => [...s.options].find(o => !o.selected && o.value !== 'rest')?.value);
           if (!other) return;
           await pick.selectOption(other);
@@ -236,16 +235,16 @@ async function look(browser, m, html, n) {
         await page.waitForFunction(() => window.STORE['choices/buckets']?.list.at(-1)?.name === 'Garden');
       });
       await check('the settings');
-      await press('going back twice', async () => { await page.keyboard.press('Escape'); await page.waitForTimeout(80); if (!await page.locator('#mail-page').evaluate(d => d.open)) throw new Error('the mail page did not come back'); await page.keyboard.press('Escape'); });
+      await press('going back twice', async () => { await page.keyboard.press('Escape'); await page.waitForTimeout(80); if (await page.locator('#mail-page').isHidden()) throw new Error('the mail page did not come back'); await page.goBack(); await page.waitForTimeout(80); if (await page.locator('#view-briefing').isHidden()) throw new Error('the briefing did not come back'); });
       await press('the calendar as the morning knew it', async () => {
-        await page.click('.nav .open-calendar'); await check('the calendar page');
+        await go('calendar'); await check('the calendar page');
         for (const look of ['week', 'list']) { await page.click(`[data-look="${look}"]`); await check(`the calendar, ${look}`); }
         await page.click('#cal-state .kit-btn'); await page.waitForFunction(() => /cannot be reached from this page yet/.test(document.getElementById('cal-state').innerText)); await check('the calendar without a connection');
-        await page.keyboard.press('Escape');
       });
-      await press('the task page', async () => { await page.click('.nav .open-tasks'); await check('the task page'); await page.keyboard.press('Escape'); });
+      await press('the task page', async () => { await go('tasks'); await check('the task page'); });
+      await press('the search', async () => { await go('search'); await page.fill('#find-all', 'fence'); await check('the search'); if (!await page.locator('.hit').count()) throw new Error('it does not find the fence'); });
       await press('feedback', async () => {
-        await page.click('.nav .open-talk'); await page.fill('#talk-text', 'It is all green & "strange"');
+        await page.click('.bar .open-talk'); await page.fill('#talk-text', 'It is all green & "strange"');
         const href = await page.getAttribute('#talk-public', 'href');
         if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/new\?title=Problem%3A%20It%20is/.test(href)) throw new Error(`the link is ${href}`);
         await check('the feedback page'); await page.keyboard.press('Escape');
@@ -255,6 +254,7 @@ async function look(browser, m, html, n) {
     }
     // The first page of each morning is enough: the calendar is the same on the second.
     if (n === 1) for (const [device, width] of [['phone', 375], ['computer', 1200]]) await tryCalendar({ browser, url: `file://${file}`, where: `${name}, the calendar on a ${device}`, find, store: STORE, me: m.who.email, events: m.events(), zone: m.who.timezone, width });
+    if (n === 1 && /ordinary/.test(name)) await tryTasks({ browser, url: `file://${file}`, where: `${name}, a computer and a phone`, find });
     // Without the store, and in a browser that keeps nothing, it must still be readable.
     const bare = await (await browser.newContext({ viewport: { width: 375, height: 800 } })).newPage();
     bare.on('pageerror', e => find(`${name}, without a store`, `the page stopped: ${e.stack}`));

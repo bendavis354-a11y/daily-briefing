@@ -11,7 +11,8 @@
  *   4. appends each item's `memory` to /tmp/briefing-state-update.json so
  *      run-state-update.mjs persists storylines for tomorrow's run.
  *
- * No reply drafting: items link {{NAME}} to the source thread only.
+ * Suggested wording for a reply has one place, the `reply` of a step (stories.mjs). It is
+ * shown to be copied; nothing here sends or saves it.
  *
  * Usage: node src/merge-narrative.mjs [/tmp/brief.json]
  */
@@ -21,6 +22,8 @@ import { contradictions } from './thread-digest.mjs';
 import { resolveStories } from './stories.mjs';
 import { buildWatch } from './proof.mjs';
 import { fillUp, restore } from './keep.mjs';
+import { takeRelated } from './own.mjs';
+import { resolveProjects } from './projects.mjs';
 import { signKey } from './update-digest.mjs';
 import { EVENTS_FILE, KINDS, SOURCES_FILE, resolveKit } from './action-kit.mjs';
 
@@ -73,8 +76,8 @@ brief.items.forEach((item, i) => {
   if (!STATUSES.includes(item.status)) fail(`${at}: status "${item.status}" not one of ${STATUSES.join('/')}`);
   if (item.status === 'action_required' && !item.action) fail(`${at}: status is action_required but "action" is empty`);
   if (item.calendarSuggestion && !item.calendarSuggestion.title) fail(`${at}.calendarSuggestion: needs "title"`);
-  // Hard rule: no drafted replies anywhere in the brief.
-  if (item.actions || item.replyDraft || item.body) fail(`${at}: reply drafts / action buttons are not permitted — items link to the thread only`);
+  // Wording for a reply belongs in a step's `reply`, where it is checked against the thread.
+  if (item.actions || item.replyDraft || item.body) fail(`${at}: reply drafts / action buttons do not go here. Suggested wording belongs in the "reply" of a step, everything else in "actionKit"`);
 });
 
 // Priority runs 5 = most urgent; the page sorts descending. On 10/09 the scale
@@ -157,26 +160,37 @@ for (const entry of [...brief.items, ...(brief.otherDevelopments || [])]) {
   const hit = (entry.viewThreadId && known.find(k => k.threadIds.includes(entry.viewThreadId))) ||
     known.find(k => k.names.some(n => keys.includes(n)));
   if (!hit?.links.viewThreadId) continue;
-  const { home, files, ...links } = hit.links;
-  Object.assign(entry, links, files.length ? { files } : {});
+  const { home, files, best, attached, ...links } = hit.links;
+  Object.assign(entry, links, files.length ? { files } : {}, attached?.length ? { attached } : {});
 }
 
 // ── Stories: sources, questions, steps and the trail (see stories.mjs) ───────
 const refsPath = process.env.REFS_JSON || '/tmp/refs.json';
 if (fs.existsSync(refsPath)) {
-  const { errors, warnings } = resolveStories(brief, { ...JSON.parse(fs.readFileSync(refsPath, 'utf8')), upcoming: gathered.events }, known);
-  errors.push(...askedAgain(brief, briefing.sections?.finished));
+  const evidence = { ...JSON.parse(fs.readFileSync(refsPath, 'utf8')), upcoming: gathered.events };
+  const { errors, warnings } = resolveStories(brief, evidence, known);
+  errors.push(...askedAgain(brief, briefing.sections?.done));
   for (const w of warnings) console.warn(`WARN ${w}`);
   if (kept && !errors.length) restore(brief, kept);
+  // An update's older actions are back only once the rest is right.
+  if (briefing.sections?.projects && !(kept && errors.length)) {
+    const done = resolveProjects(brief, briefing.sections.projects, evidence, known, { update: Boolean(kept) });
+    errors.push(...done.errors);
+    done.warnings.forEach(w => console.warn(`WARN ${w}`));
+    briefing.sections.projects = done.projects;
+  }
+  // The email behind a task of his own goes on the page and into the memory.
+  errors.push(...takeRelated(brief.related, briefing.sections?.todos || [], evidence, known));
   if (errors.length) fail(`the evidence does not check out:\n  ${errors.join('\n  ')}`);
 }
 
-/** Steps the scan has just shown to be done. Asking for them again would undo the tick. */
-function askedAgain(b, finished = []) {
+/** Steps that are on record as done. Asking for one again under its old id would undo the tick. */
+function askedAgain(b, done = []) {
   const lists = [...b.items.map((it, i) => [`items[${i}].steps`, it.id, it.kept ? [] : it.steps]), ['otherActions', 'other', b.otherActions]];
-  return lists.flatMap(([where, prefix, steps]) => (steps || []).filter(s => !s.checkedReply).flatMap((s, n) => {
-    const f = finished.find(x => x.id === `step:${prefix}:${s.id}`);
-    return f ? [`${where}[${n}]: "${s.id}" was asked for last time and is done (${f.how}). Remove it, give a new request a new id, or set "checkedReply": true if it is still open`] : [];
+  return lists.flatMap(([where, prefix, steps]) => (steps || []).flatMap((s, n) => {
+    const f = done.find(x => x.id === `step:${prefix}:${s.id}` && (x.byHand || !s.checkedReply));
+    if (f?.byHand) return [`${where}[${n}]: {{NAME}} ticked "${s.id}" himself. Remove it; a new request needs a new id`];
+    return f ? [`${where}[${n}]: "${s.id}" was asked for before and is done (${f.how}). Remove it, give a new request a new id, or set "checkedReply": true if it is still open`] : [];
   }));
 }
 
@@ -199,6 +213,8 @@ try {
     actions: (it.steps || []).map(s => ({ id: s.id, text: s.text })),
     conversationKeys: it.conversationKeys || []
   }));
+  update.projects = briefing.sections?.projects;
+  for (const t of briefing.sections?.todos || []) if (t.help) Object.assign(update.todos?.find(x => x.id === t.id) || {}, { help: t.help });
   update.kind = run.kind || 'full';
   update.schedule = run.schedule;
   update.writtenAt = run.generatedAt;

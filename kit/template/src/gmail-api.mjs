@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { getAccessToken } from './google-auth.mjs';
 import { oauthAccounts, loadAccounts } from './accounts.mjs';
 import { canonAddress } from './continuity.mjs';
+import { linksInMail } from './links.mjs';
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const HEADERS = [
@@ -141,7 +142,8 @@ export function normalizeConnectorMessage(m, defaultAccount = '') {
     originalTo: '',
     replyTo: '',
     body: visibleText(m.body || m.plaintextBody || ''),
-    attachments: (m.attachments || []).map(a => a.filename || a.name || '').filter(Boolean)
+    attachments: (m.attachments || []).map(a => a.filename || a.name || '').filter(Boolean),
+    links: linksInMail({ html: m.htmlBody || '', text: m.body || m.plaintextBody || '', from: m.from || m.sender || '' })
   };
 }
 
@@ -304,7 +306,8 @@ function normalizeApiMessage(msg, sourceAccount) {
     replyTo: headers['reply-to'] || '',
     body: visibleText(extractPlainText(msg.payload)),
     attachments: attachmentNames(msg.payload),
-    files: driveFiles(msg.payload)
+    files: driveFiles(msg.payload),
+    links: linksInMail({ html: findText(msg.payload, 'text/html'), text: findText(msg.payload, 'text/plain'), from: headers.from })
   };
 }
 

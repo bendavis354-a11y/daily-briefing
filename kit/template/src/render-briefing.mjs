@@ -27,8 +27,7 @@
  * Sections after the first are numbered in the order they render, so an
  * omitted section never leaves a gap.
  *
- * No reply drafting anywhere: every item links to the source thread; {{NAME}}
- * composes his own responses. Reads briefing.json (facts + `brief` written by
+ * No suggested replies on this page: every item links to the source thread. Reads briefing.json (facts + `brief` written by
  * the routine's analysis step), validates, writes dist/briefing.plain.html.
  */
 import './trouble.mjs';
@@ -379,7 +378,7 @@ function priorityItems() {
  * "show completed" toggle rather than deleted.
  */
 function actionItems() {
-  const todos = sections.todos || [];
+  const todos = (sections.todos || []).filter(t => !(t.later?.until > meta.date));
   if (!todos.length) return '';
   const byPriThenAge = (a, b) => {
     const rank = { high: 0, medium: 1, low: 2 };

@@ -29,6 +29,7 @@ and the page as `dist/setup-page.html`; that one is published as a Claude artifa
 
 - `setup/scan.mjs`: looks for bugs. It plays whole mornings with invented mail (`setup/invented.mjs`),
   busy, empty and broken ones, opens the pages as a phone and a computer and presses the buttons.
+  `setup/try-calendar.mjs` and `setup/try-tasks.mjs` use the calendar and the tasks as a person would.
 
 ```bash
 npm install
@@ -48,6 +49,21 @@ and the page looks up which bucket that mail is in now. Each run reads it with `
 In the same step the run writes one line for each conversation that is new or has a new message
 (`src/synopsis.mjs`). The page shows it while the conversation is closed. Stories have a `synopsis` for the
 same purpose.
+
+## Ticks, tasks, projects and files
+
+What someone ticks, adds, puts off or groups is one list of entries for each kind, in the same store
+(`choices/log-done`, `log-own`, `log-later`, `log-projects` and so on). An entry has an id, a time and a value,
+and the later one counts. `src/page/sync.js` keeps the browser's own copy (`makeShelf`) and the store the same,
+so two devices never overwrite each other and nothing is lost without a connection. `src/ticks.mjs` reads the
+lists in a run, `src/own.mjs` takes the person's tasks over, `src/projects.mjs` looks after projects, and
+`src/done.mjs` keeps what is finished. The words "TICKED IT" in what the run reads mean that it may not
+be asked for again. Photos and PDFs go to the page's own files (`src/page/files.js`, `assets`), and the page
+throws them away when a run says that nobody needs them. `setup/tasks.test.mjs` has the hard cases: two devices at
+once, a clock that is wrong, a store that is full.
+
+The line at the foot of the page, `maker` with the button for `support` under it (`madeBy()`), is always there
+if one of the two is filled in. The page never asks for money in any other way.
 
 ## The calendar
 
@@ -84,8 +100,8 @@ version it has. If one fails in a real run, that copy goes back by itself.
 
 Copies in use depend on `setup/release.json` (`version`, `commit`, `changes`, `files`, `trial`),
 on `node setup/new-person.mjs` with `--for` and `--change`, on `src/run-kind.mjs` with the two
-prompts it leads to, on `prompts/help.md`, `src/check.mjs`, `src/buckets.mjs` with `--start` and `src/save-memory.mjs`, and on
-the result line of `update.mjs`. Keep those working, and keep this repository's name and address.
+prompts it leads to, on `prompts/help.md`, `src/check.mjs`, `src/buckets.mjs` with `--start` and `src/save-memory.mjs`, on
+the result line of `update.mjs`, and on the documents in each page's store, `log-` ones included. Keep those working, and keep this repository's name and address.
 
 Whoever can merge here decides what runs in everyone's briefing. Protect the account.
 

@@ -14,8 +14,9 @@ export function linkRoutingJs(personalAccount) {
 var LINK_PREF = 'briefing.links.profiles.v1';
 var IS_MAC = /Mac/.test(navigator.platform || '') && !(navigator.maxTouchPoints > 1);
 var IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform || '') && navigator.maxTouchPoints > 1);
-function readStore(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } }
-function writeStore(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+function storeOf() { return (window.briefing && window.briefing.shelf) || localStorage; }
+function readStore(k) { try { return JSON.parse(storeOf().getItem(k)) || {}; } catch (e) { return {}; } }
+function writeStore(k, v) { try { storeOf().setItem(k, JSON.stringify(v)); } catch (e) {} }
 function profilesOn() { return IS_MAC && readStore(LINK_PREF).on === true; }
 
 /** { account, url } for a Google link, or null for anything else. */
@@ -126,8 +127,12 @@ function hideDropped() {
   });
   var none = document.getElementById('prop-none'); if (none) none.hidden = left > 0;
 }
+function drawSteps() {
+  var s = readStore(STEP_STORE);
+  document.querySelectorAll('[data-step]').forEach(function (box) { box.checked = Boolean(s[box.getAttribute('data-step')]); });
+}
+drawSteps();
 document.querySelectorAll('[data-step]').forEach(function (box) {
-  box.checked = Boolean(readStore(STEP_STORE)[box.getAttribute('data-step')]);
   box.addEventListener('change', function () {
     var s = readStore(STEP_STORE), k = box.getAttribute('data-step');
     if (box.checked) s[k] = Date.now(); else delete s[k];

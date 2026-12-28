@@ -38,10 +38,10 @@ export function project() {
 
 /** Who makes it, from the same file. All three may be left empty: then the page does not mention them. */
 export function maker({ maker = '', support = '', contact = '' } = settings()) {
-  if (maker && !/^\p{L}[\p{L} .-]*$/u.test(maker)) throw new Error('setup/project.json: "maker" is a name, in letters only');
+  if (maker && !/^\p{L}[\p{L} .'’-]*$/u.test(maker)) throw new Error('setup/project.json: "maker" is a name, in letters only');
   if (support && !/^https:\/\/[\w.-]+\.[a-z]{2,}(?:\/[\w./~%?=&+-]*)?$/i.test(support)) throw new Error('setup/project.json: "support" must be a link that starts with https://');
   if (contact && !/^[^\s@"'`\\<>]+@[^\s@"'`\\<>]+\.[^\s@"'`\\<>]+$/.test(contact)) throw new Error('setup/project.json: "contact" is not a mail address');
-  return { MAKER: maker, SUPPORT: support, CONTACT: contact };
+  return { MAKER: maker.replace(/'/g, '’'), SUPPORT: support, CONTACT: contact };
 }
 
 function check(p) {

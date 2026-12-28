@@ -12,9 +12,10 @@
  */
 import { conversationIndex } from './tasks.mjs';
 import { isBulkSender, normalizeSubject, possibleAnswer } from './continuity.mjs';
+import { linkNames } from './links.mjs';
 
 const TZ = '{{TIME_ZONE}}';
-const STORYLINE_DAYS = 14;
+const STORYLINE_DAYS = 14, DONE_DAYS = 14;
 
 const fmt = ms => ms
   ? new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(ms))
@@ -44,8 +45,9 @@ export function lookupIds(tasks, storylines, now = new Date()) {
 export const isBulk = c => c.status === 'fyi' || (!c.benAnswer &&
   (c.latestMessage?.labelIds || []).some(l => ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL', 'CATEGORY_UPDATES', 'CATEGORY_FORUMS'].includes(l)));
 
-export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, now = new Date(), invitations = [], lastActions = [], cite = null } = {}) {
+export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, now = new Date(), invitations = [], lastActions = [], record = [], settled = new Map(), projectPart = [], ownPart = [], onPage = {}, cite = null } = {}) {
   const index = conversationIndex(conversations);
+  const tickOn = key => settledMark(settled.get(key), fmt);
   // The short name the brief cites a message by (see refs.mjs): "[e12] ".
   const tag = source => { const ref = cite?.tagOf(source); return ref ? `[${ref}] ` : ''; };
   const out = ['# Threads across all of {{NAME}}\'s accounts', '',
@@ -62,9 +64,26 @@ export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, n
 
   if (lastActions.length) {
     out.push('', '## Actions the last brief asked for', '',
-      'DONE is shown by the mail, texts or calendar: say so if it matters, and do not ask for it again. LOOKS DONE is a sign to check. Anything else may still have been done by phone or in person.', '');
-    for (const a of lastActions) out.push(`- ${a.done ? `${a.done.sure ? 'DONE' : 'LOOKS DONE'} (${a.done.how}${a.done.calendar ? '' : `, ${fmt(a.done.at)}`})` : 'no sign yet'}: ${a.text} [${a.id}]`);
+      'DONE is shown by the mail, texts or calendar: say so if it matters, and do not ask for it again. {{NAME_CAPS}} TICKED IT is his own word that it is done, perhaps by phone or in person: never ask for it again under any id, and write the story as it stands with that done. {{NAME_CAPS}} SAYS NOT DONE means that a sign was wrong. LOOKS DONE is a sign to check. Anything else may still have been done by phone or in person.', '');
+    for (const a of lastActions) out.push(`- ${standingOf(a)}: ${a.text} [${a.id}]`);
   }
+  // Known from earlier runs, or never an action of a brief.
+  const told = new Set(lastActions.map(a => a.id)), live = liveStorylines(storylines, now);
+  const ofStory = (s, e) => e.story === s.id || [e.thread, ...(e.aliases || [])].some(k => k && (s.conversationKeys || []).includes(k));
+  const loose = record.filter(e => !told.has(e.id) && !live.some(s => ofStory(s, e)) && now - e.at < DONE_DAYS * 86400000);
+  if (loose.length) {
+    out.push('', `## Finished in the last ${DONE_DAYS} days`, '', 'Do not ask for these again. If someone now writes that he has not done one of them, say so, with the day he marked it done.', '',
+      ...loose.slice(0, 50).map(e => `- ${doneMark(e)}: ${e.text}${settled.get(e.thread)?.since ? ' (there is a newer message on that thread: weigh it on its own)' : ''}`));
+  }
+  const { notDone = [], aside = [], back = [] } = onPage;
+  if (notDone.length + aside.length + back.length) {
+    const said = t => `${t.text}${t.context ? ` ("${oneLine(t.context, 140)}")` : ''}`;
+    out.push('', '## What {{NAME}} did on his task page', '', 'His own word. Do not raise again what he set aside, unless someone has written since.', '',
+      ...notDone.map(t => `- {{NAME_CAPS}} SAYS NOT DONE, although it was marked as done: ${said(t)}`),
+      ...aside.map(t => `- SET ASIDE BY {{NAME_CAPS}}: ${said(t)}`), ...back.map(t => `- PUT BACK ON HIS LIST, so do not set it aside: ${said(t)}`));
+  }
+
+  out.push(...ownPart);
 
   out.push('', '## His answers to invitations, next 30 days', '',
     'He answers these in the calendar, so no email shows it. Do not call one unanswered or unconfirmed unless it says needsAction.', '');
@@ -74,7 +93,7 @@ export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, n
 
   out.push('', '## Storyline check', '',
     'Where the mail stands for each storyline. This outranks the storyline\'s own memory line, which may be out of date.', '');
-  for (const s of liveStorylines(storylines, now)) {
+  for (const s of live) {
     const convos = [...new Set((s.conversationKeys || []).map(k => index.get(k)).filter(Boolean))]
       .sort((x, y) => (y.latestMessage?.internalDate || 0) - (x.latestMessage?.internalDate || 0));
     out.push(`### ${s.id} — ${s.title}`, `memory: ${s.memory}`);
@@ -86,18 +105,25 @@ export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, n
     }
     // Newest three: a long-running storyline collects threads that ended months ago.
     for (const c of convos.slice(0, 3)) out.push(...standing(c, tag));
+    for (const e of record.filter(x => ofStory(s, x)).slice(0, 6)) {
+      const c = e.byHand && convos.find(x => [x.conversationKey, ...(x.aliases || [])].includes(e.thread));
+      const word = c && Math.max(0, ...c.messages.filter(m => !m.fromMe && !m.isAside && m.internalDate > e.upTo).map(m => m.internalDate));
+      out.push(`already done: ${e.text} (${doneMark(e)}${c ? (word ? `; they wrote ${fmt(word)}` : '; no word from them since') : ''})`);
+    }
     if (convos.length > 3) out.push(`(${convos.length - 3} older threads not shown)`);
     out.push('');
   }
 
-  if (cite) out.push(...otherSources(cite));
+  out.push(...projectPart);
+
+  if (cite) out.push(...otherSources(cite, tickOn));
 
   // Receipts, alerts and shared files: too many to lay out, but a brief may need one.
   const notices = conversations.filter(c => isBulk(c) && c.latestMessage?.internalDate > (lastBriefAt || now - 2 * 86400000) &&
     !isBulkSender(c.latestMessage) && !(c.latestMessage.labelIds || []).some(l => /PROMOTIONS|SOCIAL/.test(l)));
   if (notices.length) {
     out.push(`## Notices since the last brief (${notices.length})`, '');
-    for (const c of notices) out.push(`- ${tag(c.latestMessage)}${fmt(c.latestMessage.internalDate)} — ${who(c.latestMessage.from)}: ${oneLine(c.latestMessage.subject, 110)} | key: ${c.conversationKey}`);
+    for (const c of notices) out.push(`- ${tag(c.latestMessage)}${fmt(c.latestMessage.internalDate)} — ${who(c.latestMessage.from)}: ${oneLine(c.latestMessage.subject, 110)} | key: ${c.conversationKey}${cite ? linkNames(c.latestMessage, cite.tagOf, ['file', 'app']) : ''}`);
     out.push('');
   }
 
@@ -105,7 +131,7 @@ export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, n
     .sort((a, b) => (b.latestMessage?.internalDate || 0) - (a.latestMessage?.internalDate || 0));
   out.push(`## Timelines (${real.length} threads)`, '');
   for (const c of real) {
-    out.push(`### ${c.latestMessage?.subject || '(no subject)'}`, `key: ${c.conversationKey} | status: ${c.status} | seen in: ${c.accountsSeen.join(', ')}`);
+    out.push(`### ${c.latestMessage?.subject || '(no subject)'}`, `key: ${c.conversationKey} | status: ${c.status}${tickOn(c.conversationKey)} | seen in: ${c.accountsSeen.join(', ')}`);
     const other = possibleAnswer(c, conversations);
     if (other) out.push(`POSSIBLY ANSWERED in a separate email, ${fmt(other.internalDate)} from ${other.sourceAccount}, "${other.subject}": ${oneLine(textOf(other), 300)}`);
     // The message that opened the thread says what it is about, so it stays.
@@ -113,9 +139,10 @@ export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, n
     shown.forEach((m, i) => {
       const side = m.isAside ? ' [forward or note to self, not an answer]' : '';
       const files = m.attachments?.length ? ` [attached: ${m.attachments.join(', ')}]` : '';
+      const links = cite ? linkNames(m, cite.tagOf) : '';
       const preview = m.body ? '' : ' [preview only]';
       if (i === 1 && c.messages.length > shown.length) out.push(`(${c.messages.length - shown.length} messages not shown)`);
-      out.push(`- ${tag(m)}${fmt(m.internalDate)} — ${m.fromMe ? `{{NAME_CAPS}} (${m.sourceAccount})` : who(m.from)}${side}${files}${preview}: ${oneLine(textOf(m), i >= shown.length - 2 ? 1500 : 400)}`);
+      out.push(`- ${tag(m)}${fmt(m.internalDate)} — ${m.fromMe ? `{{NAME_CAPS}} (${m.sourceAccount})` : who(m.from)}${side}${files}${links}${preview}: ${oneLine(textOf(m), i >= shown.length - 2 ? 1500 : 400)}`);
     });
     out.push('');
   }
@@ -123,13 +150,13 @@ export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, n
 }
 
 /** Texts, the week's calendar and the open action items, each with its short name. */
-function otherSources({ tagOf, refs, chats = [], events = [], later = [], tasks = [] }) {
+function otherSources({ tagOf, refs, chats = [], events = [], later = [], tasks = [] }, tickOn) {
   const out = ['', `## Texts (${chats.length} chats)`, ''];
   for (const chat of chats) {
-    out.push(`### ${chat.name}`, `key: ${chat.key}${chat.people > 1 ? ` | group of ${chat.people + 1}` : ''}`);
+    out.push(`### ${chat.name}`, `key: ${chat.key}${chat.people > 1 ? ` | group of ${chat.people + 1}` : ''}${tickOn(chat.key)}`);
     if (chat.messages.length > 15) out.push(`(${chat.messages.length - 15} earlier texts not shown)`);
     for (const m of chat.messages.slice(-15)) {
-      out.push(`- [${tagOf(m)}] ${fmt(Date.parse(m.date))} — ${m.is_from_me ? '{{NAME_CAPS}}' : refs[tagOf(m)].who}: ${oneLine(m.text, 500) || '(no words)'}`);
+      out.push(`- [${tagOf(m)}] ${fmt(Date.parse(m.date))} — ${m.is_from_me ? '{{NAME_CAPS}}' : refs[tagOf(m)].who}${linkNames(m, tagOf)}: ${oneLine(m.text, 500) || '(no words)'}`);
     }
     out.push('');
   }
@@ -139,7 +166,7 @@ function otherSources({ tagOf, refs, chats = [], events = [], later = [], tasks 
   for (const e of events) {
     const r = refs[tagOf(e)];
     const about = [r.who.length ? `with ${r.who.slice(0, 6).join(', ')}` : '', oneLine(e.location, 80), r.answer ? `{{NAME}}: ${r.answer}` : ''].filter(Boolean).join('; ');
-    out.push(`- [${r.ref}] ${e.allDay ? `${e.start} all day` : fmt(Date.parse(e.start))} — ${r.title}${about ? ` (${about})` : ''}`);
+    out.push(`- [${r.ref}] ${e.allDay ? `${e.start} all day` : fmt(Date.parse(e.start))} — ${r.title}${about ? ` (${about})` : ''}${linkNames(e, tagOf)}`);
   }
   if (!events.length) out.push('Nothing scheduled.');
   if (later.length) {
@@ -152,6 +179,17 @@ function otherSources({ tagOf, refs, chats = [], events = [], later = [], tasks 
   for (const t of open) out.push(`- [${tagOf(t)}] ${t.text}${t.context ? ` ("${oneLine(t.context, 140)}")` : ''}, since ${fmt(refs[tagOf(t)].at)}`);
   out.push('');
   return out;
+}
+
+const doneMark = e => `${e.byHand ? '{{NAME_CAPS}} TICKED IT' : `DONE: ${e.how}`}, ${fmt(e.at)}`;
+/** Added to the name of a thread he has dealt with. */
+export const settledMark = (s, when) => (!s ? '' : ` | ${s.since ? 'AN EARLIER REQUEST HERE: ' : ''}${s.byHand ? '{{NAME_CAPS}} TICKED THIS AS DONE' : `DEALT WITH: ${s.how},`} ${when(s.at)}${s.since ? '; THERE IS A NEWER MESSAGE' : ''}`);
+
+/** What is known of an action the last brief asked for. */
+export function standingOf({ done, notDone }) {
+  if (done?.byHand) return `{{NAME_CAPS}} TICKED IT (${fmt(done.at)})`;
+  if (done) return `${done.sure ? 'DONE' : 'LOOKS DONE'} (${done.how}${done.calendar ? '' : `, ${fmt(done.at)}`})`;
+  return notDone ? '{{NAME_CAPS}} SAYS NOT DONE' : 'no sign yet';
 }
 
 function standing(c, tag) {

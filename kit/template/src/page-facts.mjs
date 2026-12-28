@@ -10,6 +10,9 @@
 import { quietReason } from './asks.mjs';
 import { eventKey } from './refs.mjs';
 import { openAs, gmailThreadUrl } from './home-account.mjs';
+import { linkOut } from './links.mjs';
+import { ownWords } from './own.mjs';
+import { buildProjects, label } from './projects.mjs';
 import { addDays, clock, clockAt, daysBetween, dayWord, localDate, localTime, longDay, spokenWhen, weekday, weekdayShort } from './when.mjs';
 
 const noRe = s => String(s || '').replace(/^((re|fwd?|fw)\s*:\s*)+/i, '').trim();
@@ -115,7 +118,8 @@ export function buildWeek(briefing, personal = '') {
       d.entries.push({
         key: `${titleOf(e)}|${e.allDay ? first : ms(e.start)}`, sort: e.allDay ? '' : localTime(ms(e.start)), time: e.allDay ? 'All day' : clockAt(ms(e.start)), text: `${clash.length && (waiting || clash.every(x => x.benResponse !== 'needsAction' && ms(x.start) <= ms(e.start))) ? 'Clash: ' : ''}${titleOf(e)}`, before: [], hours: hours(e), title: titleOf(e),
         about: [listNames(e.who || []), place(e.location)].filter(Boolean).join(', '), waiting, clash: clash.map(titleOf), note: notes[eventKey(e)] || '',
-        account: e.openAccount || e.calendarId || '', href: openAs(e.openAccount, e.htmlLink), link: waiting ? 'Answer in Calendar' : 'Open in Calendar'
+        account: e.openAccount || e.calendarId || '', href: openAs(e.openAccount, e.htmlLink), link: waiting ? 'Answer in Calendar' : 'Open in Calendar',
+        links: (e.links || []).slice(0, 3).map(l => linkOut({ ...l, account: e.openAccount }))
       });
     }
   }
@@ -143,12 +147,26 @@ export function buildWeek(briefing, personal = '') {
     if (!s.steps.length) deadline(s.due, item.title, [], item.account);
   }
   for (const step of brief?.extraSteps || []) deadline(step.due, step.text, [], step.account);
+  for (const t of ownTasks(sections, meta.date)) if (t.due && !t.doneAt && !(t.until > meta.date)) deadline({ date: t.due, time: t.time || '' }, t.text, [], personal);
 
   for (const d of days) d.entries.sort((a, b) => a.sort.localeCompare(b.sort));
   return days;
 }
 
+// ── what he added himself ────────────────────────────────────────────────────
+/** His own tasks, open and lately done. The page draws them itself, together with those added since (page.js). */
+export function ownTasks(sections, today, now = Date.now()) {
+  const help = t => (t.help ? { help: { label: label(t.help, now), href: t.help.href, kind: t.help.kind, links: (t.help.links || []).map(linkOut) } } : {});
+  const later = t => sections.later?.[t.id] || t.later;
+  return [
+    ...(sections.todos || []).filter(t => t.origin === 'own' && t.status !== 'completed').map(t => ({ id: t.id, text: t.text, ...ownWords(t), ...help(t), made: ms(t.addedAt), on: t.saidAt || 0, ...(later(t) ? { until: later(t).until, put: later(t).on } : {}) })),
+    ...(sections.done || []).filter(e => e.kind === 'own' && daysBetween(localDate(e.at), today) < DONE_DAYS).map(e => ({ id: e.id, text: e.text, ...ownWords(e), made: e.asked || e.at, doneAt: e.at }))
+  ];
+}
+
 // ── everything still open ────────────────────────────────────────────────────
+// The record goes back further than the page shows.
+const DONE_DAYS = 30, DONE_ROWS = 100;
 export function buildActions(briefing, personal = '') {
   const { sections = {}, metadata: meta, brief, accounts = [] } = briefing;
   const now = ms(meta.generatedAt);
@@ -159,7 +177,7 @@ export function buildActions(briefing, personal = '') {
   const cover = threads => { for (const t of threads) for (const k of [t.key, ...t.aliases]) coveredThreads.add(k); };
 
   const todos = sections.todos || [];
-  const open = todos.filter(t => t.status !== 'completed');
+  const open = todos.filter(t => t.status !== 'completed' && t.origin !== 'own'), own = ownTasks(sections, today, now);
   const byStory = new Map();
   // A step taken from the newest message of a chat is what that chat's to-do asks.
   const answers = (step, t) => Boolean(step.thread) && [t.conversationKey, ...(t.aliases || [])].includes(step.thread) && step.asked >= ms(t.askedAt);
@@ -183,12 +201,17 @@ export function buildActions(briefing, personal = '') {
     rows.push({ ...step, tasks, story: '', account: step.account || personal });
   }
 
+  // When, where and with whom, for a task that is about something on the calendar.
+  const calendar = [...(sections.invitations || []), ...(sections.weekSchedule || []), ...(sections.tomorrowSchedule || [])];
+  const happens = e => (e ? { title: titleOf(e), when: `${longDay(e.allDay ? String(e.start).slice(0, 10) : localDate(ms(e.start)))}, ${hours(e).replace(/^All/, 'all').replace(/^Noon/, 'noon')}`, about: [listNames(e.who || []), place(e.location)].filter(Boolean).join(', ') } : null);
+  for (const r of rows) if (r.event) r.happens = happens(calendar.find(e => eventKey(e) === r.event)) || (r.happens ? { ...r.happens, about: listNames(r.happens.who) } : null);
+
   const series = new Set();
   for (const e of [...(sections.invitations || [])].sort((a, b) => ms(a.start) - ms(b.start))) {
     if (coveredEvents.has(eventKey(e)) || series.has(titleOf(e)) || ms(e.start) < now) continue;
     series.add(titleOf(e));
     rows.push({
-      id: `invite:${eventKey(e)}`, text: `Answer the invite: ${titleOf(e)}`, due: { date: localDate(ms(e.start)), time: '' }, tasks: [], story: '', byReply: false, thread: '', aliases: [], asked: 0,
+      id: `invite:${eventKey(e)}`, text: `Answer the invite: ${titleOf(e)}`, due: { date: localDate(ms(e.start)), time: '' }, tasks: [], story: '', byReply: false, thread: '', aliases: [], asked: 0, happens: happens(e),
       account: e.openAccount || e.calendarId || personal, source: { kind: 'event', label: `On your calendar, ${spokenWhen(ms(e.start), now, { allDay: e.allDay })}`, href: openAs(e.openAccount, e.htmlLink) }
     });
   }
@@ -197,6 +220,12 @@ export function buildActions(briefing, personal = '') {
   const items = ['urgent', 'business', 'personal', 'financial'].flatMap(k => sections[k] || []);
   const itemFor = key => key && [...items, ...(sections.waiting || [])].find(i => i.conversationKey === key || (i.aliases || []).includes(key));
   const loose = [];
+  // The message may have come before the tick, after the page was written: it is newer than the request.
+  const again = x => (x ? `${x.byHand ? `You ticked an earlier request here ${spokenWhen(x.at, now)}` : `An earlier request here is done (${x.how})`}. This message is newer.` : '');
+  // The page counts a tick from when a thing was asked. That tick was for something else.
+  const newer = (x, at) => (x ? Math.max(at, x.last + 1) : at);
+  // One button: the file or the software it is about. The email itself is always there.
+  const firstLink = (t, thread) => (t.links?.length ? t.links : thread?.links || []).slice(0, 1).map(linkOut);
   const mail = (t, thread) => {
     const at = ms(t.askedAt || t.addedAt || t.date);
     const who = thread?.senderName || thread?.senderEmail || t.askedBy || '';
@@ -204,22 +233,24 @@ export function buildActions(briefing, personal = '') {
     const target = t.viewThreadId ? t : thread || t;
     const wrote = thread?.possibleAnswer ? ' You may have answered in another email.' : '';
     return {
-      who, said: thread?.ask ? clip(thread.ask, 160) : '',
-      text: subject ? `${/^Review:/.test(t.text || '') ? 'Look over' : 'Answer'}${who && !/^Review:/.test(t.text || '') ? ` ${who}` : ''}: ${clip(subject, 90)}` : t.text,
+      who, said: thread?.ask && !(t.putBack && !t.subject) ? clip(thread.ask, 160) : '',
+      text: t.putBack && !t.subject ? t.text : subject ? `${/^Review:/.test(t.text || '') ? 'Look over' : 'Answer'}${who && !/^Review:/.test(t.text || '') ? ` ${who}` : ''}: ${clip(subject, 90)}` : t.text,
       source: { kind: 'email', label: `Email${who ? ` from ${who}` : ''}${at ? `, ${spokenWhen(at, now, { allDay: true })}` : ''}.${wrote}`.replace(/\.$/, ''), href: gmailThreadUrl(target.viewThreadAccount || t.account, target.viewThreadId) }
     };
   };
   for (const t of open) {
-    if (coveredTasks.has(t.id)) continue;
+    if (coveredTasks.has(t.id) || rows.some(r => r.id === t.id)) continue;
     const thread = itemFor(t.conversationKey);
     const at = ms(t.askedAt || t.addedAt);
     const text = t.origin === 'imessage';
+    // Taken back in its own words: what else is new on that thread has its own row.
+    const back = t.putBack && !t.subject, newest = back ? null : t.again || thread?.again;
     const from = text && (t.text.match(/^Reply to iMessage from (.+)$/) || [])[1];
     const look = text
       ? { who: from || '', text: from ? `Answer ${from}’s text` : t.text, source: { kind: 'text', label: [t.context ? `“${clip(t.context, 110)}”` : '', at ? spokenWhen(at, now, { allDay: true }) : ''].filter(Boolean).join(' '), href: '' } }
-      : mail(t, thread);
-    loose.push({ id: t.id, ...look, due: null, tasks: [], story: '', byReply: true, thread: t.conversationKey || '', aliases: [...(t.aliases || thread?.aliases || []), ...(from ? [`imsg:name:${from}`] : [])], quiet: quietReason(t, thread, now, mine), asked: at, high: t.priority === 'high', account: t.account || (text ? personal : ''), at });
-    if (t.conversationKey) cover([{ key: t.conversationKey, aliases: t.aliases || thread?.aliases || [] }]);
+      : t.origin === 'calendar' ? { who: '', text: t.text, source: { kind: 'event', label: 'From your calendar', href: '' } } : mail(t, thread);
+    loose.push({ id: t.id, wanted: t.wanted, ...look, due: null, tasks: [], story: '', byReply: true, thread: t.conversationKey || '', aliases: [...(t.aliases || thread?.aliases || []), ...(from ? [`imsg:name:${from}`] : [])], links: firstLink(t, thread), attached: t.attached || thread?.attached || [], words: t.words || thread?.words || [], since: ms(t.addedAt), quiet: quietReason(t, thread, now, mine), asked: newer(newest, at), high: t.priority === 'high', account: t.account || (text ? personal : ''), at, again: again(newest) });
+    if (t.conversationKey && !(back && thread?.again)) cover([{ key: t.conversationKey, aliases: t.aliases || thread?.aliases || [] }]);
   }
   // Mail reported under "Good to know" is on the page already.
   for (const d of brief?.otherDevelopments || []) cover([{ key: '', aliases: d.conversationKeys || [] }]);
@@ -227,16 +258,19 @@ export function buildActions(briefing, personal = '') {
   for (const i of items) {
     const names = [i.conversationKey, ...(i.aliases || [])];
     const subject = noRe(i.subject).toLowerCase();
-    if (i.status !== 'waiting_on_ben' || names.some(k => coveredThreads.has(k)) || (subject.length >= 8 && subjects.has(subject))) continue;
+    if (i.status !== 'waiting_on_ben' || i.settled || names.some(k => coveredThreads.has(k)) || (subject.length >= 8 && subjects.has(subject))) continue;
     subjects.add(subject);
     cover([{ key: i.conversationKey, aliases: i.aliases || [] }]);
-    loose.push({ id: `todo-${i.conversationKey}`, ...mail(i, i), due: null, tasks: [], story: '', byReply: true, thread: i.conversationKey, aliases: i.aliases || [], quiet: quietReason(i, i, now, mine), asked: ms(i.askedAt || i.date), high: false, account: i.account, at: ms(i.askedAt || i.date) });
+    loose.push({ id: `todo-${i.conversationKey}`, wanted: i.wanted, ...mail(i, i), due: null, tasks: [], story: '', byReply: true, thread: i.conversationKey, aliases: i.aliases || [], links: firstLink(i), attached: i.attached || [], words: i.words || [], quiet: quietReason(i, i, now, mine), asked: newer(i.again, ms(i.askedAt || i.date)), high: false, account: i.account, at: ms(i.askedAt || i.date), again: again(i.again) });
   }
   const aboutRow = (x, r) => x.task === r.id || (x.thread && [r.thread, ...r.aliases].includes(x.thread));
-  const why = r => (brief?.asideTasks || []).find(x => aboutRow(x, r) && (!x.at || r.asked <= ms(x.at)))?.why ||
+  // His own word outranks the reasons: what he moved back to his list stays there.
+  const why = r => r.wanted ? '' : (brief?.asideTasks || []).find(x => aboutRow(x, r) && (!x.at || r.asked <= ms(x.at)))?.why ||
     (sections.setAside || []).find(x => aboutRow(x, r) && r.asked <= ms(x.at))?.why || r.quiet;
   const aside = loose.filter(why).map(r => ({ ...r, why: why(r) })).sort((a, b) => b.at - a.at);
   loose.splice(0, loose.length, ...loose.filter(r => !why(r)).sort((a, b) => b.high - a.high || b.at - a.at));
+  // Put off until a day he picked, unless someone has written since (own.mjs).
+  for (const r of [...rows, ...loose]) r.later = [r.id, ...(r.tasks || [])].map(id => sections.later?.[id]).find(l => l && l.on >= (r.event ? 0 : r.asked || 0)) || null;
 
   // Grouped by when they fall due; without a date they go under "When you can".
   const groups = new Map();
@@ -254,18 +288,22 @@ export function buildActions(briefing, personal = '') {
 
   const sorted = [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([, g]) => g);
   for (const g of sorted) g.rows.sort((a, b) => dueSort(a).localeCompare(dueSort(b)));
-  // Actions the last brief asked for, with what showed each was done.
-  // An update leaves some of them on the page, ticked there.
-  const finished = (sections.finished || []).filter(f => !rows.some(r => r.id === f.id));
-  const proven = finished.map(f => ({ account: f.account || personal, text: `${f.text}. ${f.how}${f.at ? `, ${spokenWhen(ms(f.at), now)}` : ''}.` }));
-  const doneForYou = [...proven, ...todos.filter(t => t.status === 'completed' && !finished.some(f => (f.tasks || []).includes(t.id))).map(t => {
-    const thread = itemFor(t.conversationKey);
-    const from = (String(t.text).match(/^Reply to iMessage from (.+)$/) || [])[1];
-    const what = from ? `${from}’s text` : `${thread?.askedByName || t.askedBy || 'the email'}${t.subject ? ` about “${clip(noRe(t.subject), 70)}”` : ''}`;
-    return { account: t.account || personal, text: `You answered ${what}${t.completedAt ? ` ${spokenWhen(ms(t.completedAt), now, { allDay: true })}` : ''}.` };
-  })];
+  // What is finished stays under "Done", where he can look it up or take it back.
+  const shown = new Set([...rows, ...loose, ...aside].flatMap(r => [r.id, ...(r.tasks || [])]));
+  const done = (sections.done || []).filter(e => e.kind !== 'own' && now - e.at < DONE_DAYS * 86400000 && !shown.has(e.id)).slice(0, DONE_ROWS).map(e => {
+    const thread = e.kind === 'email' && itemFor(e.thread);
+    const href = e.href || (thread ? gmailThreadUrl(thread.viewThreadAccount || thread.account, thread.viewThreadId) : '');
+    return {
+      id: e.id, text: e.text, how: `${e.how}${e.calendar ? '' : `, ${spokenWhen(e.at, now)}`}.`, doneAt: e.at, due: null, asked: e.asked || 0, story: e.story || '', about: e.about || '', byReply: false, thread: e.thread || '',
+      // Taking it back frees what was ticked together with it.
+      tasks: [...new Set([...(e.tasks || []), ...(e.thread && e.kind !== 'event' ? [e.thread.startsWith('imsg:') ? `todo-imsg-${e.thread.slice(5)}` : `todo-${e.thread}`] : [])])].filter(id => id !== e.id && !shown.has(id)),
+      words: (thread && thread.words) || [], aliases: e.aliases || [], account: e.account || personal, source: { kind: e.kind || 'email', label: !href ? '' : e.kind === 'event' ? 'Open in Calendar' : 'Open the email', href }
+    };
+  });
   const carriedOn = items.filter(i => i.status === 'thread_continued' && !(brief?.items || []).some(x => (x.conversationKeys || []).some(k => k === i.conversationKey || (i.aliases || []).includes(k))));
-  return { groups: sorted, aside, total: rows.length + loose.length, tasksByStory: byStory, doneForYou, carriedOn };
+  const waits = [...rows, ...loose].filter(r => !(r.later?.until > today)).length + own.filter(t => !t.doneAt && !(t.until > today)).length;
+  const actions = { groups: sorted, aside, done, own, total: waits, tasksByStory: byStory, carriedOn };
+  return { ...actions, projects: buildProjects(sections.projects, actions, meta.generatedAt) };
 }
 const dueSort = r => (r.due ? `${r.due.date}T${r.due.time || '24:00'}` : '9999');
 

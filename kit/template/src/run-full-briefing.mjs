@@ -13,7 +13,9 @@ import { dedupeMessages, groupConversations, reconcileThreadStatus, isBulkSender
 import { isConnectorAccount, loadAccounts } from './accounts.mjs';
 import { loadImessageExport, tokenExpiryWarning, REPAIR_COMMAND, LAGGING_AFTER_HOURS } from './imessage-store.mjs';
 import { isSetAside, carryForwardTasks, answeredInAnotherChat, applyReplyCompletions, retainTasks, dedupeTasks, extractReplyObservations, conversationIndex } from './tasks.mjs';
-import { threadLinks, threadFiles } from './home-account.mjs';
+import { messageHome, threadLinks, threadFiles } from './home-account.mjs';
+import { attachedTo, bestLinks, linksInEvent, linksInText } from './links.mjs';
+import { excerpts } from './words.mjs';
 import { buildDigest, answerIndex, isBulk, lookupIds, unescapeHtml } from './thread-digest.mjs';
 import { askOfMail, askOfTexts } from './asks.mjs';
 import { buildRefs, displayName, eventKey, groupTexts, guestNames, hasWords, isShortcode, isTapback } from './refs.mjs';
@@ -24,6 +26,10 @@ import { checkWatch, gatherEvidence } from './proof.mjs';
 import { scheduleFor } from './run-kind.mjs';
 import { buildUpdate } from './update-digest.mjs';
 import { SORT_FILE, readChoices, sortMail, sortText, wishesText } from './buckets.mjs';
+import { applyTicks, loadTicks, readTicks } from './ticks.mjs';
+import { keepRecord, readUpTo } from './done.mjs';
+import { isNew, projectLines, startProjects } from './projects.mjs';
+import { holds, isOwn, oldFiles, ownLines, putOff, takeLater, takeOwn } from './own.mjs';
 
 // ── STEP 1: Dates ─────────────────────────────────────────────────────────────
 const TZ = '{{TIME_ZONE}}';
@@ -304,6 +310,7 @@ function buildEvent(ev, cal) {
     calendarId: cal.id,
     color: cal.backgroundColor || '',
     htmlLink: ev.htmlLink || '',
+    links: linksInEvent(ev),
     busy: ev.transparency !== 'transparent',
     openAccount: benEmails.includes(String(cal.id).toLowerCase()) ? cal.id : '',
     attendees: (ev.attendees || []).map(a => a.email).filter(Boolean),
@@ -344,7 +351,10 @@ function buildGmailLinks(convo) {
 // merge step can point brief items at the right account whatever they cite.
 const linksFor = new Map(conversations.map(c => [c, {
   ...threadLinks(c, threadIdsByAccount(c), benEmails),
-  files: threadFiles(c, benEmails)
+  files: threadFiles(c, benEmails),
+  // The file or the software it is about, besides the email itself (links.mjs).
+  best: bestLinks(c.messages, m => messageHome(m, benEmails)),
+  attached: attachedTo(c.messages)
 }]));
 fs.writeFileSync('/tmp/thread-links.json', JSON.stringify([...linksFor].map(([c, links]) => ({
   names: c.aliases, threadIds: Object.values(threadIdsByAccount(c)), at: c.latestMessage?.internalDate || 0, links
@@ -395,6 +405,8 @@ for (const convo of activeConvos) {
     copyAccount: links.copyAccount || '',
     copyThreadId: links.copyThreadId || '',
     files: links.files,
+    links: links.best,
+    attached: links.attached,
     sender: latest.from || '',
     senderName: sender.name,
     senderEmail: sender.email,
@@ -701,8 +713,9 @@ if (imessageData && imessageStatus === 'fresh') {
     // lives on for up to 14 days.
     if (todoText) {
       const excerpt = String(latest.text || latest.body || '').trim();
+      const unanswered = real.slice(real.findLastIndex(m => m.is_from_me) + 1).map(m => String(m.text || m.body || ''));
       const asks = askOfTexts({
-        texts: real.slice(real.findLastIndex(m => m.is_from_me) + 1).map(m => String(m.text || m.body || '')),
+        texts: unanswered,
         handle: latest.handle || chatKey, name: senderName, mine: benEmails
       });
       todos.push({
@@ -713,6 +726,8 @@ if (imessageData && imessageStatus === 'fresh') {
         // The question itself where there is one: the last words may be an aside.
         context: (asks.ask || excerpt).slice(0, 140),  // non-empty: needsReply requires words
         quiet: asks.quiet,
+        // A link in a text is what the text is about.
+        links: unanswered.flatMap(t => linksInText(t)).slice(-1),
         askedAt: isoOf(Date.parse(msgDate)),
         status: 'open',
         origin: 'imessage'
@@ -783,7 +798,7 @@ if (tokenWarning) {
     summary: overdue
       ? `The Mac exporter's GitHub token has EXPIRED. Texts have stopped. On the Mac, run: ${REPAIR_COMMAND}`
       : `The Mac exporter's GitHub token expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'}. ` +
-        `Mint a replacement with Contents: Read and write, then set it as github_token ` +
+        `Make a new one with Contents: Read and write and Expiration "No expiration", so this is the last time, then set it as github_token ` +
         `in ~/.config/daily-briefing/imessage-export.json.`,
     priority: daysLeft <= 7 ? 'high' : 'medium',
     needsReply: false,
@@ -795,7 +810,7 @@ if (tokenWarning) {
     text: overdue
       ? 'Renew the expired GitHub token for the Mac iMessage exporter'
       : `Renew the Mac iMessage exporter's GitHub token (${daysLeft} days left)`,
-    context: 'Without it the Mac stops publishing texts and the briefing loses them silently.',
+    context: 'Without it the Mac stops publishing texts and the briefing loses them silently. Pick "No expiration" for the new one, and this will not come back.',
     status: 'open',
     origin: 'imessage'
   });
@@ -811,7 +826,18 @@ console.log(`iMessages: scanned=${imessagesScanned}, actionable=${imessagesActio
 // sent-mail scan is the evidence. Auto-completed items linger one day on the
 // page under "Recently completed". Detection uses the full conversation list
 // (pre-ignore/snooze) so a reply on a snoozed thread still completes its task.
+// What he ticked himself, on whichever device. It is the only sign of a phone call.
+const saved = loadTicks(assistantState.ticks);
+if (saved.status === 'failed') console.warn(`WARN his ticks could not be read, so the last ones known are used: ${saved.error}`);
+const ticks = readTicks(saved.log);
+// What he moved back to his list stays there until someone writes again, whoever set it aside.
+const wanted = (id, asked) => { const m = ticks.moved.get(id); return Boolean(m) && !m.aside && m.at >= (Date.parse(asked || '') || 0); };
 const merged = carryForwardTasks(todos, assistantState.openTasks || []);
+for (const { item } of assistantState.setAside || []) if (item && wanted(item.id, item.askedAt) && !merged.some(t => t.id === item.id)) merged.push({ ...item, carriedForward: true });
+for (const t of merged) t.wanted = wanted(t.id, t.askedAt);
+const ownGone = takeOwn(merged, ticks.own, { record: assistantState.done, gone: assistantState.ownGone, now });
+const putBack = new Set((assistantState.openTasks || []).filter(t => t.putBack).map(t => t.id));
+for (const t of merged) if (putBack.has(t.id)) t.putBack = true;
 // Email conversations plus the text chats, so a reply by either medium closes
 // its item. extractReplyObservations below deliberately sees only the email
 // list: the habit profile is built from addressed correspondence.
@@ -824,24 +850,71 @@ const watched = assistantState.watch || [];
 const proven = new Map(checkWatch(watched, gatherEvidence({
   conversations, texts: imessageStatus === 'fresh' ? imessageData.messages || [] : [], events: upcoming, calendars: [...calendarsRead], now
 })).map(d => [d.id, d]));
-const lastActions = watched.map(w => ({ id: w.id, text: w.text, account: w.account, tasks: w.tasks || [], done: proven.get(w.id) || null }));
+const asAction = w => ({ ...Object.fromEntries(['id', 'text', 'account', 'story', 'about', 'thread', 'kind', 'href'].map(k => [k, w[k] || ''])), aliases: w.aliases || [], tasks: w.tasks || [], asked: w.asked ?? w.since ?? 0, briefedAt: w.briefedAt || 0, done: proven.get(w.id) || null });
+const lastActions = watched.map(asAction);
+// Earlier briefs' actions, for a tick made on a copy of the page that was left open.
+const pastActions = (assistantState.pastWatch || []).map(asAction);
+const upTo = readUpTo(assistantState.recentRuns);
+applyTicks(ticks, { actions: lastActions, tasks: merged, upTo });
+applyTicks(ticks, { actions: pastActions });
+console.log(saved.status === 'off' ? 'Ticks: the page has no store, so they stay in the browser' : `Ticks: ${ticks.ticked.size} known, ${lastActions.filter(a => a.done?.byHand).length} on actions of the last brief`);
 for (const a of lastActions.filter(x => x.done?.sure)) {
   for (const t of merged) {
     if (!a.tasks.includes(t.id) || t.status === 'completed') continue;
-    // A question asked after the proof is a new one.
-    if (Date.parse(t.askedAt || '') > a.done.at) continue;
-    Object.assign(t, { status: 'completed', completedAt: isoOf(a.done.at), completedBy: 'proof', detectedAt: now.toISOString() });
+    // A question asked after the proof is a new one. So is one that came in after the
+    // page he ticked was written: he had not seen it there.
+    const reach = a.done.byHand && !t.putBack ? upTo(a.done.at, String(t.conversationKey || '').startsWith('imsg:')) : a.done.at;
+    if (Date.parse(t.askedAt || '') > reach) continue;
+    Object.assign(t, { status: 'completed', completedAt: isoOf(a.done.at), completedBy: a.done.byHand ? 'hand' : 'proof', detectedAt: a.done.byHand ? isoOf(a.done.at) : now.toISOString() });
   }
 }
+// What is finished stays known, and settles the threads it was about (done.mjs).
+const freshTexts = imessageStatus === 'fresh' ? imessageData.messages || [] : [];
+for (const m of freshTexts) m.links = linksInText(m.text);
+const chats = groupTexts(freshTexts);
+for (const c of conversations) c.account = linksFor.get(c)?.home || c.latestMessage?.sourceAccount || '';
+const { record, settled } = keepRecord(assistantState.done, { actions: lastActions, past: pastActions, tasks: merged, ticks, upTo, threads: [...conversations, ...chats], now });
+// Where someone wrote after that, only what they wrote since is weighed.
+const listed = [urgent, business, personal, financial].flat();
+for (const c of conversations) {
+  const hit = settled.get(c.conversationKey);
+  for (const i of listed) if (i.conversationKey === c.conversationKey) i.wanted = wanted(`todo-${c.conversationKey}`, i.askedAt || i.date);
+  for (const item of hit ? listed.filter(i => i.conversationKey === c.conversationKey) : []) {
+    if (!hit.since) item.settled = true;
+    else if (c.status === 'waiting_on_ben') Object.assign(item, askOfMail(c, hit.upTo), { again: hit });
+  }
+}
+takeLater(merged, ticks.later, { before: assistantState.openTasks, actions: [...lastActions, ...pastActions], mail: listed });
+const later = putOff(merged, ticks.later);
+for (const t of merged) if (isOwn(t) || t.later) t.wanted = true;
+for (const i of listed) if (holds(later[`todo-${i.conversationKey}`], Date.parse(i.askedAt || i.date || ''))) i.wanted = true;
+for (const c of chats) {
+  const hit = settled.get(c.key), t = hit?.since && merged.find(x => x.conversationKey === c.key && x.status !== 'completed');
+  if (!t) continue;
+  const said = c.messages.filter(m => !m.is_from_me && Date.parse(m.date) > hit.upTo).map(m => String(m.text || ''));
+  const asks = askOfTexts({ texts: said, handle: c.id, name: c.name, mine: benEmails, chased: true });
+  Object.assign(t, { quiet: asks.quiet, context: (asks.ask || said.at(-1) || '').trim().slice(0, 140), again: hit });
+}
+console.log(`Finished things on record: ${record.length}`);
 console.log(`Actions from the last brief: ${lastActions.length} watched, ${lastActions.filter(a => a.done?.sure).length} done, ${lastActions.filter(a => a.done && !a.done.sure).length} to confirm`);
+// The words themselves, for when he opens a task: what came in since he last wrote.
+const mailWords = c => {
+  const said = c.messages.filter(m => !m.isAside), since = said.slice(said.findLastIndex(m => m.fromMe) + 1);
+  return excerpts((since.length ? since : said).slice(-3).map(m => ({ who: displayName(m.from), at: m.internalDate || 0, text: m.body || unescapeHtml(m.snippet), mine: m.fromMe, cut: !m.body })));
+};
+for (const c of conversations) for (const i of listed) if (i.conversationKey === c.conversationKey) i.words = mailWords(c);
+for (const c of chats) {
+  const words = excerpts(c.messages.filter(m => !isTapback(m.text)).slice(-6).map(m => ({ who: m.sender_name || m.handle || c.name, at: Date.parse(m.date) || 0, text: m.text, mine: Boolean(m.is_from_me) })));
+  for (const t of merged) if (t.conversationKey === c.key && t.status !== 'completed') t.words = words;
+}
 const convoByKey = conversationIndex(conversations);
 for (const t of merged) {
   const convo = convoByKey.get(t.conversationKey);
   t.aliases = convo?.aliases;
   if (!linksFor.has(convo)) continue;
   // Remembered with the task, which outlives the scan that found its thread.
-  const { home, viewThreadAccount, viewThreadId, missingFrom, copyAccount, copyThreadId } = linksFor.get(convo);
-  Object.assign(t, { account: home || t.account, viewThreadAccount, viewThreadId, missingFrom, copyAccount, copyThreadId });
+  const { home, viewThreadAccount, viewThreadId, missingFrom, copyAccount, copyThreadId, best, attached } = linksFor.get(convo);
+  Object.assign(t, { account: home || t.account, viewThreadAccount, viewThreadId, missingFrom, copyAccount, copyThreadId, links: best, attached, words: mailWords(convo) });
 }
 todos.length = 0;
 // Dedupe before capping: dedupe keeps the first (carried, dated) copy of an
@@ -849,14 +922,13 @@ todos.length = 0;
 // in favour of a fresh duplicate and lose its age.
 // What a briefing set aside stays aside, until someone writes again.
 const setAside = assistantState.setAside || [];
-todos.push(...retainTasks(dedupeTasks(merged.filter(t => t.status === 'completed' || !isSetAside(t, setAside))), now));
+todos.push(...retainTasks(dedupeTasks(merged.filter(t => t.status === 'completed' || t.wanted || !isSetAside(t, setAside))), now));
 const completedNow = todos.filter(t => t.status === 'completed').length;
 console.log(`Action items: ${todos.length} total, ${completedNow} auto-completed by replies`);
 
 // ── STEP 5D: What the analysis step reads ────────────────────────────────────
 // Full timelines, plus the evidence merge-narrative checks the finished brief
 // against. All of it holds private mail and texts, so /tmp only.
-const freshTexts = imessageStatus === 'fresh' ? imessageData.messages || [] : [];
 // The week comes first and keeps its names; what is further off can be cited too.
 const laterEvents = upcoming.filter(e => !weekEvents.some(x => eventKey(x) === eventKey(e))).sort((a, b) => String(a.start).localeCompare(String(b.start)));
 // ── The buckets {{NAME}} sorts mail into, and what the page was asked for ─────────
@@ -870,14 +942,24 @@ const mail = sortMail({
   threadOf: c => linksFor.get(c)?.viewThreadId
 });
 fs.writeFileSync(SORT_FILE, sortText(mail, choices.moves));
-const cite = buildRefs({ conversations, texts: freshTexts, events: [...weekEvents, ...laterEvents], tasks: todos, benEmails });
+const cite = buildRefs({ conversations, texts: freshTexts, events: [...weekEvents, ...laterEvents], tasks: todos.filter(t => !isOwn(t) && !(t.later?.until > scheduleISO)), benEmails });
 // An update is a small change to a briefing, not the briefing he last read.
 const lastBriefAt = Math.max(0, ...(assistantState.recentRuns || []).filter(r => r.kind !== 'update').map(r => Date.parse(r.completedAt) || 0));
+const partOf = id => [...lastActions, ...pastActions].find(a => a.id === id) || todos.find(t => t.id === id) || listed.find(i => `todo-${i.conversationKey}` === id);
+const projects = startProjects(assistantState.projects, ticks.projects, now, { parts: ticks.parts, threadOf: id => { const x = partOf(id); return x?.thread || x?.conversationKey || ''; } });
+console.log(`Projects: ${projects.list.filter(p => p.state === 'kept').length} kept, ${projects.list.filter(p => p.state === 'suggested').length} suggested`);
+const projectPart = projectLines(projects, cite, { now, full: !updating, wordsOf: id => partOf(id)?.text || partOf(id)?.subject || '' });
+const ownPart = ownLines(todos, { later: ticks.later, actions: [...lastActions, ...pastActions], projects: projects.list, about: scheduleISO, now });
 fs.writeFileSync('/tmp/threads.md', wishesText(choices) + buildDigest(conversations, {
-  storylines: assistantState.storylines, lastBriefAt, now, invitations, lastActions,
-  cite: { ...cite, chats: groupTexts(freshTexts), events: weekEvents, later: laterEvents, tasks: todos }
+  storylines: assistantState.storylines, lastBriefAt, now, invitations, lastActions, record, settled, projectPart, ownPart,
+  onPage: {
+    notDone: todos.filter(t => t.notDone),
+    aside: todos.filter(t => ticks.moved.get(t.id)?.aside && ticks.moved.get(t.id).at >= (Date.parse(t.askedAt || '') || 0)),
+    back: todos.filter(t => t.wanted && !isOwn(t) && !t.later && t.status !== 'completed')
+  },
+  cite: { ...cite, chats, events: weekEvents, later: laterEvents, tasks: todos }
 }));
-fs.writeFileSync('/tmp/refs.json', JSON.stringify({ now: now.toISOString(), refs: cite.refs, threads: cite.threads, mine: benEmails }));
+fs.writeFileSync('/tmp/refs.json', JSON.stringify({ now: now.toISOString(), refs: cite.refs, threads: cite.threads, mine: benEmails, settled: Object.fromEntries(settled), calendars: [...calendarsRead] }));
 fs.writeFileSync('/tmp/own-answers.json', JSON.stringify(answerIndex(conversations)));
 // What merge-narrative checks a proposed action against: the event it corrects,
 // the page it opens, the number it rings.
@@ -888,7 +970,7 @@ for (const e of [...weekEvents, ...scheduleEvents, ...invitations]) e.who = cite
 const toRead = personalToRead(activeConvos, connectorMessages.incomplete, updating ? Date.parse(assistantState.lastBrief.writtenAt) - 600000 : lastBriefAt || now - 2 * 86400000, isBulk);
 if (toRead.length) console.log(`READ IN FULL with get_thread, then save and run this step once more: ${toRead.join(', ')}`);
 if (updating) {
-  const update = buildUpdate({ last: assistantState.lastBrief, conversations, texts: freshTexts, upcoming, calendars: [...calendarsRead], lastActions, alerts: assistantState.alerts, tagOf: cite.tagOf, now });
+  const update = buildUpdate({ last: assistantState.lastBrief, conversations, texts: freshTexts, upcoming, calendars: [...calendarsRead], lastActions, settled, projectPart, ownPart, started: projects.list.filter(isNew).length, alerts: assistantState.alerts, tagOf: cite.tagOf, now });
   fs.writeFileSync('/tmp/update.md', wishesText(choices) + update.text);
   fs.writeFileSync('/tmp/update.json', JSON.stringify({ last: assistantState.lastBrief, watch: watched, changed: update.changed }));
   const changed = mail.memory.mark !== assistantState.sorting?.mark;
@@ -957,8 +1039,15 @@ const briefing = {
     calendarProposals,
     suggestedReplies: trimmedReplies,
     todos,
-    // Asked for by the last brief and now shown to be done, each with what shows it.
-    finished: lastActions.filter(a => a.done?.sure).map(({ done, ...a }) => ({ ...a, how: done.how, at: done.calendar ? '' : isoOf(done.at) })),
+    // What is finished, each with how that is known. He can take it back on the page.
+    done: record,
+    projects,
+    // What he put off, by id, and the tasks of his own that he has removed (own.mjs).
+    later,
+    ownGone,
+    oldFiles: oldFiles(ownGone, record, todos, now),
+    // Earlier stories, so that the search finds them.
+    earlier: earlierStories(),
     // Threads set aside earlier, with the reason, so they are not listed as waiting.
     setAside: setAside.filter(a => a.thread),
     // The same signs as the refresh publishes, for the actions an update leaves on the page.
@@ -1012,12 +1101,25 @@ console.log('State payload written to /tmp/briefing-state-full.json');
 fs.writeFileSync('/tmp/briefing-state-update.json', JSON.stringify({
   conversations: statePayload.conversations,
   todos,
-  replyObservations,
-  mail: { ...mail, open: mail.open.map(r => r.k) }
+  mail: { ...mail, open: mail.open.map(r => r.k) },
+  ticks: saved.log,
+  done: record,
+  projects,
+  ownGone,
+  textsAt: imessageStatus === 'fresh' ? imessageData.exportedAt || '' : '',
+  replyObservations
 }, null, 2));
 console.log('State update payload written to /tmp/briefing-state-update.json');
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+/** Stories of the last weeks with what the memory says of each. The page leaves out those it still shows. */
+function earlierStories() {
+  return Object.values(assistantState.storylines || {}).sort((a, b) => String(b.lastBriefedAt).localeCompare(String(a.lastBriefedAt))).slice(0, 150).map(s => {
+    const ids = (s.conversationKeys || []).map(k => priorConvos[k]?.gmailThreadIdByAccount?.[s.account]).filter(Boolean);
+    return { id: s.id, title: s.title, account: s.account || '', last: s.lastBriefedAt || '', notes: [...new Set([...(s.history || []).slice(-3).map(x => x.replace(/^\d{4}-\d\d-\d\d: /, '')), s.memory])].filter(Boolean).slice(-3), viewThreadId: ids.at(-1) || '' };
+  });
+}
+
 function isoOf(ms) { return ms ? new Date(ms).toISOString() : ''; }
 
 function parseSender(from) {
@@ -1081,5 +1183,5 @@ function needsTodo(msg, status, prior) {
 
 function buildReplyBody(senderName, subject) {
   const greeting = senderName ? `Hi ${senderName.split(' ')[0]},` : 'Hi,';
-  return `${greeting}\n\nThank you for your message regarding "${subject}".\n\n[Add your response here.]\n\nBest,\nBen`;
+  return `${greeting}\n\nThank you for your message regarding "${subject}".\n\n[Add your response here.]\n\nBest,\n{{NAME}}`;
 }

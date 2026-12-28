@@ -40,9 +40,9 @@
   }
   function sum(name) {
     var n = function (count, one, many) { return count ? count + ' ' + (count === 1 ? one : many) : ''; };
-    var here = [n(all('.story:not(.off)').length, 'story', 'stories'), n(Number(document.querySelector('.open-count').textContent), 'open task', 'open tasks'),
+    var here = [n(all('.story:not(.off)').length, 'story', 'stories'),
       n(Number(document.querySelector('.mail-count').textContent), 'new message', 'new messages')].filter(Boolean);
-    var rest = parts.some(function (p) { return !p.mail.length && p.el.closest('.story, .row'); }) ? ' What is not from mail is only under “All”.' : '';
+    var rest = parts.some(function (p) { return !p.mail.length && p.el.closest('.story'); }) ? ' What is not from mail is only under “All”.' : '';
     return (here.length ? 'Only “' + name + '”: ' + here.join(', ') + '.' : 'There is nothing from “' + name + '” in this briefing.') + rest;
   }
   B.choices.watch(draw);

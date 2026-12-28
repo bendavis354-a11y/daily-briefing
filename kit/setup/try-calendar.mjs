@@ -58,7 +58,7 @@ export async function tryCalendar({ browser, url, where, find, store, me, events
   };
 
   await press('opening the calendar', async () => {
-    await page.click('.nav .open-calendar');
+    await page.click('.places [data-place="calendar"]');
     must(!(await page.evaluate(() => window.CALENDAR.log.length)), 'it asks Google before anybody wanted that');
     await page.click('#cal-state .kit-btn'); await said('Live from your Google Calendar');
     must((await page.evaluate(() => window.STORE['choices/page'].live)) === true, 'it does not remember that it may');
@@ -126,13 +126,13 @@ export async function tryCalendar({ browser, url, where, find, store, me, events
     await page.evaluate(() => { delete window.CALENDAR.fail.update_event; });
   });
   await press('the week at the top', async () => {
-    await page.keyboard.press('Escape'); await page.waitForTimeout(100);
-    must(!await page.locator('#calendar-page').evaluate(d => d.open), 'the calendar does not close');
+    await page.click('.places [data-place="briefing"]'); await page.waitForTimeout(100);
+    must(await page.locator('#calendar-page').isHidden(), 'the calendar does not close');
     must((await page.locator(`.day-panel[data-day="${day(1)}"]`).textContent()).includes('Water the seedlings'), 'it does not show what was added');
   });
   await press('the connection failing', async () => {
     await page.evaluate(() => { window.CALENDAR.fail.list_events = 'needs_reauth'; window.CALENDAR.fail.list_calendars = 'needs_reauth'; });
-    await page.click('.nav .open-calendar'); await page.click('#cal-state button'); await said('has to be connected again');
+    await page.click('.places [data-place="calendar"]'); await page.click('#cal-state button'); await said('has to be connected again');
     must(await page.locator('#cal-state a').count(), 'there is no link to connect it');
   });
   await ctx.close();

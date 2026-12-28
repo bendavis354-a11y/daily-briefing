@@ -59,12 +59,24 @@ What always matters and what can wait is in the same store, under `choices/wishe
 and `never`. Nothing is ever moved or labelled in Gmail itself. If {{NAME}} wants that, say that the
 briefing only reads, which is what keeps it safe.
 
-## The page does not keep choices
+## Ticks, tasks and projects
 
-The page needs a store for them, and `db_list` says `not_declared`. Call `read_declaration` for `page.slug`,
-then `declare_capabilities` with `{"db": {}}` added to what is declared, and the live version as
-`base_version`. That adds a private store to {{NAME}}'s own page and changes nobody's access. Later versions
-keep it. Then {{NAME}} reloads the page and makes the choices once more.
+What {{NAME}} ticks, adds, puts off or groups into a project on the page is kept in the same store, in the
+documents whose names start with `log-`. Every device shows it, and every run reads it. The page and the runs
+look after those documents: never write to them yourself. If {{NAME}} asks you to add or tick something, say
+where it is on the page: **Tasks**, then **Add a task**, or the box in front of it. A project starts under
+**Projects**, or with **Start a project** under Tasks while there is none.
+
+A photo, a PDF or a text file goes with a task under **Add a time, notes, a link or a photo**. If the page does not
+offer photos there, or ticks do not show up on another device, see the next part. If it says there is no room left, old photos
+have to go: {{NAME}} opens those tasks and takes them off. A file whose task is done goes by itself after a month.
+
+## The page does not keep choices, ticks or photos
+
+The page needs a private store for them and a place for files. Call `read_declaration` for `page.slug`. If
+`db` or `assets` is not there, call `declare_capabilities` with the live version as `base_version` and everything
+that is declared, with `"db": {}` and `"assets": {}` added. That changes nobody's access, and later versions keep
+it. Then {{NAME}} reloads the page. What was ticked in that browser meanwhile is sent along by itself.
 
 ## "My calendar page does not work"
 
@@ -82,7 +94,7 @@ there, then:
    ```json
    { "mcp": { "servers": [{ "server": "Google Calendar", "tools": ["list_calendars", "list_events", "create_event", "update_event", "delete_event", "respond_to_event"] }] } }
    ```
-   What you leave out is taken away, so keep `db`. Then {{NAME}} reloads the page, opens **Calendar**,
+   What you leave out is taken away, so keep `db` and `assets`. Then {{NAME}} reloads the page, opens **Calendar**,
    presses the button there, and chooses **Allow** when Claude asks.
 3. An event is missing on an iPhone or a Mac: **Settings**, then **Calendar**, on the page has the
    steps. Apple Calendar shows the events only if the Google account is added there. Events that are in
