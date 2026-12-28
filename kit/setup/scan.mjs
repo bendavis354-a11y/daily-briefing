@@ -18,6 +18,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { days, inbox, oddDays, oddMail } from './invented.mjs';
 import { freshStart, workshop } from './practice.mjs';
+import { maker } from './new-person.mjs';
 import { tryCalendar } from './try-calendar.mjs';
 import { tryTasks } from './try-tasks.mjs';
 
@@ -144,10 +145,11 @@ async function look(browser, m, html, n) {
       }
       await check('the briefing');
       await press('who makes it, and the button for support', async () => {
-        const said = await page.locator('.made-by').allInnerTexts(), link = page.locator('#donate');
-        if (!m.maker) { if (said.length) throw new Error('it names someone where nobody is named'); return; }
-        if (!said[0].includes(m.maker.name)) throw new Error('the name is missing');
-        if (await link.getAttribute('href') !== m.maker.support || !await link.isVisible()) throw new Error('the button is missing');
+        // Unless a morning has its own maker, it is whoever setup/project.json names.
+        const own = maker(), by = m.maker || { name: own.MAKER, support: own.SUPPORT }, said = await page.locator('.made-by').allInnerTexts(), link = page.locator('#donate');
+        if (!by.name && !by.support) { if (said.length) throw new Error('it names someone where nobody is named'); return; }
+        if (!said[0].includes(by.name)) throw new Error('the name is missing');
+        if (by.support ? await link.getAttribute('href') !== by.support || !await link.isVisible() : await link.count()) throw new Error('the button is missing');
       });
       await press('opening and closing the stories', async () => {
         const bodies = page.locator('.story .inside:visible'), all = page.locator('#open-all');

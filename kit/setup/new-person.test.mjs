@@ -112,7 +112,7 @@ for (const { person, threePm } of people) {
   ok('the page has its introduction, a way to report a problem, and asks for nothing', () => {
     has(r.page, new RegExp(`Hello ${person.name}\\.`));
     has(r.page, /github\.com\/[\w.-]+\/[\w.-]+\/issues\/new/);
-    if (!settings.support) hasNot(r.page, /class="made-by"|id="donate"/);
+    if (!settings.support && !settings.maker) hasNot(r.page, /class="made-by"|id="donate"/);
   });
   ok('three in the afternoon is three where they live', () => assert.strictEqual(new Date(r.proposal.start).toISOString(), threePm));
   ok('the instructions name them, their mailbox and calendars, and leave no blank', () => {
