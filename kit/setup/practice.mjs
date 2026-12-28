@@ -210,7 +210,7 @@ export async function practiseWith(person, sources) {
     need(!out.digest.includes('Too old'), 'an old file is listed');
     if (sources.includes('mail')) lines();
     const cited = refs().filter(r => ['email', 'text', 'event', 'file'].includes(r.kind)).map(r => r.ref);
-    fs.writeFileSync(briefFile, JSON.stringify({ bottomLine: 'A practice day.', keyPoints: [], otherDevelopments: [], items: [{ id: 'practice', title: 'Practice', synopsis: 'A story that rests on everything there is.', account: me, status: 'action_required', priority: 3, development: 'Something happened.', action: 'Look at it', memory: 'Practice.', conversationKeys: [], sources: { development: cited }, steps: [{ id: 'look', text: 'Look at it', from: cited[0] }], trail: cited.map(from => ({ from, text: 'did something.' })) }] }));
+    fs.writeFileSync(briefFile, JSON.stringify({ bottomLine: 'A practice day.', keyPoints: [], otherDevelopments: [], projects: [{ id: 'practice-project', name: 'Practice project', why: 'All of it is practice.', parts: ['practice'], stands: 'Something happened in all of it.', sources: cited, waiting: [], dates: [] }], items: [{ id: 'practice', title: 'Practice', synopsis: 'A story that rests on everything there is.', account: me, status: 'action_required', priority: 3, development: 'Something happened.', action: 'Look at it', memory: 'Practice.', conversationKeys: [], sources: { development: cited }, steps: [{ id: 'look', text: 'Look at it', from: cited[0] }], trail: cited.map(from => ({ from, text: 'did something.' })) }] }));
     step();
     out.page = shop.page();
     only(words(out.page), 'the page');

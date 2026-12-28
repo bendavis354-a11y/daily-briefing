@@ -153,7 +153,7 @@ export function resolveProjects(brief, projects, evidence, links = [], { update 
   const threadKey = new Map();
   for (const [key, t] of Object.entries(threads)) for (const k of [key, ...(t.aliases || [])]) if (!threadKey.has(k)) threadKey.set(k, key);
   const linkOf = names => links.find(l => names.some(k => l.names.includes(k)))?.links;
-  const cite = (ref, at, kinds = ['email', 'text', 'event']) => {
+  const cite = (ref, at, kinds = ['email', 'text', 'event', 'file']) => {
     const r = refs[ref];
     if (r && kinds.includes(r.kind)) return r;
     errors.push(r ? `${at}: "${ref}" is a ${r.kind}, but this needs ${kinds.join(' or ')}` : `${at}: "${ref}" is not one of the names in the file you read`);
