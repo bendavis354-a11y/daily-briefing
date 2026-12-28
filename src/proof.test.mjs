@@ -116,7 +116,10 @@ check('the brief is watched: its proofs, its replies and the open invitations', 
   assert.deepStrictEqual(checkWatch(watch, evidence([])), []);
   const answer = { ...asked[0], messages: [...asked[0].messages, msg(`Ben <${ME}>`, FIRM, '2027-01-21T09:30', 'Paid today.')] };
   assert.strictEqual(checkWatch(watch, evidence([answer]))[0].how, 'You answered');
-  assert.deepStrictEqual(buildWatch(merge({ doneWhen: undefined }).brief, []), [], 'nothing to look for, nothing watched');
+  // A phone call leaves no trace, but he can still tick it, so the next run has to know of it.
+  const bare = buildWatch(merge({ doneWhen: undefined }).brief, []);
+  assert.deepStrictEqual(bare.map(w => [w.id, w.proof]), [['step:bill:pay', []]]);
+  assert.deepStrictEqual(checkWatch(bare, evidence([answer])), [], 'and nothing is taken for a sign of it');
 });
 check('an action that is already done cannot be asked for', () => {
   const paid = convo('<paid>', msg(FIRM, ME, '2027-01-19T09:00', 'Payment received: $4,499.00.'));

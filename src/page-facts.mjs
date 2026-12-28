@@ -159,7 +159,10 @@ export function buildActions(briefing, personal = '') {
   const cover = threads => { for (const t of threads) for (const k of [t.key, ...t.aliases]) coveredThreads.add(k); };
 
   const todos = sections.todos || [];
-  const open = todos.filter(t => t.status !== 'completed');
+  // What he ticked keeps its row, under "Done", where he can take the tick back.
+  const tickedByHand = t => t.status === 'completed' && t.completedBy === 'ben';
+  const open = todos.filter(t => t.status !== 'completed' || tickedByHand(t));
+  const reported = new Set((sections.finished || []).flatMap(f => f.tasks || []));
   const byStory = new Map();
   // A step taken from the newest message of a chat is what that chat's to-do asks.
   const answers = (step, t) => Boolean(step.thread) && [t.conversationKey, ...(t.aliases || [])].includes(step.thread) && step.asked >= ms(t.askedAt);
@@ -210,7 +213,7 @@ export function buildActions(briefing, personal = '') {
     };
   };
   for (const t of open) {
-    if (coveredTasks.has(t.id)) continue;
+    if (coveredTasks.has(t.id) || (tickedByHand(t) && reported.has(t.id))) continue;
     const thread = itemFor(t.conversationKey);
     const at = ms(t.askedAt || t.addedAt);
     const text = t.origin === 'imessage';
@@ -218,7 +221,7 @@ export function buildActions(briefing, personal = '') {
     const look = text
       ? { who: from || '', text: from ? `Answer ${from}’s text` : t.text, source: { kind: 'text', label: [t.context ? `“${clip(t.context, 110)}”` : '', at ? spokenWhen(at, now, { allDay: true }) : ''].filter(Boolean).join(' '), href: '' } }
       : mail(t, thread);
-    loose.push({ id: t.id, ...look, due: null, tasks: [], story: '', byReply: true, thread: t.conversationKey || '', aliases: [...(t.aliases || thread?.aliases || []), ...(from ? [`imsg:name:${from}`] : [])], quiet: quietReason(t, thread, now, mine), asked: at, high: t.priority === 'high', account: t.account || (text ? personal : ''), at });
+    loose.push({ id: t.id, ...look, due: null, tasks: [], story: '', byReply: true, thread: t.conversationKey || '', aliases: [...(t.aliases || thread?.aliases || []), ...(from ? [`imsg:name:${from}`] : [])], quiet: quietReason(t, thread, now, mine), asked: at, high: t.priority === 'high', account: t.account || (text ? personal : ''), at, ticked: tickedByHand(t) });
     if (t.conversationKey) cover([{ key: t.conversationKey, aliases: t.aliases || thread?.aliases || [] }]);
   }
   // Mail reported under "Good to know" is on the page already.
@@ -230,11 +233,13 @@ export function buildActions(briefing, personal = '') {
     if (i.status !== 'waiting_on_ben' || names.some(k => coveredThreads.has(k)) || (subject.length >= 8 && subjects.has(subject))) continue;
     subjects.add(subject);
     cover([{ key: i.conversationKey, aliases: i.aliases || [] }]);
-    loose.push({ id: `todo-${i.conversationKey}`, ...mail(i, i), due: null, tasks: [], story: '', byReply: true, thread: i.conversationKey, aliases: i.aliases || [], quiet: quietReason(i, i, now, mine), asked: ms(i.askedAt || i.date), high: false, account: i.account, at: ms(i.askedAt || i.date) });
+    loose.push({ id: `todo-${i.conversationKey}`, ...mail(i, i), due: null, tasks: [], story: '', byReply: true, thread: i.conversationKey, aliases: i.aliases || [], quiet: quietReason(i, i, now, mine), asked: ms(i.askedAt || i.date), high: false, account: i.account, at: ms(i.askedAt || i.date), ticked: (sections.ticked || []).some(x => names.includes(x.thread) && ms(x.at) >= ms(i.askedAt || i.date)) });
   }
   const aboutRow = (x, r) => x.task === r.id || (x.thread && [r.thread, ...r.aliases].includes(x.thread));
   const why = r => (brief?.asideTasks || []).find(x => aboutRow(x, r) && (!x.at || r.asked <= ms(x.at)))?.why ||
     (sections.setAside || []).find(x => aboutRow(x, r) && r.asked <= ms(x.at))?.why || r.quiet;
+  const ticked = loose.filter(r => r.ticked).sort((a, b) => b.at - a.at);
+  loose.splice(0, loose.length, ...loose.filter(r => !r.ticked));
   const aside = loose.filter(why).map(r => ({ ...r, why: why(r) })).sort((a, b) => b.at - a.at);
   loose.splice(0, loose.length, ...loose.filter(r => !why(r)).sort((a, b) => b.high - a.high || b.at - a.at));
 
@@ -257,15 +262,15 @@ export function buildActions(briefing, personal = '') {
   // Actions the last brief asked for, with what showed each was done.
   // An update leaves some of them on the page, ticked there.
   const finished = (sections.finished || []).filter(f => !rows.some(r => r.id === f.id));
-  const proven = finished.map(f => ({ account: f.account || personal, text: `${f.text}. ${f.how}${f.at ? `, ${spokenWhen(ms(f.at), now)}` : ''}.` }));
-  const doneForYou = [...proven, ...todos.filter(t => t.status === 'completed' && !finished.some(f => (f.tasks || []).includes(t.id))).map(t => {
+  const proven = finished.map(f => ({ account: f.account || personal, byHand: Boolean(f.byHand), text: `${f.text}. ${f.how}${f.at ? `, ${spokenWhen(ms(f.at), now)}` : ''}.` }));
+  const doneForYou = [...proven, ...todos.filter(t => t.status === 'completed' && !tickedByHand(t) && !finished.some(f => (f.tasks || []).includes(t.id))).map(t => {
     const thread = itemFor(t.conversationKey);
     const from = (String(t.text).match(/^Reply to iMessage from (.+)$/) || [])[1];
     const what = from ? `${from}’s text` : `${thread?.askedByName || t.askedBy || 'the email'}${t.subject ? ` about “${clip(noRe(t.subject), 70)}”` : ''}`;
     return { account: t.account || personal, text: `You answered ${what}${t.completedAt ? ` ${spokenWhen(ms(t.completedAt), now, { allDay: true })}` : ''}.` };
   })];
   const carriedOn = items.filter(i => i.status === 'thread_continued' && !(brief?.items || []).some(x => (x.conversationKeys || []).some(k => k === i.conversationKey || (i.aliases || []).includes(k))));
-  return { groups: sorted, aside, total: rows.length + loose.length, tasksByStory: byStory, doneForYou, carriedOn };
+  return { groups: sorted, aside, ticked, total: rows.length + loose.length, tasksByStory: byStory, doneForYou, carriedOn };
 }
 const dueSort = r => (r.due ? `${r.due.date}T${r.due.time || '24:00'}` : '9999');
 

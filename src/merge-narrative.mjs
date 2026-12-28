@@ -170,8 +170,9 @@ if (fs.existsSync(refsPath)) {
 /** Steps the scan has just shown to be done. Asking for them again would undo the tick. */
 function askedAgain(b, finished = []) {
   const lists = [...b.items.map((it, i) => [`items[${i}].steps`, it.id, it.kept ? [] : it.steps]), ['otherActions', 'other', b.otherActions]];
-  return lists.flatMap(([where, prefix, steps]) => (steps || []).filter(s => !s.checkedReply).flatMap((s, n) => {
-    const f = finished.find(x => x.id === `step:${prefix}:${s.id}`);
+  return lists.flatMap(([where, prefix, steps]) => (steps || []).flatMap((s, n) => {
+    const f = finished.find(x => x.id === `step:${prefix}:${s.id}` && (x.byHand || !s.checkedReply));
+    if (f?.byHand) return [`${where}[${n}]: Ben ticked "${s.id}" himself. Remove it; a new request needs a new id`];
     return f ? [`${where}[${n}]: "${s.id}" was asked for last time and is done (${f.how}). Remove it, give a new request a new id, or set "checkedReply": true if it is still open`] : [];
   }));
 }

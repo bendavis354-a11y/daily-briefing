@@ -127,6 +127,10 @@ need it.
 - "POSSIBLY ANSWERED" is a hint, not proof. Say so if you use it.
 - "Actions the last brief asked for" lists what is DONE. Do not ask for those again.
   "No sign yet" is not proof that he has not done it: he may have phoned.
+- BEN TICKED IT is his own word that a thing is done, though no mail shows it. Write the
+  story as it stands with that done, say "Ben marked this done" if it matters, and do not
+  ask for it again under any id. Only a message that came after the tick can reopen it.
+  BEN SAYS NOT DONE means a sign was wrong: the action is still open.
 
 BEFORE WRITING (do not output this part):
 - Select the 3–6 items that actually matter. Rank by stakes + momentum + what
@@ -175,8 +179,8 @@ The document carries an **Action items** checklist built from `sections.todos`.
 Open items are carried forward from `state.openTasks` on every run, so an item
 raised days ago keeps appearing until it is completed — it does not vanish when
 its source message ages out of the scan window. Completion happens two ways:
-Ben checks items off in the page (browser-side; the routine does not see it),
-and the pipeline **auto-completes** any item whose conversation shows Ben
+Ben checks items off in the page (the run reads those ticks if he shares them;
+`threads.md` then says BEN TICKED IT), and the pipeline **auto-completes** any item whose conversation shows Ben
 replied after the item was raised — the sent-mail scan is the evidence. Auto-
 completed items appear under "Recently completed" for one day, then purge.
 Do not re-list action items in `otherDevelopments`, and do not raise items for

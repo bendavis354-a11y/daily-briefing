@@ -10,7 +10,8 @@
   // ── ticks ───────────────────────────────────────────────────────────────────
   // Kept in this browser under the same name the current page uses, so a box
   // ticked on one stays ticked on the other. A tick settles what was asked up to
-  // that moment: if someone asks again later, the item comes back.
+  // that moment: if someone asks again later, the item comes back. Whatever is kept
+  // here can also be shared with his other devices; see the end of this file.
   var STORE = 'briefing.tasks.done.v1';
   function load() { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { return {}; } }
   function save(map) { try { localStorage.setItem(STORE, JSON.stringify(map)); } catch (e) {} }
@@ -51,8 +52,10 @@
   function remember(box, sign) {
     var map = auto(), old = Date.now() - 30 * 86400000;
     Object.keys(map).forEach(function (id) { if (!(map[id].on > old)) delete map[id]; });
-    if (sign) map[idsOf(box)[0]] = { sure: true, how: sign.how, at: sign.at, calendar: !!sign.calendar, on: Date.now() };
-    else delete map[idsOf(box)[0]];
+    idsOf(box).forEach(function (id) {
+      if (sign) map[id] = { sure: true, how: sign.how, at: sign.at, calendar: !!sign.calendar, on: Date.now() };
+      else delete map[id];
+    });
     try { localStorage.setItem(AUTO, JSON.stringify(map)); } catch (e) {}
   }
   function twins(box) { return all('.tick').filter(function (b) { return b.getAttribute('data-task-id') === box.getAttribute('data-task-id'); }); }
@@ -104,7 +107,7 @@
 
   // When every step of a story is done, so are the older to-dos it stands for.
   function settleStories(write) {
-    var map = load();
+    var map = load(), signs = auto();
     all('.story[data-yours]').forEach(function (story) {
       var boxes = all('.todo .tick', story);
       if (!boxes.length) return;
@@ -113,11 +116,16 @@
       story.classList.toggle('settled', done);
       story.querySelector('.turn').textContent = done ? 'Done' : 'Your turn';
       if (!write || done === was) return;
+      // Ticked by itself only if each of its steps was; else it is his doing.
+      var itself = done && boxes.every(function (b) { return signs[idsOf(b)[0]]; });
       (story.getAttribute('data-tasks') || '').split(' ').filter(Boolean).map(decodeURIComponent).forEach(function (id) {
         if (done) map[id] = new Date().toISOString(); else delete map[id];
+        if (itself) signs[id] = { sure: true, how: 'Its steps were done', at: map[id], on: Date.now() }; else delete signs[id];
       });
     });
-    if (write) save(map);
+    if (!write) return;
+    save(map);
+    try { localStorage.setItem(AUTO, JSON.stringify(signs)); } catch (e) {}
   }
   // Every task has its row on the task page; the side column repeats the first few.
   function isAside(row) {
@@ -142,13 +150,23 @@
       clearSign(box);
       setTick(box, box.checked);
     });
-    var at = Date.parse(load()[idsOf(box)[0]]) || 0;
-    if (at && at >= askedAt(box)) show(box, true);
   });
-  all('#task-list .tick').forEach(function (box) {
-    var sign = box.checked && auto()[idsOf(box)[0]];
-    if (sign) explain(box, sign);
-  });
+  /** Show every box as it is kept: when the page opens, and when another device changed something. */
+  function redraw() {
+    var map = load(), signs = auto();
+    all('.tick').forEach(function (box) {
+      var at = Date.parse(map[idsOf(box)[0]]) || 0;
+      show(box, !!at && at >= askedAt(box));
+    });
+    all('#task-list .tick').forEach(function (box) {
+      var sign = box.checked && signs[idsOf(box)[0]];
+      // He undid this on one device before another one saw the same sign and ticked it.
+      if (sign && refused(box, sign)) { remember(box, null); clearSign(box); setTick(box, false); }
+      else if (sign) { if (!box.sign || !box.sign.sure) explain(box, sign); }
+      else if (box.checked || (box.sign && box.sign.sure)) clearSign(box);
+    });
+    settleStories(false); hideAside(); count();
+  }
 
   // ── the task page ───────────────────────────────────────────────────────────
   // A dialog at #tasks, so the Back button closes it and it can be bookmarked.
@@ -372,8 +390,12 @@
     } finally { btn.disabled = false; }
   }
   byId('check').addEventListener('click', function () { check(false); });
-  setInterval(function () { if (!document.hidden) check(true); }, EVERY);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && Date.now() - lastLook > 60000) check(true); });
+  setInterval(function () { if (!document.hidden) { check(true); ticks.sync(); } }, EVERY);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { ticks.hurry(); return; }
+    if (Date.now() - lastLook > 60000) check(true);
+    if (ticks.stale(20000)) ticks.sync();
+  });
 
   // What was said on a story's threads after the briefing was written, put in the
   // story itself. The write-up above it cannot take it into account, and says so.
@@ -452,9 +474,49 @@
     say('Checked at ' + at + '. ' + (parts.length ? parts.join(', ') + '.' : 'Nothing has changed.'));
   }
 
-  settleStories(false);
+  // ── the same ticks on every device ──────────────────────────────────────────
+  // How they are shared is in sync.js. Here: when to look, and what the page says.
+  var share = byId('sync'), setup = byId('sync-setup'), opener = byId('sync-open');
+  var SAYS = {
+    off: ['Ticks stay on this device, so other devices and the next briefing do not know about them.', 'Make my ticks count everywhere'],
+    on: ['Your ticks are saved for all your devices and the next briefing.'], saving: ['Saving your ticks…'],
+    failed: ['Your ticks could not be saved just now. They are safe on this device and will be sent as soon as it works.'],
+    expired: ['The key that saves your ticks has run out. They stay on this device until you make a new one.', 'Make a new key']
+  };
+  function openSetup(open) { setup.hidden = !open; opener.setAttribute('aria-expanded', String(open)); }
+  var ticks = makeTickSync({
+    repo: share.getAttribute('data-repo'), title: share.getAttribute('data-title'),
+    fetch: function (url, options) { return fetch(url, options); }, crypto: crypto,
+    // Looked up each time: a browser that keeps nothing refuses at the first touch.
+    storage: { getItem: function (k) { return localStorage.getItem(k); }, setItem: function (k, v) { localStorage.setItem(k, v); } },
+    now: function () { return Date.now(); },
+    password: function () { try { return sessionStorage.getItem('briefing.key'); } catch (e) { return null; } },
+    changed: function () { redraw(); drawSteps(); hideDropped(); },
+    tell: function (state) {
+      share.hidden = !SAYS[state];
+      if (!SAYS[state]) return;
+      byId('sync-says').textContent = SAYS[state][0];
+      opener.textContent = SAYS[state][1] || '';
+      opener.hidden = !SAYS[state][1];
+      if (state === 'on') openSetup(false);
+    }
+  });
+  opener.addEventListener('click', function () { openSetup(setup.hidden); });
+  byId('sync-save').addEventListener('click', function () {
+    var field = byId('sync-key'), button = byId('sync-save'), wrong = byId('sync-wrong');
+    button.disabled = true; wrong.textContent = '';
+    ticks.setUp(field.value).then(function (problem) {
+      button.disabled = false; wrong.textContent = problem;
+      if (problem) { field.focus(); return; }
+      field.value = '';
+    });
+  });
+  // Whatever was pressed, compare what is kept with what was sent.
+  ['click', 'change'].forEach(function (kind) { document.addEventListener(kind, function () { setTimeout(ticks.touched, 50); }); });
+
+  redraw();
   try { settle(JSON.parse(document.body.getAttribute('data-signs')), {}); } catch (e) {}
-  count();
   follow();
   check(true);
+  ticks.sync();
 })();

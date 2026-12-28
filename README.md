@@ -106,7 +106,7 @@ published as `classic.html`. All use the same password.
   if it asks Ben something; the rest go to "Set aside" with the reason.
 - The task page is a full-screen dialog at `#tasks`: search, sort by due date, age,
   person or type, filter by type and account, and the tabs To do, Done and Set aside. He
-  can move a task between them. That is kept in the browser, like the ticks.
+  can move a task between them. That is kept with the ticks.
 - `src/render-stories.mjs` and `src/page/` draw the page. If it fails to build,
   the classic page is published at `index.html` instead.
 
@@ -141,7 +141,26 @@ request, and the memory keeps the list until the next brief.
 - The daily run looks again, and only it can read his personal mail and calendar.
 - A clear sign ticks the box and says why, with Undo. A weaker one asks "Looks done?".
   Nothing seen means nothing: a phone call leaves no trace here.
-- Ticks and undos are kept in the browser, so each device has its own.
+- Ticks and undos are kept in the browser, so each device has its own, unless he shares
+  them as described next.
+
+### The same ticks everywhere
+
+Optional. Under Tasks, "Make my ticks count everywhere" walks him through making one
+GitHub key and pasting it, once, on one device. From then on:
+
+- `src/page/sync.js` keeps his ticks, undos, moves and checklists in the text of one
+  locked GitHub issue of this repository, encrypted with the briefing's password. The
+  key is in the same encrypted text, so his other devices need only the password.
+- The key can write issues of this repository and nothing else. It lasts a year; the
+  page says when it has run out. Deleting it on GitHub stops the sharing at once.
+- `src/ticks.mjs` reads the issue at the start of every run, before anything is written.
+  A tick of his closes the action and the to-do behind it, and the merge step refuses to
+  ask again. An "Undo" keeps open what was ticked for him by mistake. If the issue cannot
+  be read, the run uses the ticks it read last and prints a `WARN` line.
+- The later change wins, entry by entry, so two devices without a connection do not
+  overwrite each other. Entries are kept for 45 days.
+- With a new password, he sets it up once more. Close the old issue.
 
 To see what a refresh would find, without publishing it:
 `node src/refresh-status.mjs --dry-run /tmp/facts.json`

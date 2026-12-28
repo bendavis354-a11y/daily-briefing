@@ -129,7 +129,8 @@ for (const t of updateData.todos || []) {
   const id = t.id || `task-${t.account || ''}-${t.text || ''}`;
   let prior = tasksById.get(id);
   // A new message on a thread Ben had answered is a new ask, not the old one.
-  if (prior?.status === 'completed' && t.status !== 'completed' && t.askedAt > (prior.completedAt || '')) prior = undefined;
+  // Nor does it stay closed if he took his tick back, or said a sign was wrong.
+  if (prior?.status === 'completed' && t.status !== 'completed' && (t.askedAt > (prior.completedAt || '') || prior.completedBy === 'ben' || t.notDone)) prior = undefined;
   tasksById.set(id, {
     id,
     text: t.text || prior?.text || '',
@@ -186,6 +187,8 @@ const updatedState = {
   openTasks,
   setAside: [...setAside.values()],
   patterns,
+  // As they were last read, for a run that cannot reach them.
+  ticks: updateData.ticks || currentState.ticks || {},
   // The newest brief's actions replace the last one's. With no brief, keep looking.
   watch: updateData.watch || currentState.watch || [],
   // The finished brief and the calendar it was written on, for an update to build on.

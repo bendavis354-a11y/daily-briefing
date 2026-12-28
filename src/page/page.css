@@ -138,6 +138,16 @@ input[type="datetime-local"] { min-height: 40px; padding: 0 10px; border: 1px so
 .empty { font-size: 18px; padding: 18px 0 36px; }
 footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--hair); font-size: 15px; color: var(--muted); }
 
+/* Sharing ticks between devices: one line, and the steps when he asks for them. */
+#sync { margin-top: 14px; }
+#sync-setup { margin-top: 8px; padding: 16px; border-radius: 6px; background: var(--action); font-size: 16px; }
+#sync-setup ol { margin: 12px 0; padding-left: 22px; display: flex; flex-direction: column; gap: 14px; }
+#sync-setup li::marker { font-weight: 700; }
+#sync-setup .kit-btn { border: 0; margin-top: 8px; text-decoration: none; }
+#sync-key { display: block; width: 100%; height: 44px; margin-top: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); font: inherit; font-size: 16px; }
+.sync-wrong { margin-top: 8px; font-weight: 600; color: #8A3B12; }
+.sync-wrong:empty { display: none; }
+
 /* The task page covers the whole screen, on a phone and on a desk. */
 .newer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 12px 18px; border-left: 4px solid var(--gold); border-radius: 6px; background: #fff; font-weight: 600; }
 .newer .kit-btn { border: 0; }

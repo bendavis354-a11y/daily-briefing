@@ -22,6 +22,7 @@ import { benResponseTo, listCalendars, listEvents, loadConnectorEvents } from '.
 import { checkWatch, gatherEvidence } from './proof.mjs';
 import { scheduleFor } from './run-kind.mjs';
 import { buildUpdate } from './update-digest.mjs';
+import { applyTicks, loadTicks, readTicks, tickedThreads } from './ticks.mjs';
 
 // ── STEP 1: Dates ─────────────────────────────────────────────────────────────
 const TZ = 'America/New_York';
@@ -835,13 +836,19 @@ const watched = assistantState.watch || [];
 const proven = new Map(checkWatch(watched, gatherEvidence({
   conversations, texts: imessageStatus === 'fresh' ? imessageData.messages || [] : [], events: upcoming, calendars: [...calendarsRead], now
 })).map(d => [d.id, d]));
-const lastActions = watched.map(w => ({ id: w.id, text: w.text, account: w.account, tasks: w.tasks || [], done: proven.get(w.id) || null }));
+const lastActions = watched.map(w => ({ id: w.id, text: w.text, account: w.account, tasks: w.tasks || [], asked: w.asked ?? w.since ?? 0, done: proven.get(w.id) || null }));
+// What he ticked himself, on whichever device. It is the only sign of a phone call.
+const saved = loadTicks(assistantState.ticks);
+if (saved.status === 'failed') console.warn(`WARN his ticks could not be read, so the last ones known are used: ${saved.error}`);
+const ticks = readTicks(saved.log);
+applyTicks(ticks, { actions: lastActions, tasks: merged });
+console.log(saved.status === 'off' ? 'Ticks: he keeps them on his own devices' : `Ticks: ${ticks.ticked.size} known, ${lastActions.filter(a => a.done?.byHand).length} on actions of the last brief`);
 for (const a of lastActions.filter(x => x.done?.sure)) {
   for (const t of merged) {
     if (!a.tasks.includes(t.id) || t.status === 'completed') continue;
     // A question asked after the proof is a new one.
     if (Date.parse(t.askedAt || '') > a.done.at) continue;
-    Object.assign(t, { status: 'completed', completedAt: isoOf(a.done.at), completedBy: 'proof', detectedAt: now.toISOString() });
+    Object.assign(t, { status: 'completed', completedAt: isoOf(a.done.at), completedBy: a.done.byHand ? 'ben' : 'proof', detectedAt: a.done.byHand ? isoOf(a.done.at) : now.toISOString() });
   }
 }
 console.log(`Actions from the last brief: ${lastActions.length} watched, ${lastActions.filter(a => a.done?.sure).length} done, ${lastActions.filter(a => a.done && !a.done.sure).length} to confirm`);
@@ -871,13 +878,20 @@ const freshTexts = imessageStatus === 'fresh' ? imessageData.messages || [] : []
 // The week comes first and keeps its names; what is further off can be cited too.
 const laterEvents = upcoming.filter(e => !weekEvents.some(x => eventKey(x) === eventKey(e))).sort((a, b) => String(a.start).localeCompare(String(b.start)));
 const cite = buildRefs({ conversations, texts: freshTexts, events: [...weekEvents, ...laterEvents], tasks: todos, benEmails });
+const chats = groupTexts(freshTexts);
+const byHand = tickedThreads(ticks, conversations, chats);
 // An update is a small change to a briefing, not the briefing he last read.
 const lastBriefAt = Math.max(0, ...(assistantState.recentRuns || []).filter(r => r.kind !== 'update').map(r => Date.parse(r.completedAt) || 0));
 fs.writeFileSync('/tmp/threads.md', buildDigest(conversations, {
-  storylines: assistantState.storylines, lastBriefAt, now, invitations, lastActions,
-  cite: { ...cite, chats: groupTexts(freshTexts), events: weekEvents, later: laterEvents, tasks: todos }
+  storylines: assistantState.storylines, lastBriefAt, now, invitations, lastActions, ticked: byHand,
+  onPage: {
+    ticked: todos.filter(t => t.completedBy === 'ben'), notDone: todos.filter(t => t.notDone),
+    aside: todos.filter(t => ticks.moved.get(t.id)?.aside && ticks.moved.get(t.id).at >= (Date.parse(t.askedAt || '') || 0)),
+    back: todos.filter(t => ticks.moved.get(t.id)?.aside === false)
+  },
+  cite: { ...cite, chats, events: weekEvents, later: laterEvents, tasks: todos }
 }));
-fs.writeFileSync('/tmp/refs.json', JSON.stringify({ now: now.toISOString(), refs: cite.refs, threads: cite.threads, mine: benEmails }));
+fs.writeFileSync('/tmp/refs.json', JSON.stringify({ now: now.toISOString(), refs: cite.refs, threads: cite.threads, mine: benEmails, ticked: Object.fromEntries(byHand) }));
 fs.writeFileSync('/tmp/ben-answers.json', JSON.stringify(answerIndex(conversations)));
 // What merge-narrative checks a proposed action against: the event it corrects,
 // the page it opens, the number it rings.
@@ -950,7 +964,9 @@ const briefing = {
     suggestedReplies: trimmedReplies,
     todos,
     // Asked for by the last brief and now shown to be done, each with what shows it.
-    finished: lastActions.filter(a => a.done?.sure).map(({ done, ...a }) => ({ ...a, how: done.how, at: done.calendar ? '' : isoOf(done.at) })),
+    finished: lastActions.filter(a => a.done?.sure).map(({ done, ...a }) => ({ ...a, how: done.how, byHand: Boolean(done.byHand), at: done.calendar ? '' : isoOf(done.at) })),
+    // Threads he ticked himself. They keep their row, where he can take the tick back.
+    ticked: [...byHand].map(([thread, at]) => ({ thread, at: isoOf(at) })),
     // Threads set aside earlier, with the reason, so they are not listed as waiting.
     setAside: setAside.filter(a => a.thread),
     // The same signs as the refresh publishes, for the actions an update leaves on the page.
@@ -999,6 +1015,7 @@ console.log('State payload written to /tmp/briefing-state-full.json');
 fs.writeFileSync('/tmp/briefing-state-update.json', JSON.stringify({
   conversations: statePayload.conversations,
   todos,
+  ticks: saved.log,
   replyObservations
 }, null, 2));
 console.log('State update payload written to /tmp/briefing-state-update.json');

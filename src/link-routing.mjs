@@ -126,8 +126,12 @@ function hideDropped() {
   });
   var none = document.getElementById('prop-none'); if (none) none.hidden = left > 0;
 }
+function drawSteps() {
+  var s = readStore(STEP_STORE);
+  document.querySelectorAll('[data-step]').forEach(function (box) { box.checked = Boolean(s[box.getAttribute('data-step')]); });
+}
+drawSteps();
 document.querySelectorAll('[data-step]').forEach(function (box) {
-  box.checked = Boolean(readStore(STEP_STORE)[box.getAttribute('data-step')]);
   box.addEventListener('change', function () {
     var s = readStore(STEP_STORE), k = box.getAttribute('data-step');
     if (box.checked) s[k] = Date.now(); else delete s[k];

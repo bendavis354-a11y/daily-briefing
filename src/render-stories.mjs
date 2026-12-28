@@ -23,6 +23,7 @@ import { kitCss, kitParts } from './action-kit.mjs';
 import { gmailThreadUrl, openAs } from './home-account.mjs';
 import { linkRoutingJs } from './link-routing.mjs';
 import { buildActions, buildWeek, calendarForm, clip, dueWords, freshness, gaps, isYours, orderStories, storyOf } from './page-facts.mjs';
+import { TICKS } from './ticks.mjs';
 import { clock, clockAt, localDate, localTime, longDay, monthDay, spokenWhen } from './when.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -111,8 +112,8 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     </div></div></div>
   <div class="wrap task-body">
     <p class="small" id="task-note"></p>
-    <ul id="task-list">${actions.groups.flatMap(g => g.rows.map(r => task(r, g.name))).join('')}${actions.aside.map(r => task(r, 'When you can', r.why)).join('')}</ul>
-    <div class="know-list small" id="task-proven" hidden>${actions.doneForYou.map(d => `<p${owner(d.account)}><b>Done for you:</b> ${esc(d.text)}</p>`).join('')}</div>
+    <ul id="task-list">${actions.groups.flatMap(g => g.rows.map(r => task(r, g.name))).join('')}${actions.aside.map(r => task(r, 'When you can', r.why)).join('')}${actions.ticked.map(r => task(r, 'When you can')).join('')}</ul>
+    <div class="know-list small" id="task-proven" hidden>${actions.doneForYou.map(d => `<p${owner(d.account)}><b>${d.byHand ? 'Done' : 'Done for you'}:</b> ${esc(d.text)}</p>`).join('')}</div>
     <p id="task-none" hidden></p>
   </div>
 </dialog>`;
@@ -124,6 +125,26 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     room -= rows.length;
     if (rows.length) first.push({ name: g.name, rows });
   }
+  // Optional, so it is one line until he asks for it (page/sync.js).
+  const [repoOwner, repoName] = TICKS.repo.split('/');
+  const keyForm = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({ name: 'Briefing ticks', description: 'Lets the daily briefing save which boxes are ticked. It can write issues and nothing else.', target_name: repoOwner, expires_in: '366', issues: 'write' })}`;
+  const syncPart = `
+      <div id="sync" data-repo="${esc(TICKS.repo)}" data-title="${esc(TICKS.title)}" hidden>
+        <p class="small"><span id="sync-says" role="status"></span> <button type="button" class="link-btn" id="sync-open" aria-expanded="false" aria-controls="sync-setup"></button></p>
+        <div id="sync-setup" hidden>
+          <p>You do this once, on one device. A computer is easiest. It takes about three minutes.</p>
+          <ol>
+            <li><p>Press this button. GitHub opens in a new tab, mostly filled in. Sign in if it asks.</p>${ext(keyForm, 'Open GitHub', 'kit-btn')}</li>
+            <li><p>Find <b>Repository access</b>. Choose <b>Only select repositories</b>, then pick <b>${esc(repoName)}</b> from the list.</p></li>
+            <li><p>Scroll to the bottom and press the green <b>Generate token</b> button. If it asks again, press it again.</p></li>
+            <li><p>GitHub shows one long line that starts with <b>github_pat_</b>. Copy it.</p></li>
+            <li><p><label for="sync-key">Come back here and paste it:</label></p>
+              <input type="password" id="sync-key" autocomplete="off" spellcheck="false" placeholder="github_pat_…"><button type="button" class="kit-btn" id="sync-save">Save</button>
+              <p class="sync-wrong" id="sync-wrong" role="alert"></p></li>
+          </ol>
+          <p class="small">The key can only save your ticks. It cannot read your mail or change the briefing. Do not send it to anyone.</p>
+        </div>
+      </div>`;
   const actionList = `
     <section class="rule">
       <h2>Tasks, <span class="open-count">${actions.total}</span> open</h2>
@@ -131,6 +152,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
       ${first.map(g => `<div class="group" data-holds=".row"><h3>${esc(g.name)}</h3><ul>${g.rows.map(r => row(r, g.name)).join('')}</ul></div>`).join('')}
       ${!actions.total ? '<p class="know-list">Nothing is waiting on you.</p>' : ''}
       <button type="button" class="open-tasks">Open the task page</button>
+      ${syncPart}
     </section>`;
 
   // ── stories ────────────────────────────────────────────────────────────────
@@ -279,7 +301,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
 ${kitCss()}
 ${asset('page/page.css')}</style>
 </head>
-<body data-written="${esc(meta.generatedAt)}" data-date="${esc(today)}" data-schedule="${esc(schedule || '')}" data-signs="${esc(JSON.stringify(sections.signs || []))}">
+<body data-written="${esc(meta.generatedAt)}" data-date="${esc(today)}" data-schedule="${esc(schedule || '')}" data-signs="${esc(JSON.stringify((sections.signs || []).filter(s => !s.byHand)))}">
 <header><div class="wrap">
   <div class="bar"><div><span class="name">Daily briefing</span><span class="date">${esc(longDay(today))}</span></div>
     <div><span class="small" id="state" role="status">${meta.kind === 'update' ? 'Updated' : 'Written'} at ${esc(clockAt(Date.parse(meta.generatedAt)))}</span><button type="button" class="check open-tasks">Tasks (<span class="open-count">${actions.total}</span>)</button><button type="button" class="check" id="check">Check for updates</button></div></div>
@@ -303,7 +325,8 @@ ${asset('page/page.css')}</style>
   <footer>${esc(freshness(page))} Nothing is sent or scheduled for you.<p id="link-pref" hidden></p></footer>
 </main>
 ${taskPage}
-<script>${asset('page/page.js')}</script>
+<script>${asset('page/sync.js')}
+${asset('page/page.js')}</script>
 <script>${linkRoutingJs(personal).replaceAll('</', '<\\/')}</script>
 </body>
 </html>`;

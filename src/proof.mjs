@@ -208,8 +208,9 @@ export function checkWatch(watch, evidence) {
 export const needsCalendar = watch => (watch || []).some(w => (w.proof || []).some(p => p.kind === 'event'));
 
 /**
- * What to keep watching until the next brief: each of its steps that has a
- * proof, and every invitation still unanswered.
+ * What to keep watching until the next brief: each of its steps and every invitation
+ * still unanswered. A step nothing could prove is kept too, since he may tick it.
+ * `asked` is the moment the page counts a tick from.
  */
 export function buildWatch(brief, invitations = [], now = new Date()) {
   const briefedAt = now.getTime();
@@ -218,11 +219,11 @@ export function buildWatch(brief, invitations = [], now = new Date()) {
     ...(brief?.extraSteps || [])
   ];
   const watch = steps.map(s => ({
-    id: s.id, text: s.text, account: s.account || '', tasks: s.tasks || [], since: s.since || 0, briefedAt: s.briefedAt || briefedAt,
+    id: s.id, text: s.text, account: s.account || '', tasks: s.tasks || [], asked: s.event ? 0 : s.asked || 0, since: s.since || 0, briefedAt: s.briefedAt || briefedAt,
     proof: [...(s.byReply && s.thread ? [{ kind: 'reply', names: [...new Set([s.thread, ...(s.aliases || [])])] }] : []), ...(s.proof || [])]
   }));
   for (const e of invitations) {
     watch.push({ id: `invite:${eventKey(e)}`, text: `Answer the invite: ${titleOf(e)}`, account: e.openAccount || e.calendarId || '', tasks: [], since: 0, briefedAt, proof: [{ kind: 'event', state: 'answered', title: titleOf(e), start: e.start, calendarId: e.calendarId || '' }] });
   }
-  return watch.filter(w => w.proof.length);
+  return watch;
 }

@@ -22,7 +22,8 @@ import { encryptState } from '../../src/state-store.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-export function rehearse({ write = brief, texts: sent = texts, later = false, update = null } = {}) {
+/** `ticks` is what he ticked by hand after the briefing was written, as the page stores it. */
+export function rehearse({ write = brief, texts: sent = texts, later = false, update = null, ticks = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rehearsal-'));
   const at = (...p) => path.join(dir, ...p);
   for (const d of ['src', 'schemas', 'examples', 'assets']) fs.cpSync(path.join(repo, d), at(d), { recursive: true });
@@ -40,10 +41,10 @@ export function rehearse({ write = brief, texts: sent = texts, later = false, up
     PATH: process.env.PATH, HOME: dir, GOOGLE_OAUTH_CLIENT_ID: 'made-up', GOOGLE_OAUTH_CLIENT_SECRET: 'made-up', HS_TOKEN: HS, BD_TOKEN: BD,
     GMAIL_ACCOUNTS_JSON: JSON.stringify([{ email: HS, label: 'Heartspring', type: 'Business', refreshTokenEnv: 'HS_TOKEN' }, { email: BD, label: 'Biodynamics', type: 'Board', refreshTokenEnv: 'BD_TOKEN' }, { email: ME, label: 'Personal', type: 'Personal', auth: 'connector' }]),
     CONNECTOR_MESSAGES_FILE: at('tmp', 'mail'), CONNECTOR_EVENTS_FILE: save('calendar.json', { summary: ME, events: calendars[ME] }),
-    CONNECTOR_STATE_FILE: save('state.json', state), IMESSAGE_EXPORT_FILE: save('texts.json', sent)
+    CONNECTOR_STATE_FILE: save('state.json', state), IMESSAGE_EXPORT_FILE: save('texts.json', sent), TICKS_FILE: save('ticks.json', {})
   };
   // What he does after the briefing is written: the same scripts, on a later clock.
-  const setLater = (now, more) => Object.assign(env, { REHEARSAL_NOW: now, IMESSAGE_EXPORT_FILE: save('texts.json', eveningTexts), CONNECTOR_EVENTS_FILE: save('calendar.json', { summary: ME, events: laterCalendars[ME] }), ...more });
+  const setLater = (now, more) => Object.assign(env, { REHEARSAL_NOW: now, TICKS_FILE: save('ticks.json', ticks), IMESSAGE_EXPORT_FILE: save('texts.json', eveningTexts), CONNECTOR_EVENTS_FILE: save('calendar.json', { summary: ME, events: laterCalendars[ME] }), ...more });
   const step = (script, ...args) => execFileSync(process.execPath, ['--import', at('examples/rehearsal/stand-ins.mjs'), at('src', script), ...args], { cwd: dir, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
   const log = step('run-full-briefing.mjs');

@@ -75,7 +75,9 @@ word for word, with its sources.
 - Short names (e12, t3, c2, k4) are those in `/tmp/update.md`. Yesterday's mean
   something else today.
 - If nothing new matters but the file lists actions as DONE, write `{}` with whatever
-  `unaffected` needs: publishing it ticks them. If nothing matters and nothing is done,
+  `unaffected` needs: publishing it ticks them. BEN TICKED IT is different: the page
+  shows his own ticks already. Rewrite the bottom line or a story that still asks for the
+  thing, never ask for it again, and do not publish for his tick alone. If nothing matters and nothing is done,
   stop.
 
 ## 4. Merge, build and publish
