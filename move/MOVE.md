@@ -55,13 +55,13 @@ Then attach it with `add_repo` (access `push`). Check that it is public and that
 
 ```bash
 mkdir pickup && cd pickup && git init -q
-git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing 1cbbdf68c090ec20257bfbd2b0e0d7350227a48e
+git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing cadd285d32340f9e858a75bdcf343ae0194d8baa
 git checkout -q FETCH_HEAD
 ```
 
 If that is refused, attach that project with `add_repo` (access `read`) and fetch it again. If
 that fails too, ask me to open
-https://github.com/bendavis354-a11y/daily-briefing/archive/1cbbdf68c090ec20257bfbd2b0e0d7350227a48e.zip ,
+https://github.com/bendavis354-a11y/daily-briefing/archive/cadd285d32340f9e858a75bdcf343ae0194d8baa.zip ,
 which downloads one file, and to drop that file into this conversation.
 
 Copy everything inside its `kit` folder, hidden files included, to the top of my new
@@ -91,21 +91,23 @@ its address in `setup/project.json` as `"page"`, commit and push.
 
 Ask me these three things together. All are optional, and I can give them later:
 
-1. **A link for donations.** People then see a small, friendly question at the bottom of their
-   briefing: not in the first two weeks, then at most every two months, never again if they say so. If
-   I have no such page yet, tell me how to make one: open https://ko-fi.com , sign up, connect my own
+1. **The line at the foot of the page.** Every briefing ends with "This briefing is made by", then my
+   line in large letters, and the Donate button under it. It can be a name or something like
+   "Ana's son Robin". Say that everyone who gets the briefing, and anyone who looks into the public
+   project, can read it.
+2. **A link for donations**, for that button. It is always there and never asks in any other way. If I
+   have no such page yet, tell me how to make one: open https://ko-fi.com , sign up, connect my own
    PayPal or Stripe, and turn on monthly support. The money goes straight to me. Then I copy the
    address of my page, like `https://ko-fi.com/myname`, and give it to you.
-2. **The name to sign with**: my own, or a name I work under. It stands under that question, and in
-   the notice that says who made this and that it is not to be copied or sold. Anyone can read it there.
 3. **A mail address for private feedback.** Say that anyone can read it in the public project, so
    it should not be one I want to keep to myself. Without it, feedback goes to the public list.
 
-Put them in `setup/project.json` as `support`, `maker` and `contact`, on a branch. Put the name in the
-first sentence of `LICENSE.md` too, in place of "the maker of this briefing kit". Run `npm test`, show
-me a picture of the question from an invented briefing, and send it out as
-`.claude/skills/send-to-everyone/SKILL.md` says. Nobody has a briefing yet, so send it to everyone at
-once. If I answer later, do it then.
+Put them in `setup/project.json` as `maker`, `support` and `contact`, on a branch. Then ask which name
+goes into the notice that says who owns this and that it is not to be copied or sold. That should be my
+real name or my business's, and everyone can read it too. It takes the place of "the maker of this
+briefing kit" in the first sentence of `LICENSE.md`. Run `npm test`, show me a picture of the foot of an
+invented briefing, and send it out as `.claude/skills/send-to-everyone/SKILL.md` says. Nobody has a
+briefing yet, so send it to everyone at once. If I answer later, do it then.
 
 ## 6. Switch on the bug finder
 
@@ -137,9 +139,10 @@ In a few short lines:
 
 Only if I moved the kit earlier. Look in my repository which version I have:
 
-- `LICENSE.md` is there: I have the newest. Leave everything alone and say so.
-- `template/src/page/filter.js` is there, but not that file: `HAVE` below is `5126b34d23213125920cc7d8e6cdfc4b5de7128d`.
-- `template/src/page/calendar.js` is there, but neither of those: `HAVE` is `c1d83e41d66153f37c79d474f5ea92ef9e4f8692`.
+- `template/src/page/sync.js` is there: I have the newest. Leave everything alone and say so.
+- `LICENSE.md` is there, but not that file: `HAVE` below is `1cbbdf68c090ec20257bfbd2b0e0d7350227a48e`.
+- `template/src/page/filter.js` is there, but neither of those: `HAVE` is `5126b34d23213125920cc7d8e6cdfc4b5de7128d`.
+- `template/src/page/calendar.js` is there, but none of those: `HAVE` is `c1d83e41d66153f37c79d474f5ea92ef9e4f8692`.
 - `setup/scan.mjs` is there, but none of those: `HAVE` is `948f28257e3503754729589d5e853f895a558c3d`.
 - none of them is there: `HAVE` is `49bb0b015e34511a347472f00295ab3065d1355e`.
 
@@ -148,15 +151,19 @@ In a new folder outside my repository:
 ```bash
 mkdir newest && cd newest && git init -q
 git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing HAVE
-git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing 1cbbdf68c090ec20257bfbd2b0e0d7350227a48e
-git diff --binary HAVE 1cbbdf68c090ec20257bfbd2b0e0d7350227a48e -- kit ':!kit/setup/START.md' ':!kit/setup/project.json' > ../newest.patch
+git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing cadd285d32340f9e858a75bdcf343ae0194d8baa
+git diff --binary HAVE cadd285d32340f9e858a75bdcf343ae0194d8baa -- kit ':!kit/setup/START.md' ':!kit/setup/project.json' > ../newest.patch
 ```
 
 Then in my repository, on a new branch: `git apply --3way -p2 /full/path/to/newest.patch`. It keeps
 what I changed myself. If both changed the same place, keep what mine was meant to do. If
 `setup/project.json` has no `maker`, `support` and `contact`, add them, each `""`. Leave the rest of it as it is.
-If it has a `maker`, put that name in the first sentence of `LICENSE.md`; if not, ask me for the name, and say that anyone can read it there. Then `npm install`, `npm run page`, `npm test` and `npm run scan` must all pass. Send it as
+If the first sentence of `LICENSE.md` names nobody yet, step 5 asks me for that name. Then `npm install`, `npm run page`, `npm test` and `npm run scan` must all pass. Send it as
 `.claude/skills/send-to-everyone/SKILL.md` says, to me first if someone else already has a briefing.
+
+If `sync.js` was not there before: whoever already has a briefing gets the tasks and projects with the update. Only photos need
+one more step. Tell me to pass this on: open https://claude.ai/code , choose `daily-briefing`, and write "I cannot add a
+photo". Their Claude then switches it on.
 
 If `calendar.js` was not there before: whoever already has a briefing gets the calendar page with the update, but the page may not use their
 Google Calendar yet. Tell me to pass this on: open https://claude.ai/code , choose `daily-briefing`, and write
