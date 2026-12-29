@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { HEALTH_FILE, isPublic, repository } from './health.mjs';
 import { loadImessageExport } from './imessage-store.mjs';
 import { loadBoxes } from './mailboxes.mjs';
+import { namesMissing } from './names.mjs';
 import { accounts, person, reads, sources, version } from './person.mjs';
 import { SOURCES } from './sources.mjs';
 import { STATE_BRANCH, STATE_FILE, decryptState } from './state-store.mjs';
@@ -58,7 +59,11 @@ function main() {
   add('OK', `It may read: ${SOURCES.filter(s => sources.includes(s.id)).map(s => s.name).join(', ')}. Everything else is refused.`);
   if (reads('texts')) {
     const { status, data } = loadImessageExport();
-    if (status === 'fresh') add('OK', `The Mac last sent texts on ${when(data.exportedAt)}.`);
+    if (status === 'fresh') {
+      add('OK', `The Mac last sent texts on ${when(data.exportedAt)}.`);
+      const n = data.names, missing = namesMissing(n);
+      if (n?.people) add(missing ? 'TO DO' : 'OK', `The Mac found names for ${n.named} of ${n.people} people who texted${missing ? `${{ closed: ', because it may not look in Contacts', empty: ', because nobody is in Contacts on that Mac' }[missing] || ''}: see "Numbers instead of names" in prompts/help.md` : ''}.`);
+    }
     else if (status === 'error') add('FIX', 'The texts from the Mac cannot be opened: see "Text messages" in prompts/help.md.');
     else add('TO DO', `${data ? `The Mac has not sent texts since ${when(data.exportedAt)}` : 'The Mac has not sent any texts yet'}: see "Text messages" in prompts/help.md.`);
   }

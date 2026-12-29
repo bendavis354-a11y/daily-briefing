@@ -154,11 +154,11 @@ export function buildDigest(conversations, { storylines = {}, lastBriefAt = 0, n
 }
 
 /** Texts, the week's calendar and the open action items, each with its short name. */
-function otherSources({ tagOf, refs, chats = [], events = [], later = [], tasks = [], files = [], reads = () => true }, tickOn) {
+function otherSources({ tagOf, refs, chats = [], events = [], later = [], tasks = [], files = [], reads = () => true, about = () => '' }, tickOn) {
   const out = [];
   if (reads('texts')) out.push('', `## Texts (${chats.length} chats)`, '');
   for (const chat of chats) {
-    out.push(`### ${chat.name}`, `key: ${chat.key}${chat.people > 1 ? ` | group of ${chat.people + 1}` : ''}${tickOn(chat.key)}`);
+    out.push(`### ${chat.name}`, `key: ${chat.key}${chat.people > 1 ? ` | group of ${chat.people + 1}` : ''}${about(chat)}${tickOn(chat.key)}`);
     if (chat.messages.length > 15) out.push(`(${chat.messages.length - 15} earlier texts not shown)`);
     for (const m of chat.messages.slice(-15)) {
       out.push(`- [${tagOf(m)}] ${fmt(Date.parse(m.date))} — ${m.is_from_me ? '{{NAME_CAPS}}' : refs[tagOf(m)].who}${linkNames(m, tagOf)}: ${oneLine(m.text, 500) || '(no words)'}`);

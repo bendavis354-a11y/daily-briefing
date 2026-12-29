@@ -220,6 +220,8 @@ const updatedState = {
   sorting: updateData.mail ? remember(updateData.mail) : currentState.sorting,
   // As they were last read, for a run that cannot reach them.
   ticks: updateData.ticks || currentState.ticks || {},
+  // Who has which number, for those who are not in Contacts (names.mjs).
+  names: updateData.names || currentState.names || {},
   // The newest brief's actions replace the last one's. With no brief, keep looking.
   watch: updateData.watch || currentState.watch || [],
   // A page left open can still be ticked for a while after that.

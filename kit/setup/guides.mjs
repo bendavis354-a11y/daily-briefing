@@ -60,6 +60,14 @@ export function guides(a, names) {
       { at: 'claude.ai/code', say: 'Press the arrow to send it. The Enter key does the same.', body: [{ t: 'field', x: 'Message', v: 'Please set up a daily briefing for me…' }, { t: 'btn', x: '↑', c: 'dark', hit: 1 }] },
       { at: 'claude.ai/code', say: 'Claude starts. If it asks whether it may do something, press **Allow**. You can leave the window open and do something else.', body: [{ t: 'p', x: 'Claude wants to make your private folder' }, { t: 'btn', x: 'Allow', c: 'dark', hit: 1 }] }
     ],
+    contacts: [
+      { say: 'Press the **apple** at the top left of your Mac, then **System Settings**. Older Macs say **System Preferences**.', body: [{ t: 'row', x: 'About This Mac' }, { t: 'row', x: 'System Settings…', hit: 1 }, { t: 'row', x: 'App Store…' }] },
+      { at: 'System Settings', say: 'In the list on the left, press **Internet Accounts**. You may have to scroll down.', body: [{ t: 'row', x: 'Passwords' }, { t: 'row', x: 'Internet Accounts', hit: 1 }, { t: 'row', x: 'Game Center' }] },
+      { at: 'Internet Accounts', say: 'Press **iCloud**. Are your contacts with Google? Then press **Google**. You don’t know? Do both, one after the other.', body: [{ t: 'h', x: 'Internet Accounts' }, { t: 'row', x: 'iCloud', hit: 1 }, { t: 'row', x: 'Google' }] },
+      { at: 'iCloud', say: 'Switch on **Contacts**. You don’t see it? Press **Show All** first. It may say **See All**.', body: [{ t: 'h', x: 'Saved to iCloud' }, { t: 'switch', x: 'Photos' }, { t: 'switch', x: 'Contacts', hit: 1 }] },
+      { at: 'iPhone', say: 'Now your iPhone: open **Settings**, press your name at the top, then **iCloud**, and switch on **Contacts** there too. If it asks, press **Merge**.', body: [{ t: 'h', x: 'iCloud' }, { t: 'switch', x: 'Mail' }, { t: 'switch', x: 'Contacts', hit: 1 }] },
+      { at: 'Contacts', say: 'Open the app **Contacts** on your Mac. You see the people you know? Then it’s done. It can take a few minutes until they are all there.', body: [{ t: 'h', x: 'All Contacts' }, { t: 'row', x: 'Joan Reyes' }, { t: 'row', x: 'Lena Ortiz' }, { t: 'row', x: 'Rosa Lind' }] }
+    ],
     texts: [
       { say: 'At your Mac, press **Command** and the **space bar** together.', body: [{ t: 'keys', x: ['⌘ Command', 'Space'], hit: 1 }] },
       { say: 'Type **Terminal** and press **Return**.', body: [{ t: 'field', x: 'Search', type: 'Terminal' }] },

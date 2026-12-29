@@ -12,6 +12,7 @@
  * a thank-you brings nothing back and a reminder does, with the fact that he had ticked it.
  * Taking a tick back removes the entry and puts the item on his list again.
  */
+import { answerText } from './names.mjs';
 import { ownWords } from './own.mjs';
 const DAY = 86400000;
 /** Long enough for "did I already do that?", without the memory growing for ever. */
@@ -128,7 +129,7 @@ export function reopen(t) {
 /** What the row said while it was still to do. */
 function titleOf(t, c) {
   const texter = (String(t.text).match(/^Reply to iMessage from (.+)$/) || [])[1] || (c?.key && c.name);
-  if (texter) return `Answer ${texter}’s text`;
+  if (texter) return answerText(texter);
   const subject = String(c?.latestMessage?.subject || t.subject || '').replace(/^(?:(?:re|fwd?):\s*)+/i, '');
   if (!subject || t.putBack) return t.text || subject;
   const from = String([...(c?.messages || [])].reverse().find(m => !m.fromMe && !m.isAside)?.from || t.askedBy || '').replace(/^"?([^"<]*?)"?\s*<([^>]+)>.*$/, (_, n, e) => n.trim() || e);

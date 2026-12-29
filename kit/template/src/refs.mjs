@@ -100,7 +100,7 @@ export function buildRefs({ conversations = [], texts = [], events = [], tasks =
       const r = add('t', m, {
         kind: 'text', id: `imsg:${m.id ?? `${chat.id}:${m.date}`}`, thread: chat.key,
         at: Date.parse(m.date) || 0, fromMe: Boolean(m.is_from_me), aside: isTapback(m.text), who: m.is_from_me ? 'You' : m.sender_name || m.handle || chat.name,
-        text: String(m.text || '').trim(), ...(chat.people === 1 && /^\+?\d{10,}$/.test(m.handle || '') ? { phone: m.handle } : {})
+        text: String(m.text || '').trim(), ...(chat.people === 1 && /^\+?\d{10,}$/.test(m.handle || '') ? { phone: m.handle } : {}), ...(m.handle && !m.is_from_me ? { handle: m.handle } : {})
       });
       addLinks(r, m);
     }

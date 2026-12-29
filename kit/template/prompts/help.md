@@ -127,6 +127,17 @@ Give it as one line in a block of its own. Read `setup/mac/install.sh` and `setu
 | --- | --- |
 | The Mac has not sent texts for a while | It is off, asleep or offline. It sends again within the hour once it is on. If it is on, use the line above again: it finds out what is wrong and asks for nothing that still works |
 | They cannot be opened | The key of the memory has changed. Use the line above again |
+| Names were found for few people or none | See "Numbers instead of names" below |
+
+**Numbers instead of names:** names come from the app Contacts on that Mac. Ask {{NAME}} to open it there.
+
+- **The people they know are missing:** on the Mac, System Settings, **Internet Accounts**, **iCloud** (or **Google**, if their contacts are there),
+  and switch on **Contacts**. On the iPhone: Settings, the name at the top, **iCloud**, **Contacts**. The names come with the next hour's texts.
+  The line above, used again on that Mac, opens a page with pictures of these steps when names are missing.
+- **They are in Contacts, but `check.mjs` says that it may not look there:** use the line above again and allow **Full Disk Access** once more.
+- **Only some have no name:** they are not saved as contacts. On the page, {{NAME}} presses **Who is this?** beside the number, or opens **Settings**,
+  then **Names**, and types it once. It is kept in the page's store under `choices/names` as `{ "map": { "15550104477": { "name": "…", "at": "…" } } }`,
+  by the digits of the number, and counts before Contacts. A name with a question mark is a guess from what that person wrote, and ticks nothing off.
 
 The Mac sends about once an hour while it is awake. For a briefing at six in the morning it should have been on the evening before.
 

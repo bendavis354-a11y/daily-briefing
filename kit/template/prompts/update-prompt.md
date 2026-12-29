@@ -112,7 +112,10 @@ word for word, with its sources.
   and nothing is done, stop.
 - THERE IS A NEWER MESSAGE on a thread he ticked: a thank-you changes nothing, a new
   question is a new step with a new id, and "I have not had it" is worth telling him.
-- "Tasks {{NAME}} added himself" are on his list already: never repeat one. If a new message is
+{{#texts}}- "NO NAME for +1…" at a chat, and they say there who they are: `"whoIs": [{ "from": "t5", "name": "Tom", "about":
+  "lumber yard" }]`, only with words from that chat. It is shown as a guess. Never call them only by it, and never
+  take something for done because of it.
+{{/texts}}- "Tasks {{NAME}} added himself" are on his list already: never repeat one. If a new message is
   plainly about one: `"related": [{ "task": "own-k3x", "from": "e17" }]`. "Put off by {{NAME}}": no
   step, no `otherActions`, nothing in the bottom line until its day, unless someone has
   written about it since.

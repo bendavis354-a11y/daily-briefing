@@ -438,8 +438,10 @@ the Mac; it reads only Messages and Contacts; and it can be removed at any time.
    ```bash
    bash -c "$(curl -fsSL https://raw.githubusercontent.com/{{REPOSITORY}}/COMMIT/setup/mac/install.sh)" texts {{REPOSITORY}} COMMIT OWNER/daily-briefing
    ```
-3. It says what to press and opens each page by itself. If it stops, I tell you the last lines it shows. They never hold a message.
-4. When I say it is done, run `node src/check.mjs`. The line about the texts should say OK. They are in my briefing from the
+3. It says what to press and opens each page by itself. At the end it says for how many people it found a name. If those are
+   few, it opens a page with pictures that shows how to get my contacts on that Mac. If it stops, I tell you the last lines it shows. They never hold a message.
+4. When I say it is done, run `node src/check.mjs`. The lines about the texts should say OK. If one says
+   that names were found for only a few people, see "Numbers instead of names" in `prompts/help.md`. They are in my briefing from the
    next run on; offer to start one now with `fire_trigger` and the text `FULL`.
 
 ## Step 11. Tell me it is ready

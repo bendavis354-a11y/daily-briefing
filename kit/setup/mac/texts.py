@@ -125,32 +125,45 @@ def digits(value):
 
 
 def contacts():
-    """Names by the digits of a number and by address. Without permission for Contacts there are none."""
-    names = {}
+    """
+    Names by the digits of a number and by address, and how that went: "ok", "closed" if the Mac
+    did not let us look, or "empty" if nobody is in Contacts on this Mac.
+    """
+    names, ends, closed = {}, {}, False
+    try:
+        os.listdir(CONTACTS)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        closed = True
     for file in [*CONTACTS.glob("Sources/*/AddressBook-v22.abcddb"), *CONTACTS.glob("AddressBook-v22.abcddb")]:
         try:
             conn = open_only_to_read(file)
-            people = {r[0]: " ".join(p.strip() for p in (r[1], r[2]) if p and p.strip()) or (r[3] or "").strip()
-                      for r in conn.execute("SELECT Z_PK, ZFIRSTNAME, ZLASTNAME, ZORGANIZATION FROM ZABCDRECORD")}
+            has = {r[1] for r in conn.execute("PRAGMA table_info(ZABCDRECORD)")}
+            nickname = "ZNICKNAME" if "ZNICKNAME" in has else "NULL"
+            people = {r[0]: " ".join(p.strip() for p in (r[1], r[2]) if p and p.strip()) or (r[4] or "").strip() or (r[3] or "").strip()
+                      for r in conn.execute("SELECT Z_PK, ZFIRSTNAME, ZLASTNAME, ZORGANIZATION, %s FROM ZABCDRECORD" % nickname)}
             for owner, number in conn.execute("SELECT ZOWNER, ZFULLNUMBER FROM ZABCDPHONENUMBER WHERE ZFULLNUMBER IS NOT NULL"):
                 if people.get(owner) and digits(number):
-                    names[digits(number)] = people[owner]
+                    names.setdefault(digits(number), people[owner])
             for owner, address in conn.execute("SELECT ZOWNER, ZADDRESS FROM ZABCDEMAILADDRESS WHERE ZADDRESS IS NOT NULL"):
                 if people.get(owner):
-                    names[address.strip().lower()] = people[owner]
+                    names.setdefault(address.strip().lower(), people[owner])
             conn.close()
         except sqlite3.Error:
-            continue
-    # The same number may be written with or without its country, so its end finds it too.
-    ends = {}
+            closed = True
+    # The same number may be written with or without its country, so its end finds it too. Two
+    # different numbers with the same end find nobody.
     for key, name in names.items():
         if key.isdigit() and len(key) >= 9:
-            ends[key[-9:]] = name if ends.get(key[-9:], name) == name else ""
-    return names, ends
+            whole, had = ends.get(key[-9:], (key, name))
+            one, other = whole.lstrip("0"), key.lstrip("0")
+            ends[key[-9:]] = (whole, had if had == name or one.endswith(other) or other.endswith(one) else "")
+    return names, {end: name for end, (_, name) in ends.items()}, "ok" if names else "closed" if closed else "empty"
 
 
 def name_of(handle, book):
-    names, ends = book
+    names, ends = book[:2]
     if "@" in handle:
         return names.get(handle.strip().lower(), handle)
     d = digits(handle)
@@ -170,6 +183,7 @@ def stays_here(handle, text):
 
 
 def messages(file=MESSAGES, now=None):
+    """@returns the messages, how many stay here, and for how many people there was a name"""
     now = now or datetime.now(timezone.utc)
     since = now.timestamp() - HOURS * 3600 - APPLE_EPOCH
     try:
@@ -197,7 +211,8 @@ def messages(file=MESSAGES, now=None):
         at = r["date"] / 1e9 if r["date"] > 1e12 else r["date"]
         out.append({"id": r["id"], "chat_id": chat, "chat_name": r["chat_name"], "handle": handle, "sender_name": name_of(handle, book) if handle else "",
                     "is_from_me": bool(r["mine"]), "date": datetime.fromtimestamp(at + APPLE_EPOCH, timezone.utc).isoformat(timespec="seconds"), "text": text})
-    return out, kept_back
+    people = {m["handle"]: m["sender_name"] for m in out if m["handle"]}
+    return out, kept_back, {"people": len(people), "named": sum(name != handle for handle, name in people.items()), "contacts": book[2]}
 
 
 # -- scrambling ----------------------------------------------------------------
@@ -303,9 +318,9 @@ def send():
     if "texts" not in (who.get("sources") or []):
         take_away()
         raise Stop("not-chosen", "text messages are not chosen for this briefing")
-    found, kept_back = messages()
-    put(scramble({"exportedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"), "windowHours": HOURS, "messages": found}, who["memoryKey"]))
-    return {"sent": len(found), "keptBack": kept_back}
+    found, kept_back, names = messages()
+    put(scramble({"exportedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"), "windowHours": HOURS, "names": names, "messages": found}, who["memoryKey"]))
+    return {"sent": len(found), "keptBack": kept_back, "names": names}
 
 
 def main():

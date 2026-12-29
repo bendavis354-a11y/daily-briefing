@@ -27,6 +27,7 @@ import { fileURLToPath } from 'node:url';
 import { kitCss, kitParts } from './action-kit.mjs';
 import { mailFinder } from './buckets.mjs';
 import { gmailThreadUrl, openAs } from './home-account.mjs';
+import { markNumbers, whoIs } from './names.mjs';
 import { linkRoutingJs } from './link-routing.mjs';
 import { appOf } from './links.mjs';
 import { buildActions, buildWeek, calendarForm, clip, dueWords, freshness, gaps, isYours, orderStories, storyOf } from './page-facts.mjs';
@@ -46,7 +47,7 @@ const ICON = {
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const icon = kind => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[kind]}"/></svg>`;
 const ext = (href, label, cls = '') => `<a${cls ? ` class="${cls}"` : ''} href="${esc(href)}" target="_blank" rel="noopener">${label}</a>`;
-const src = s => s && s.label ? `<span class="src">${icon(s.kind)}<span>${s.href ? ext(s.href, esc(s.label)) : esc(s.label)}</span></span>` : '';
+const label = s => s && s.label ? `<span class="src">${icon(s.kind)}<span>${s.href ? ext(s.href, esc(s.label)) : esc(s.label)}</span></span>` : '';
 // What it is worked on in: a file, some other software, a page or a call (links.mjs).
 const go = l => ext(l.href, `${icon(l.kind)}<span>${esc(l.label)}</span>`, 'open-link');
 const gos = list => (list || []).map(go).join('');
@@ -82,6 +83,9 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
   /** The mail something is about. Empty: it does not come from mail, and shows only under "All". */
   const from = keys => ` data-in="${finder.about(everyName(keys)).join(' ')}"`;
   const threadsIn = item => [...(item.conversationKeys || []), ...storyOf(item).threads.flatMap(t => [t.key, ...t.aliases])];
+
+  // Beside a text from a number without a name, the question whose it is (page/names.js).
+  const texters = sections.texters || [], src = s => label(s) + (s?.kind === 'text' ? whoIs(s.label, texters) : '');
 
   let folds = 0;
   /** A button and the part it opens. */
@@ -209,7 +213,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
       ${tick(r)}<div>${opens(r, due)}
       ${r.said ? `<p class="said-short">“${esc(r.said)}”</p>` : ''}${[why, r.again].filter(Boolean).map(x => `<p class="why">${esc(x)}</p>`).join('')}${r.how ? `<p class="small how">${esc(r.how)}</p>` : ''}${suggested(r.reply)}</div>
       <div class="about" hidden>${r.source?.kind === 'own' ? '' : more(r, kind)}</div>
-      <p class="meta">${src(r.source)}${gos(r.links)}${enclosed(r.attached)}${tag(r.account)}${r.about ? `<span>${esc(r.about)}</span>` : ''}<a class="in-project" hidden></a></p>
+      <p class="meta">${src(r.source)}${whoIs(r.source?.kind === 'text' && r.who, texters)}${gos(r.links)}${enclosed(r.attached)}${tag(r.account)}${r.about ? `<span>${esc(r.about)}</span>` : ''}<a class="in-project" hidden></a></p>
       <div class="acts"><button type="button" class="link-btn put-off"></button><button type="button" class="link-btn move"></button></div></li>`;
   };
   // His own tasks have the same row, filled in by the page.
@@ -402,7 +406,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
   const missing = gaps(page, email => acct(email).name);
   const planNames = proposals.map(p => p.title);
 
-  return `<!DOCTYPE html>
+  return markNumbers(`<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -459,10 +463,10 @@ ${pageData(page, personal, week, finder.older())}
 ${asset('page/sync.js')}
 ${asset('page/files.js')}
 ${asset('page/page.js')}</script>
-${['choices', 'mail', 'filter', 'cal-live', 'calendar', 'start', 'talk'].map(f => `<script>${asset(`page/${f}.js`)}</script>`).join('\n')}
+${['choices', 'names', 'mail', 'filter', 'cal-live', 'calendar', 'start', 'talk'].map(f => `<script>${asset(`page/${f}.js`)}</script>`).join('\n')}
 <script>${linkRoutingJs(personal).replaceAll('</', '<\\/')}</script>
 </body>
-</html>`;
+</html>`, texters);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

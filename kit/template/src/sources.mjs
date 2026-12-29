@@ -54,7 +54,7 @@ export const SOURCES = [
   },
   {
     id: 'texts', what: 'texts', from: 'Your Mac', name: 'Text messages', connector: '',
-    reads: 'The words of your messages from the last two days, sent and received, as the Messages app on your Mac shows them, with the names from your contacts. No photos. Messages with sign-in codes and from short numbers, like banks use, never leave your Mac.',
+    reads: 'The words of your messages from the last two days, sent and received, as the Messages app on your Mac shows them, with the names from your contacts. If someone is not in your contacts, their name comes from their own emails, if you have those read, or from what they wrote. No photos. Messages with sign-in codes and from short numbers, like banks use, never leave your Mac.',
     use: 'It finds questions you have not answered and plans made by text.',
     safe: 'It never sends a text. Every hour a small helper on your Mac scrambles the messages and puts them in your private GitHub folder, in place of the ones before.',
     needs: 'You need a Mac that has your messages. It does not work with only an iPhone, with Android or with WhatsApp. macOS asks you to give the helper “Full Disk Access”. That is a strong permission: it would allow reading every file on the Mac. The helper reads only Messages and Contacts.'

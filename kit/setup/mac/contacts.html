@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Get your contacts on this Mac</title>
+<!-- Built by setup/page.mjs from guides.mjs. Change it there. -->
+<style>:root{--ink:#1d1d1f;--soft:#6e6e73;--line:#d2d2d7;--card:#fff;--back:#f5f5f7;--blue:#0071e3}*{box-sizing:border-box}body{margin:0;background:var(--back);color:var(--ink);font:17px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}main{max-width:640px;margin:0 auto;padding:48px 20px 64px}h1{font-size:32px;line-height:1.15;margin:0 0 12px}p{margin:0 0 14px}button{font:inherit}
+.g{margin:0;width:100%;display:grid;gap:12px;justify-items:stretch}.g *{box-sizing:border-box}
+.g-win{position:relative;overflow:hidden;border-radius:16px;background:#e8e8ed;box-shadow:0 0 0 1px #0000001a,0 10px 30px #00000014;color:#1d1d1f;font-size:15px;line-height:1.35}
+.g-bar{display:flex;align-items:center;gap:6px;height:36px;padding:0 12px;background:#fff;border-bottom:1px solid #d2d2d7}.g-bar i{width:9px;height:9px;border-radius:50%;background:#d2d2d7}.g-at{margin-left:8px;flex:1;padding:3px 12px;border-radius:99px;background:#f0f0f3;color:#6e6e73;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.g-at[hidden]{display:none}
+.g-stage{height:296px;display:grid;align-content:center;padding:14px}.g-card{width:100%;max-width:380px;margin:auto;background:#fff;border-radius:14px;padding:18px;display:grid;gap:10px;animation:g-in .3s both}@keyframes g-in{from{opacity:0;transform:translateY(6px)}}
+.g-h{font-size:18px;font-weight:600;letter-spacing:-.015em}.g-p{color:#6e6e73;font-size:14px}
+.g-btn{display:flex;align-items:center;justify-content:center;text-align:center;min-height:38px;padding:6px 16px;border-radius:9px;border:1px solid #c7c7cc;background:#fff;font-weight:600;font-size:15px;transition:box-shadow .2s,transform .15s}.g-btn.green{background:#1f7a37;border-color:#1f7a37;color:#fff}.g-btn.blue{background:#0066cc;border-color:#0066cc;color:#fff}.g-btn.dark{background:#1d1d1f;border-color:#1d1d1f;color:#fff}.g-btn.s{min-height:30px;padding:3px 12px;font-size:14px;flex:none}.g-btn.link{border:0;background:none;color:#0066cc;text-decoration:underline;justify-content:flex-start;padding:4px 0;min-height:28px}
+.g .g-done{background:#fff;border-color:transparent;color:#1f7a37}
+.g-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border:1px solid #e3e3e8;border-radius:10px;font-weight:500;overflow-wrap:break-word;flex-wrap:wrap;transition:box-shadow .2s}
+.g-field{display:grid;gap:3px}.g-field small{font-size:13px;color:#6e6e73;font-weight:500}.g-in{display:block;min-height:36px;padding:7px 10px;border:1px solid #c7c7cc;border-radius:8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;transition:box-shadow .2s}
+.g-pick,.g-tick{display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:9px;transition:box-shadow .2s}.g-pick i,.g-tick i{flex:none;width:19px;height:19px;border:1.5px solid #86868b;border-radius:50%;background:#fff;position:relative}.g-tick i{border-radius:5px}.g-pick.on i{border:6px solid #0066cc}.g-tick.on i{background:#0066cc;border-color:#0066cc}.g-tick.on i::after{content:"";position:absolute;left:5px;top:1px;width:5px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.g-sw{flex:none;width:44px;height:26px;border-radius:99px;background:#a1a1a6;position:relative;transition:background .2s,box-shadow .2s}.g-sw::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .2s}.g-sw.on{background:#1f7a37}.g-sw.on::after{transform:translateX(18px)}
+.g-code{background:#1d1d1f;color:#f5f5f7;border-radius:10px;padding:12px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}.g-keys{display:flex;gap:10px;justify-content:center;padding:10px;border-radius:12px}.g-keys kbd{min-width:52px;padding:14px 16px;border-radius:10px;background:#fff;border:1px solid #c7c7cc;border-bottom-width:4px;text-align:center;font:600 16px/1.2 inherit;font-family:inherit}
+.g-hit{box-shadow:0 0 0 4px #0071e366!important}
+.g-cur{position:absolute;left:0;top:0;width:24px;height:28px;transform:translate(24px,300px);transition:transform .75s cubic-bezier(.4,0,.2,1),opacity .2s;pointer-events:none;background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 28'%3E%3Cpath d='M3 2l17 14h-8l5 9-4 2-5-9-5 5z' fill='%231d1d1f' stroke='%23fff' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");filter:drop-shadow(0 2px 3px #0004)}
+.g-ctl{display:flex;align-items:center;justify-content:center;gap:4px}.g .g-ctl button{all:unset;box-sizing:border-box;cursor:pointer;min-height:44px;padding:0 14px;display:inline-flex;align-items:center;color:#0066cc;font-size:16px;border-radius:99px}.g .g-ctl button:disabled{color:#a1a1a6;cursor:default}.g .g-ctl .g-play{font-weight:600;min-width:104px;justify-content:center}.g-n{font-size:15px;color:#6e6e73;font-variant-numeric:tabular-nums}
+.g .g-say{font-size:19px;line-height:1.4;text-align:center;color:#1d1d1f;min-height:4.2em;max-width:32em;margin:auto;text-wrap:pretty;display:grid;align-content:end}.g-say>span{display:block}.g-text summary::after{display:none!important}.g .g-text summary{display:block;list-style:none;cursor:pointer;color:#0066cc;font-size:16px;font-weight:400;text-align:center;min-height:44px;line-height:44px;padding:0;letter-spacing:0}.g-text summary::-webkit-details-marker{display:none}@media(max-width:560px){.g .g-say{font-size:18px;min-height:7em}}.g .g-small{font-size:13px;color:#6e6e73;text-align:center;margin:0;max-width:none}
+.g .g-list{list-style:none;counter-reset:g;display:grid;gap:4px;padding:0;margin:0}.g .g-list li{counter-increment:g;all:unset;display:block;counter-increment:g}.g .g-list button{all:unset;box-sizing:border-box;cursor:pointer;display:block;position:relative;width:100%;padding:12px 14px 12px 50px;border-radius:14px;font-size:17px;line-height:1.42;color:#6e6e73}.g .g-list button::before{content:counter(g);position:absolute;left:12px;top:11px;width:26px;height:26px;border-radius:50%;background:#e3e3e8;color:#1d1d1f;font-size:14px;font-weight:600;display:grid;place-items:center}.g .g-list .now button{background:#e8f2fd;color:#1d1d1f}.g .g-list .now button::before{background:#0071e3;color:#fff}.g .g-list button b{color:#1d1d1f;font-weight:600}
+.g button:focus-visible{outline:3px solid #0071e380!important;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.g *{animation:none!important;transition:none!important}}
+</style></head>
+<body><main><h1>Get your contacts on this Mac</h1>
+<p>Your briefing takes the names of people who text you from the contacts on this Mac. Most of them are not here yet, so it would show only phone numbers.</p>
+<div id="guide"></div>
+<p style="margin-top:28px">Done? Go back to the Terminal window and press <b>Return</b>.</p></main>
+<script>let guidePlaying = null;
+const makeGuide = (scenes, { buttons = null } = {}) => {
+  const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const el = (tag, cls = '', ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
+  const words = text => text.split('**').map((t, i) => i % 2 ? el('b', '', t) : t);
+  const button = (label, cls, press) => { const b = el('button', cls, label); b.type = 'button'; b.onclick = press; return b; };
+  const at = el('span', 'g-at'), stage = el('div', 'g-stage'), pointer = el('i', 'g-cur'), win = el('div', 'g-win', el('div', 'g-bar', el('i'), el('i'), el('i'), at), stage, pointer);
+  win.setAttribute('role', 'img');
+  const say = el('figcaption', 'g-say'), count = el('span', 'g-n');
+  const play = button('', 'g-play', () => running ? stop() : start(n === scenes.length - 1 && finished ? 0 : n));
+  const back = button('Back', '', () => { stop(); show(n - 1); finish(); }), next = button('Next', '', () => { stop(); show(n + 1); finish(); });
+  const steps = el('ol', 'g-list', ...scenes.map((s, i) => el('li', '', button('', '', () => { stop(); show(i); finish(); win.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }); }))));
+  [...steps.children].forEach((li, i) => li.firstChild.append(...words(scenes[i].say)));
+  const text = el('details', 'g-text', el('summary', '', `Read all ${scenes.length} steps`), steps);
+  const box = el('figure', 'g', say, win, el('div', 'g-ctl', back, play, count, next), ...(buttons ? [buttons] : []), ...(scenes.length > 1 ? [text] : []), el('p', 'g-small', 'The pictures are drawings. The real page may look a little different.'));
+  let n = 0, running = false, finished = false, target = null, typed = null, timers = [];
+  const later = (ms, f) => timers.push(setTimeout(f, ms)), clear = () => { timers.forEach(clearTimeout); timers = []; };
+
+  const make = s => {
+    let e, hit;
+    if (s.t === 'btn') hit = e = el('span', `g-btn ${s.c || ''}`, s.x);
+    else if (s.t === 'field') { hit = el('span', 'g-in', s.type ? '' : s.v || ''); e = el('div', 'g-field', el('small', '', s.x), hit); if (s.v && !s.type) hit.classList.add('full'); }
+    else if (s.t === 'row') { hit = s.b ? el('span', `g-btn s ${s.c || ''}`, s.b) : null; e = el('div', 'g-row', el('span', '', s.x), ...(hit ? [hit] : [])); hit ||= e; }
+    else if (s.t === 'pick' || s.t === 'tick') hit = e = el('div', `g-${s.t}${s.on ? ' on' : ''}`, el('i'), el('span', '', s.x));
+    else if (s.t === 'switch') { hit = el('i', `g-sw${s.on ? ' on' : ''}`); e = el('div', 'g-row', el('span', '', s.x), hit); }
+    else if (s.t === 'keys') { e = hit = el('div', 'g-keys', ...s.x.map(k => el('kbd', '', k))); }
+    else hit = e = el('div', `g-${s.t}`, s.x);
+    if (s.hit || s.type) target = { e: hit, s };
+    return e;
+  };
+  const place = () => {
+    if (!target) { pointer.style.opacity = 0; return; }
+    const a = win.getBoundingClientRect(), b = target.e.getBoundingClientRect();
+    pointer.style.opacity = 1;
+    pointer.style.transform = `translate(${b.left - a.left + Math.min(b.width * .7, b.width - 8)}px,${b.top - a.top + b.height * .55}px)`;
+  };
+  const press = () => { if (!target) return; const { e, s } = target; e.classList.add('g-hit'); if (s.then) { e.textContent = s.then; e.classList.add('g-done'); } if (['pick', 'tick', 'switch'].includes(s.t)) { if (s.t === 'pick') for (const o of stage.querySelectorAll('.g-pick')) o.classList.remove('on'); e.classList.add('on'); } };
+  function show(i) {
+    clear(); n = Math.max(0, Math.min(scenes.length - 1, i)); finished = false; target = typed = null;
+    const scene = scenes[n];
+    at.textContent = scene.at || ''; at.hidden = !scene.at;
+    stage.replaceChildren(el('div', 'g-card', ...scene.body.map(make)));
+    say.replaceChildren(el('span', '', ...words(scene.say))); win.setAttribute('aria-label', scene.say.replaceAll('**', ''));
+    count.textContent = `${n + 1} of ${scenes.length}`; back.disabled = !n; next.disabled = n === scenes.length - 1;
+    [...steps.children].forEach((li, k) => { li.classList.toggle('now', k === n); if (k === n) li.firstChild.setAttribute('aria-current', 'step'); else li.firstChild.removeAttribute('aria-current'); });
+  }
+  /** The step as it looks when it is done. */
+  function finish() { clear(); if (target?.s.type) { target.e.textContent = target.s.type; target.e.classList.add('full'); } press(); place(); finished = true; }
+  function run() {
+    later(450, place);
+    later(1250, () => {
+      press();
+      const text = target?.s.type || '', each = Math.max(18, Math.min(70, 1100 / (text.length || 1)));
+      if (text) { target.e.classList.add('full'); [...text].forEach((c, k) => later(each * k, () => { target.e.textContent = text.slice(0, k + 1); })); }
+      later(each * text.length + Math.max(2200, scenes[n].say.length * 48), () => { finished = true; if (n < scenes.length - 1) { show(n + 1); run(); } else stop(); });
+    });
+  }
+  function start(i) { if (guidePlaying && guidePlaying !== stop) guidePlaying(); guidePlaying = stop; running = true; play.textContent = 'Pause'; show(i); run(); }
+  function stop() { if (running) finish(); running = false; if (guidePlaying === stop) guidePlaying = null; play.textContent = finished && n === scenes.length - 1 ? 'Play again' : 'Play'; }
+
+  show(0); play.textContent = 'Play';
+  let seen = false;
+  new IntersectionObserver(([e]) => { if (e.isIntersecting && !seen) { seen = true; if (calm) finish(); else if (!guidePlaying) start(0); else finish(); } else if (!e.isIntersecting && running) stop(); }, { threshold: .55 }).observe(win);
+  new ResizeObserver(() => { if (!running) place(); }).observe(win);
+  return box;
+};
+
+document.getElementById('guide').append(makeGuide([{"say":"Press the **apple** at the top left of your Mac, then **System Settings**. Older Macs say **System Preferences**.","body":[{"t":"row","x":"About This Mac"},{"t":"row","x":"System Settings…","hit":1},{"t":"row","x":"App Store…"}]},{"at":"System Settings","say":"In the list on the left, press **Internet Accounts**. You may have to scroll down.","body":[{"t":"row","x":"Passwords"},{"t":"row","x":"Internet Accounts","hit":1},{"t":"row","x":"Game Center"}]},{"at":"Internet Accounts","say":"Press **iCloud**. Are your contacts with Google? Then press **Google**. You don’t know? Do both, one after the other.","body":[{"t":"h","x":"Internet Accounts"},{"t":"row","x":"iCloud","hit":1},{"t":"row","x":"Google"}]},{"at":"iCloud","say":"Switch on **Contacts**. You don’t see it? Press **Show All** first. It may say **See All**.","body":[{"t":"h","x":"Saved to iCloud"},{"t":"switch","x":"Photos"},{"t":"switch","x":"Contacts","hit":1}]},{"at":"iPhone","say":"Now your iPhone: open **Settings**, press your name at the top, then **iCloud**, and switch on **Contacts** there too. If it asks, press **Merge**.","body":[{"t":"h","x":"iCloud"},{"t":"switch","x":"Mail"},{"t":"switch","x":"Contacts","hit":1}]},{"at":"Contacts","say":"Open the app **Contacts** on your Mac. You see the people you know? Then it’s done. It can take a few minutes until they are all there.","body":[{"t":"h","x":"All Contacts"},{"t":"row","x":"Joan Reyes"},{"t":"row","x":"Lena Ortiz"},{"t":"row","x":"Rosa Lind"}]}]));</script></body></html>

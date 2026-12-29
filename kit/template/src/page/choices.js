@@ -1,9 +1,9 @@
-// What {{NAME}} chooses on this page: the buckets, what was moved by hand, what matters.
+// What {{NAME}} chooses on this page: the buckets, what was moved by hand, what matters, who has which number.
 // It is kept in the page's own private store, where the next briefing reads it. Until the
 // store answers, what the last briefing knew is shown.
 (function () {
   'use strict';
-  var NAMES = ['buckets', 'moves', 'wishes', 'page'], LOCAL = 'briefing.choices.v1';
+  var NAMES = ['buckets', 'moves', 'wishes', 'page', 'names'], LOCAL = 'briefing.choices.v1';
   var copy = function (x) { return JSON.parse(JSON.stringify(x || {})); };
   var given = JSON.parse(document.getElementById('briefing-data').textContent);
   var docs = copy(given.choices), known = copy(given.choices), listeners = [], db = null, queue = Promise.resolve();

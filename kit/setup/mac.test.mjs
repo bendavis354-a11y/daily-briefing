@@ -25,7 +25,7 @@ function open(buf, key = KEY) {
 }
 
 /** A home folder of an invented Mac with these messages: { chat, handle, mine, text, hours, body, name } */
-function mac(messages, { sources = ['texts'], db = true } = {}) {
+function mac(messages, { sources = ['texts'], db = true, contacts = true } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'briefing-mac-')), bin = path.join(home, 'bin'), origin = path.join(home, 'origin.git');
   fs.mkdirSync(path.join(home, 'Library/Messages'), { recursive: true });
   fs.mkdirSync(path.join(home, 'Library/Application Support/AddressBook/Sources/one'), { recursive: true });
@@ -45,11 +45,12 @@ for m in messages:
     mid = c.execute('INSERT INTO message VALUES (?,?,?,?,?)', (at, int(bool(m.get('mine'))), m.get('text'), body, row('handle', 'id', m['handle']) if m.get('handle') else 0)).lastrowid
     c.execute('INSERT INTO chat_message_join VALUES (?,?)', (row('chat', 'chat_identifier', m.get('chat') or m['handle'], (m.get('name', ''),)), mid))
 c.commit()
+${contacts ? '' : 'sys.exit()'}
 a = sqlite3.connect(home + '/Library/Application Support/AddressBook/Sources/one/AddressBook-v22.abcddb')
-a.executescript('''CREATE TABLE ZABCDRECORD (Z_PK INTEGER, ZFIRSTNAME TEXT, ZLASTNAME TEXT, ZORGANIZATION TEXT);
+a.executescript('''CREATE TABLE ZABCDRECORD (Z_PK INTEGER, ZFIRSTNAME TEXT, ZLASTNAME TEXT, ZORGANIZATION TEXT, ZNICKNAME TEXT);
 CREATE TABLE ZABCDPHONENUMBER (ZOWNER INTEGER, ZFULLNUMBER TEXT); CREATE TABLE ZABCDEMAILADDRESS (ZOWNER INTEGER, ZADDRESS TEXT);
-INSERT INTO ZABCDRECORD VALUES (1, 'Rosa', 'Lind', NULL), (2, NULL, NULL, 'Fern Nursery');
-INSERT INTO ZABCDPHONENUMBER VALUES (1, '(555) 010-4477'), (2, '+1 555 010 9000'); INSERT INTO ZABCDEMAILADDRESS VALUES (1, 'Rosa@Example.com');''')
+INSERT INTO ZABCDRECORD VALUES (1, 'Rosa', 'Lind', NULL, NULL), (2, NULL, NULL, 'Fern Nursery', NULL), (3, NULL, NULL, NULL, 'Uncle Bo'), (4, 'Ana', 'One', NULL, NULL), (5, 'Ben', 'Two', NULL, NULL);
+INSERT INTO ZABCDPHONENUMBER VALUES (1, '(555) 010-4477'), (2, '+1 555 010 9000'), (2, '555.010.9000'), (3, '0555 0105 555'), (4, '+44 555 010 3333'), (5, '+1 555 010 3333'); INSERT INTO ZABCDEMAILADDRESS VALUES (1, 'Rosa@Example.com');''')
 a.commit()`, home], { input: JSON.stringify(messages) });
 
   sh('git', ['init', '-q', '--bare', '-b', 'main', origin]);
@@ -112,6 +113,9 @@ test('the whole way: the line in Terminal, the messages, a change of mind, and t
     assert.equal(done.status, 0, done.stdout + done.stderr);
     assert.match(done.stdout, /Full Disk Access/, 'it says what to allow');
     assert.match(done.stdout, /7 messages of the last two days/);
+    assert.match(done.stdout, /I found names for 3 of the 4 people in them\./);
+    assert.doesNotMatch(done.stdout, /One more thing/);
+    assert.deepEqual(m.got().names, { people: 4, named: 3, contacts: 'ok' });
     const got = m.got(), by = t => got.messages.find(x => x.text.startsWith(t));
     assert.equal(by('Can you').sender_name, 'Rosa Lind');
     assert.equal(by('The ferns').text, 'The ferns are here 🌿');
@@ -159,5 +163,31 @@ test('it says what is wrong instead of going on', { timeout: 120000 }, () => {
     assert.equal(m.send().why, 'no-permission');
     fs.rmSync(path.join(m.home, 'Library/Messages'), { recursive: true });
     assert.equal(m.send().why, 'no-messages');
+  } finally { m.close(); }
+});
+
+test('without contacts on the Mac it says so, and shows with pictures what to do', { timeout: 120000 }, () => {
+  const m = mac([{ handle: '+15550104477', text: 'Hello' }, { handle: '+15550102222', text: 'Hello too' }, { mine: true, handle: '+15550102222', text: 'Hi' }], { contacts: false });
+  try {
+    const done = m.install();
+    assert.equal(done.status, 0, done.stdout + done.stderr);
+    assert.match(done.stdout, /One more thing\. I found names for 0 of the 2 people/);
+    assert.match(m.said(), /open contacts\.html/);
+    assert.match(fs.readFileSync(path.join(m.folder, 'contacts.html'), 'utf8'), /Internet Accounts/);
+    assert.match(done.stdout, /Step 4 of 4 is done: 3 messages/);
+    assert.deepEqual(m.got().names, { people: 2, named: 0, contacts: 'empty' });
+    assert.equal(m.got().messages[0].sender_name, '+15550104477', 'the number stands in for the name');
+    fs.mkdirSync(path.join(m.home, 'Library/Application Support/AddressBook/Sources/one'), { recursive: true });
+    fs.writeFileSync(path.join(m.home, 'Library/Application Support/AddressBook/Sources/one/AddressBook-v22.abcddb'), 'not a database at all, but long enough to look like one');
+    assert.equal(m.send().names.contacts, 'closed');
+  } finally { m.close(); }
+});
+
+test('a number finds its name however it is written', () => {
+  const m = mac([]);
+  try {
+    const ask = handles => JSON.parse(python('b = texts.contacts()\nprint(json.dumps([texts.name_of(h, b) for h in json.load(sys.stdin)]))', JSON.stringify(handles), { HOME: m.home }));
+    assert.deepEqual(ask(['+15550109000', '5550109000', '+495550105555', 'ROSA@example.com', '+15550103333', '+445550103333', '+495550103333', '+15550100000']),
+      ['Fern Nursery', 'Fern Nursery', 'Uncle Bo', 'Rosa Lind', 'Ben Two', 'Ana One', '+495550103333', '+15550100000']);
   } finally { m.close(); }
 });

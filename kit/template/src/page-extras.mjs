@@ -97,7 +97,7 @@ export const calendarPage = () => `
 
 export const startPage = () => `
 <dialog id="start-page" aria-labelledby="start-page-title">
-  ${top('start-page', 'Settings', `<div class="pick" role="group" aria-label="Which part">${[['read', 'How it works'], ['reads', 'What it reads'], ['buckets', 'Buckets'], ['matters', 'What matters'], ['calendar', 'Calendar'], ['help', 'Help']].filter(([id]) => ({ buckets: reads('mail'), calendar: reads('calendar') })[id] ?? true).map(([id, t], i) => `<button type="button" data-step-tab="${id}" aria-pressed="${!i}">${t}</button>`).join('')}</div>`)}
+  ${top('start-page', 'Settings', `<div class="pick" role="group" aria-label="Which part">${[['read', 'How it works'], ['reads', 'What it reads'], ['names', 'Names'], ['buckets', 'Buckets'], ['matters', 'What matters'], ['calendar', 'Calendar'], ['help', 'Help']].filter(([id]) => ({ names: reads('texts'), buckets: reads('mail'), calendar: reads('calendar') })[id] ?? true).map(([id, t], i) => `<button type="button" data-step-tab="${id}" aria-pressed="${!i}">${t}</button>`).join('')}</div>`)}
   <div class="wrap task-body start-body">
     <div data-step-body="read">
       <h3>Hello {{NAME}}. This page is written for you.</h3>
@@ -122,6 +122,12 @@ export const startPage = () => `
       <p>To switch something on or off, open claude.ai/code, choose “daily-briefing” and write, for example: “${chose('drive') ? 'Stop reading my Google Drive' : 'Read my Google Drive too'}.” Claude does the rest and says what to press.</p>
       <h3>How it is kept safe</h3>
       <ul class="safety">${SAFETY.map(s => `<li>${s}</li>`).join('')}</ul>
+    </div>
+    <div data-step-body="names" hidden>
+      <h3>Who texts you</h3>
+      <p>Names come from the contacts on your Mac. These people are not in them. Type a name here once, and it is used everywhere, in every briefing.</p>
+      <ul id="names-list"></ul>
+      <p class="small">Do you see many numbers of people you know? Then the contacts of your phone are not on your Mac. Open claude.ai/code, choose “daily-briefing” and write: “My texts show numbers instead of names.”</p>
     </div>
     <div data-step-body="buckets" hidden>
       <h3>Your buckets</h3>
@@ -215,7 +221,7 @@ export function pageData(briefing, personal, week = [], older = []) {
     older, // mail that a story or a task is about and that is not in the list: name, thread, sender, bucket
     calendar: calendarFacts(briefing, week, personal), since: briefing.since || 0, choices: briefing.choices || { buckets: { list: mail.buckets } },
     thread: gmailThreadUrl(personal, 'THREAD'), compose: openAs(personal, 'https://mail.google.com/mail/?view=cm&fs=1').replace(/^https:\/\/accounts\..*$/, 'https://mail.google.com/mail/?view=cm&fs=1'),
-    version, maker, trouble: lines()
+    version, maker, trouble: lines(), people: (briefing.sections.texters || []).map(({ h, ...p }) => p)
   };
   return `<script type="application/json" id="briefing-data">${JSON.stringify(data).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, ' ')}</script>`;
 }

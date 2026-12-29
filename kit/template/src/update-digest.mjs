@@ -53,7 +53,7 @@ export function calendarChanges(before = [], after = [], now = new Date()) {
  *   `news` counts what is new; `changed` lists, per story, the messages from
  *   others that its write-up has not taken into account.
  */
-export function buildUpdate({ last, conversations = [], texts = [], files = [], upcoming = [], calendars = [], lastActions = [], settled = new Map(), projectPart = [], ownPart = [], started = 0, alerts = [], tagOf = () => '', now = new Date() }) {
+export function buildUpdate({ last, conversations = [], texts = [], files = [], upcoming = [], calendars = [], lastActions = [], settled = new Map(), projectPart = [], ownPart = [], started = 0, alerts = [], tagOf = () => '', about = () => '', now = new Date() }) {
   const { brief } = last;
   const index = conversationIndex(conversations);
   const tag = m => { const t = tagOf(m); return t ? `[${t}] ` : ''; };
@@ -126,7 +126,7 @@ export function buildUpdate({ last, conversations = [], texts = [], files = [], 
     out.push(`## New texts (${chats.length} chats)`, '');
     for (const [chat, fresh] of chats) {
       const first = chat.messages.indexOf(fresh[0]);
-      out.push(`### ${chat.name}`, `key: ${chat.key}${chat.people > 1 ? ` | group of ${chat.people + 1}` : ''}${mark(chat.key)}`,
+      out.push(`### ${chat.name}`, `key: ${chat.key}${chat.people > 1 ? ` | group of ${chat.people + 1}` : ''}${about(chat)}${mark(chat.key)}`,
         ...chat.messages.slice(Math.max(0, first - 3)).map(m => `- ${chat.messages.indexOf(m) < first ? '(earlier) ' : ''}${tag(m)}${spokenWhen(Date.parse(m.date), now.getTime())}, ${m.is_from_me ? '{{NAME_CAPS}}' : m.sender_name || m.handle}${linkNames(m, tagOf)}: ${oneLine(m.text, 500) || '(no words)'}`), '');
     }
   }

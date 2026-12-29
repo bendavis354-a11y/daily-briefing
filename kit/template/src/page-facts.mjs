@@ -11,6 +11,7 @@ import { quietReason } from './asks.mjs';
 import { eventKey } from './refs.mjs';
 import { openAs, gmailThreadUrl } from './home-account.mjs';
 import { linkOut } from './links.mjs';
+import { answerText } from './names.mjs';
 import { ownWords } from './own.mjs';
 import { buildProjects, label } from './projects.mjs';
 import { addDays, clock, clockAt, daysBetween, dayWord, localDate, localTime, longDay, spokenWhen, weekday, weekdayShort } from './when.mjs';
@@ -249,7 +250,7 @@ export function buildActions(briefing, personal = '') {
     const back = t.putBack && !t.subject, newest = back ? null : t.again || thread?.again;
     const from = text && (t.text.match(/^Reply to iMessage from (.+)$/) || [])[1];
     const look = text
-      ? { who: from || '', text: from ? `Answer ${from}’s text` : t.text, source: { kind: 'text', label: [t.context ? `“${clip(t.context, 110)}”` : '', at ? spokenWhen(at, now, { allDay: true }) : ''].filter(Boolean).join(' '), href: '' } }
+      ? { who: from || '', text: from ? answerText(from) : t.text, source: { kind: 'text', label: [t.context ? `“${clip(t.context, 110)}”` : '', at ? spokenWhen(at, now, { allDay: true }) : ''].filter(Boolean).join(' '), href: '' } }
       : t.origin === 'calendar' ? { who: '', text: t.text, source: { kind: 'event', label: 'From your calendar', href: '' } } : mail(t, thread);
     loose.push({ id: t.id, wanted: t.wanted, ...look, due: null, tasks: [], story: '', byReply: true, thread: t.conversationKey || '', aliases: [...(t.aliases || thread?.aliases || []), ...(from ? [`imsg:name:${from}`] : [])], links: firstLink(t, thread), attached: t.attached || thread?.attached || [], words: t.words || thread?.words || [], since: ms(t.addedAt), quiet: quietReason(t, thread, now, mine), asked: newer(newest, at), high: t.priority === 'high', account: t.account || (text ? personal : ''), at, again: again(newest) });
     if (t.conversationKey && !(back && thread?.again)) cover([{ key: t.conversationKey, aliases: t.aliases || thread?.aliases || [] }]);
@@ -336,6 +337,7 @@ export function gaps(briefing, accountName) {
   else if (s.texts?.status === 'error') out.push('Your texts arrived, but could not be opened. See “Help” under Settings.');
   else if (s.texts?.status !== 'fresh') out.push(sent ? `Your Mac last sent your texts ${spokenWhen(sent, now)}, so none are here.` : 'Your Mac has not sent any texts yet, so none are here.');
   else if (now - sent > 6 * 3600000) out.push(`Your Mac last sent your texts ${spokenWhen(sent, now)}. Newer ones are not here.`);
+  if (s.texts?.noNames) out.push(`Your Mac ${{ closed: 'may not look in your contacts', empty: 'has no contacts on it' }[s.texts.noNames] || 'found none of these people in your contacts'}, so your texts show numbers instead of names. See “Names” under Settings.`);
   const kinds = ids => (ids || []).map(id => accountOf(id)?.kind || 'google');
   for (const [id, name, kind] of [['drive', 'Google Drive', 'google'], ['onedrive', 'OneDrive', 'microsoft']]) if (chosen.includes(id) && !kinds(s.filesFrom).includes(kind)) out.push(`Your ${name} was not read, so changed files may be missing.`);
   if (has('calendar') && !s.personalCalendar) out.push('Your calendar was not read, so the week may be missing things.');

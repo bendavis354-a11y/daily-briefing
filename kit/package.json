@@ -4,7 +4,7 @@
   "license": "SEE LICENSE IN LICENSE.md",
   "type": "module",
   "scripts": {
-    "test": "node --test setup/new-person.test.mjs setup/tasks.test.mjs setup/update.test.mjs setup/mac.test.mjs setup/sources.test.mjs setup/accounts.test.mjs setup/helper.test.mjs setup/steps.test.mjs",
+    "test": "node --test setup/new-person.test.mjs setup/tasks.test.mjs setup/update.test.mjs setup/mac.test.mjs setup/names.test.mjs setup/sources.test.mjs setup/accounts.test.mjs setup/helper.test.mjs setup/steps.test.mjs",
     "page": "node setup/page.mjs",
     "scan": "node setup/scan.mjs"
   },

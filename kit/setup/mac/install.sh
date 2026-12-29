@@ -150,7 +150,27 @@ This permission would allow reading every file on the Mac. The helper reads only
   try_it
 done
 say "Step 3 of 4 is done: the helper can read your messages."
-say "Step 4 of 4 is done: $(/usr/bin/python3 -c 'import json; print(json.load(open("last.json"))["sent"])') messages of the last two days were sent, scrambled, to your own briefing.
+
+# Without names the briefing can only show numbers, so it is said here and not found out later.
+names() { /usr/bin/python3 -c '
+import json, sys
+n = json.load(open("last.json")).get("names") or {}
+people, named = n.get("people", 0), n.get("named", 0)
+bad = people > 0 and named * 2 < people
+print({"bad": "yes" if bad or n.get("contacts") == "closed" else "", "says": "I found names for %d of the %d people in them." % (named, people) if people else ""}[sys.argv[1]])' "$1" 2>/dev/null; }
+if [ "$(names bad)" ]; then
+  curl -fsSL "${BRIEFING_FROM:-https://raw.githubusercontent.com/$KIT/$VERSION/setup/mac}/contacts.html" -o contacts.html && open contacts.html
+  open "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension" 2>/dev/null || open "x-apple.systempreferences:com.apple.preferences.internetaccounts" 2>/dev/null
+  say "One more thing. $(names says)
+For the others your briefing would only show a phone number: the contacts of your phone are not on this Mac yet.
+A page has opened that shows with pictures how to switch them on. In short:
+   1. In the window Internet Accounts, press iCloud. Do you keep your contacts in Google? Then press Google.
+   2. Switch on Contacts."
+  wait_for_return "Wait a minute after that, then press the Return key here. You can also press it now and do this later."
+  try_it
+fi
+say "Step 4 of 4 is done: $(/usr/bin/python3 -c 'import json; print(json.load(open("last.json")).get("sent", 0))') messages of the last two days were sent, scrambled, to your own briefing.
+$(names says) It looks again every hour.
 
 You can close this window. From now on it happens by itself once an hour while the Mac is on.
 To end it, tell Claude: stop reading my text messages."

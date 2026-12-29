@@ -23,6 +23,7 @@ import { resolveStories } from './stories.mjs';
 import { buildWatch } from './proof.mjs';
 import { fillUp, restore } from './keep.mjs';
 import { takeRelated } from './own.mjs';
+import { listed, takeGuesses } from './names.mjs';
 import { resolveProjects } from './projects.mjs';
 import { signKey } from './update-digest.mjs';
 import { EVENTS_FILE, KINDS, SOURCES_FILE, resolveKit } from './action-kit.mjs';
@@ -166,10 +167,15 @@ for (const entry of [...brief.items, ...(brief.otherDevelopments || [])]) {
 
 // ── Stories: sources, questions, steps and the trail (see stories.mjs) ───────
 const refsPath = process.env.REFS_JSON || '/tmp/refs.json';
+const names = readJson(stateUpdatePath, {}).names;
 if (fs.existsSync(refsPath)) {
   const evidence = { ...JSON.parse(fs.readFileSync(refsPath, 'utf8')), upcoming: gathered.events };
   const { errors, warnings } = resolveStories(brief, evidence, known);
   errors.push(...askedAgain(brief, briefing.sections?.done));
+  if (names) {
+    errors.push(...takeGuesses(brief.whoIs, evidence, names));
+    briefing.sections.texters = listed(names);
+  }
   for (const w of warnings) console.warn(`WARN ${w}`);
   if (kept && !errors.length) restore(brief, kept);
   // An update's older actions are back only once the rest is right.
@@ -194,6 +200,7 @@ function askedAgain(b, done = []) {
   }));
 }
 
+delete brief.whoIs; // kept with the numbers
 briefing.brief = brief;
 delete briefing.narrative; // retire the old block if a stale one is present
 fs.writeFileSync(briefingPath, JSON.stringify(briefing, null, 2));
@@ -214,6 +221,7 @@ try {
     conversationKeys: it.conversationKeys || []
   }));
   update.projects = briefing.sections?.projects;
+  if (names) update.names = names;
   for (const t of briefing.sections?.todos || []) if (t.help) Object.assign(update.todos?.find(x => x.id === t.id) || {}, { help: t.help });
   update.kind = run.kind || 'full';
   update.schedule = run.schedule;

@@ -414,7 +414,21 @@ software a job is run in. `threads.md` lists those after a message:
 - A notice from other software (a task, a comment, a file to approve) counts like a message
   from the person who caused it: say who wants what, and link the page in that software.
 
-#### Suggested replies
+{{#texts}}#### Who a text is from
+A number without a name stands in `threads.md` with "NO NAME for +1…". If that person says in the chat who they
+are, or {{NAME}} calls them by name there, write it down beside `items`:
+```json
+"whoIs": [{ "from": "t5", "name": "Tom", "about": "lumber yard" }]
+```
+- Only words that stand in that chat: the merge step checks each one. `about` is optional and short. No name there
+  means no entry. Never guess from the topic, an area code or the mail of someone else.
+- The page shows it with a question mark, "Tom, lumber yard?", and asks {{NAME}} once who it is. "may be Tom" in
+  `threads.md` is such a guess from before: do not give it again.
+- **A guess is not a fact.** Say "someone who writes that he is Tom from the lumber yard", or the number, never
+  only "Tom". Do not put it into a project or story because of the name alone, and never take something for done because of it.
+- "Rosa also writes from rosa@…" is sure: her texts and her mail are the same person's. Tell them as one matter where they are.
+
+{{/texts}}#### Suggested replies
 ```json
 "reply": { "to": "e12", "text": "Hi Omar,\n\nThe first week of April works well. We would like [number] benches. What would that cost?\n\nBen" }
 ```

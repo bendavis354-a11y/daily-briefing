@@ -128,7 +128,7 @@ want it. This is what I can choose from:
 
 **From your Mac**
 
-- **Text messages** (`texts`, no connection: a helper on their Mac). The words of your messages from the last two days, sent and received, as the Messages app on your Mac shows them, with the names from your contacts. No photos. Messages with sign-in codes and from short numbers, like banks use, never leave your Mac. It finds questions you have not answered and plans made by text. It never sends a text. Every hour a small helper on your Mac scrambles the messages and puts them in your private GitHub folder, in place of the ones before. You need a Mac that has your messages. It does not work with only an iPhone, with Android or with WhatsApp. macOS asks you to give the helper “Full Disk Access”. That is a strong permission: it would allow reading every file on the Mac. The helper reads only Messages and Contacts.
+- **Text messages** (`texts`, no connection: a helper on their Mac). The words of your messages from the last two days, sent and received, as the Messages app on your Mac shows them, with the names from your contacts. If someone is not in your contacts, their name comes from their own emails, if you have those read, or from what they wrote. No photos. Messages with sign-in codes and from short numbers, like banks use, never leave your Mac. It finds questions you have not answered and plans made by text. It never sends a text. Every hour a small helper on your Mac scrambles the messages and puts them in your private GitHub folder, in place of the ones before. You need a Mac that has your messages. It does not work with only an iPhone, with Android or with WhatsApp. macOS asks you to give the helper “Full Disk Access”. That is a strong permission: it would allow reading every file on the Mac. The helper reads only Messages and Contacts.
 
 And this holds for all of it:
 
@@ -456,8 +456,10 @@ the Mac; it reads only Messages and Contacts; and it can be removed at any time.
    ```bash
    bash -c "$(curl -fsSL https://raw.githubusercontent.com/OWNER/daily-briefing-kit/COMMIT/setup/mac/install.sh)" texts OWNER/daily-briefing-kit COMMIT OWNER/daily-briefing
    ```
-3. It says what to press and opens each page by itself. If it stops, I tell you the last lines it shows. They never hold a message.
-4. When I say it is done, run `node src/check.mjs`. The line about the texts should say OK. They are in my briefing from the
+3. It says what to press and opens each page by itself. At the end it says for how many people it found a name. If those are
+   few, it opens a page with pictures that shows how to get my contacts on that Mac. If it stops, I tell you the last lines it shows. They never hold a message.
+4. When I say it is done, run `node src/check.mjs`. The lines about the texts should say OK. If one says
+   that names were found for only a few people, see "Numbers instead of names" in `prompts/help.md`. They are in my briefing from the
    next run on; offer to start one now with `fire_trigger` and the text `FULL`.
 
 ## Step 11. Tell me it is ready

@@ -51,6 +51,10 @@ true: whoever changes what is read changes them in the same step.
 - **Texts** come from `setup/mac/`: `install.sh` sets up a small app on the person's Mac, `texts.py` sends the last
   two days once an hour, scrambled, to the branch `texts` of their own private repository. An update of the kit does not reach
   the Mac: a new version there needs the line from "Text messages" in `prompts/help.md` once more.
+- **Names of texters** (`template/src/names.mjs`): from Contacts on the Mac first, then from an email that is signed with the same
+  number, then what someone types at "Who is this?" on the page (`choices/names`), which counts before the others. A name read out
+  of the texts themselves is only a guess, shown with a question mark: nothing may be ticked off because of it. When the Mac finds
+  hardly any names, `install.sh` opens `setup/mac/contacts.html`, which `npm run page` builds from `setup/guides.mjs`.
 
 `setup/sources.test.mjs` plays a whole morning with every sensible combination, and `setup/mac.test.mjs`
 the Mac's part with invented messages. That one runs without a Mac, so try a change there on a real one too.

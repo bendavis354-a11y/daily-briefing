@@ -15,6 +15,7 @@ import { onlyChosen } from './chosen.mjs';
 import { loadDriveFiles } from './drive-files.mjs';
 import { loadImessageExport, LAGGING_AFTER_HOURS } from './imessage-store.mjs';
 import { eventsIn, filesIn, loadBoxes, mailIn } from './mailboxes.mjs';
+import { aboutSenders, listed as texterList, nameTexts, namesMissing, renameTasks, sayNames } from './names.mjs';
 import { mailboxes, reads, sources } from './person.mjs';
 import { isSetAside, carryForwardTasks, answeredInAnotherChat, applyReplyCompletions, retainTasks, dedupeTasks, extractReplyObservations, conversationIndex } from './tasks.mjs';
 import { messageHome, threadLinks, threadFiles } from './home-account.mjs';
@@ -609,6 +610,19 @@ for (const convo of activeConvos) {
 suggestedReplies.sort((a, b) => (b._isNew ? 1 : 0) - (a._isNew ? 1 : 0));
 const trimmedReplies = suggestedReplies.slice(0, 8).map(r => { delete r._isNew; return r; });
 
+// ── STEP 5A: Who the texts are from (names.mjs) ───────────────────────────────
+const choices = readChoices(assistantState.sorting);
+const { names, people: texters, say } = nameTexts({
+  texts: imessageStatus === 'fresh' ? imessageData.messages || [] : [], known: assistantState.names, typed: choices.docs.names?.map, conversations, mine: benEmails, now
+});
+// What was written while there was only a number reads with the name from now on.
+for (const k of ['openTasks', 'setAside', 'done', 'watch', 'pastWatch', 'lastBrief', 'storylines', 'projects']) if (assistantState[k]) assistantState[k] = sayNames(assistantState[k], say);
+renameTasks([...(assistantState.openTasks || []), ...(assistantState.setAside || []).map(a => a.item)], names);
+const nameless = imessageStatus === 'fresh' ? texters.filter(p => !p.name && (imessageData.messages || []).some(m => m.handle === p.h)).length : 0;
+const noNames = namesMissing(imessageStatus === 'fresh' && imessageData.names, nameless);
+if (imessageStatus === 'fresh') console.log(`Names: ${nameless ? `${nameless} of those who texted have none yet` : 'everyone who texted has one'}`);
+if (noNames) console.warn(`WARN the Mac found names for ${imessageData.names.named} of ${imessageData.names.people} people (Contacts: ${imessageData.names.contacts}). The page says so by itself; see "Numbers instead of names" in prompts/help.md`);
+
 // ── STEP 5B: Process iMessages ────────────────────────────────────────────────
 const imessageSection = [];
 // Chat-shaped records handed to the reply detector alongside email
@@ -881,7 +895,6 @@ console.log(`Action items: ${todos.length} total, ${completedNow} auto-completed
 // The week comes first and keeps its names; what is further off can be cited too.
 const laterEvents = upcoming.filter(e => !weekEvents.some(x => eventKey(x) === eventKey(e))).sort((a, b) => String(a.start).localeCompare(String(b.start)));
 // ── The buckets {{NAME}} sorts mail into, and what the page was asked for ─────────
-const choices = readChoices(assistantState.sorting);
 const sectionOf = new Map(Object.entries({ urgent, business, personal, financial, waiting, newsletter, spam }).flatMap(([name, list]) => list.map(i => [i.conversationKey, { name, waits: i.status === 'waiting_on_ben' && !i.quiet && !isSetAside(i, setAside) }])));
 const mail = sortMail({
   conversations: activeConvos.filter(c => sectionOf.get(c.conversationKey)?.name !== 'spam'),
@@ -908,7 +921,7 @@ fs.writeFileSync('/tmp/threads.md', wishesText(choices) + buildDigest(conversati
     aside: todos.filter(t => ticks.moved.get(t.id)?.aside && ticks.moved.get(t.id).at >= (Date.parse(t.askedAt || '') || 0)),
     back: todos.filter(t => t.wanted && !isOwn(t) && !t.later && t.status !== 'completed')
   },
-  cite: { ...cite, chats, events: weekEvents, later: laterEvents, tasks: todos, files: drive.files, reads }
+  cite: { ...cite, chats, events: weekEvents, later: laterEvents, tasks: todos, files: drive.files, reads, about: chat => aboutSenders(chat, names) }
 }));
 fs.writeFileSync('/tmp/refs.json', JSON.stringify({ now: now.toISOString(), refs: cite.refs, threads: cite.threads, mine: benEmails, settled: Object.fromEntries(settled), calendars: [...calendarsRead] }));
 fs.writeFileSync('/tmp/own-answers.json', JSON.stringify(answerIndex(conversations)));
@@ -925,7 +938,7 @@ if (toRead.length) {
   console.log(`READ IN FULL ${[gmail.length && `with get_thread: ${gmail.map(where).join(', ')}`, outlook.length && `with read_resource: ${outlook.join(', ')}`].filter(Boolean).join('; and ')}. Then save and run this step once more.`);
 }
 if (updating) {
-  const update = buildUpdate({ last: assistantState.lastBrief, conversations, texts: freshTexts, files: drive.files, upcoming, calendars: [...calendarsRead], lastActions, settled, projectPart, ownPart, started: projects.list.filter(isNew).length, alerts: assistantState.alerts, tagOf: cite.tagOf, now });
+  const update = buildUpdate({ last: assistantState.lastBrief, conversations, texts: freshTexts, files: drive.files, upcoming, calendars: [...calendarsRead], lastActions, settled, projectPart, ownPart, started: projects.list.filter(isNew).length, alerts: assistantState.alerts, tagOf: cite.tagOf, about: chat => aboutSenders(chat, names), now });
   fs.writeFileSync('/tmp/update.md', wishesText(choices) + update.text);
   fs.writeFileSync('/tmp/update.json', JSON.stringify({ last: assistantState.lastBrief, watch: watched, changed: update.changed }));
   const changed = reads('mail') && mail.memory.mark !== assistantState.sorting?.mark;
@@ -971,7 +984,7 @@ const briefing = {
       // Of each account that is read, whether that worked, and how old it is if it was sent here.
       accounts: mailboxes.map(a => { const b = boxes.find(x => x.email === a.email); return { email: a.email, read: connectorMessages.some(m => m.sourceAccount === a.email) || Boolean(b?.data), ...(b && { status: b.status, sentAt: b.sentAt }) }; }),
       calendars: [...calendarsRead], filesFrom: drive.from,
-      texts: { status: imessageStatus, exportedAt: imessageData?.exportedAt || '' }
+      texts: { status: imessageStatus, exportedAt: imessageData?.exportedAt || '', ...(noNames && { noNames }) }
     },
     todayLabel: formatDateLabel(now, TZ),
     tomorrowLabel: formatDateLabel(scheduleISO === todayISO ? now : addDays(now, 1), TZ)
@@ -1019,10 +1032,12 @@ const briefing = {
     newsletter,
     spam,
     imessage: imessageSection,
+    // Who texted without being in Contacts, for the question on the page.
+    texters: texterList(names),
     mail: { buckets: mail.buckets, rows: mail.rows, older: mail.older, named: mail.named, past: mail.memory.past }
   },
   // What the page was told so far, for as long as its own store has not answered.
-  choices: { ...choices.docs, buckets: { list: mail.buckets } },
+  choices: { ...choices.docs, names: { map: Object.fromEntries(Object.entries(names).filter(([, e]) => e.you).map(([k, e]) => [k, e.you])) }, buckets: { list: mail.buckets } },
   // What counts as new on the mail page: since the briefing before this one.
   since: updating ? Date.parse(assistantState.lastBrief.fullAt) - 86400000 : Math.min(lastBriefAt || now, now - 20 * 3600000)
 };
@@ -1063,6 +1078,7 @@ fs.writeFileSync('/tmp/briefing-state-update.json', JSON.stringify({
   todos,
   mail: { ...mail, open: mail.open.map(r => r.k) },
   ticks: saved.log,
+  names,
   done: record,
   projects,
   ownGone,
