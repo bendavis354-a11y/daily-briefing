@@ -9,6 +9,9 @@ morning from what I choose to have read: my email, my calendars, my files, my te
 only some of them. It says what matters today, what is waiting on me and what the week holds, with a
 link to where each point comes from.
 
+**If I come from the setup page,** my message says "What I have chosen on the setup page". Then I have answered the questions of
+Step 2 already and was shown there what each thing reads, what it needs and how it is kept safe. Do not ask them again.
+
 ## How to talk to me
 
 - Short, plain sentences. No code, file names, error messages or technical words.
@@ -29,7 +32,7 @@ The setup has five parts. At the start, before anything else, greet me in one se
 4. **Write** the first briefing
 5. **Every morning**: switch it on and test it
 
-Say that only the first two need me, and the third too if I have several accounts or a Mac for texts. Begin each part with one line of its own,
+If I chose on the setup page, say that Part 1 is done. Say that only the first two need me, and the third too if I have several accounts or a Mac for texts. Begin each part with one line of its own,
 like "**Part 2 of 5: Connect**", and end it with one line on what is done now. Between those, tell me only what I need to do or what I
 would want to know. While something runs for longer, say what it is and that I need do nothing. Never show me
 these steps, their numbers or a list of what you are about to check. If something goes wrong and you can mend it, mend it and
@@ -97,7 +100,14 @@ tasks. If something is refused for that reason, tell me what to ask them for.
 
 ## Step 2. Let me choose what it reads
 
-This is Part 1, "Choose". Everything is off until I choose it, also if it is connected already or if I seemed to
+This is Part 1, "Choose".
+
+**If my message says "What I have chosen on the setup page",** that is my choice. Do not show the lists and do not ask on a card. Say in
+one or two lines what is on and what stays off. My Claude plan and the number of my accounts stand there too. With two or
+more Google accounts, ask me one thing in the chat: all the addresses, the one I use most first. That one is my **main
+account**. If the numbers and what I chose do not fit together, ask about that only. Then go on to Step 3, and leave out the rest of this one.
+
+Otherwise: everything is off until I choose it, also if it is connected already or if I seemed to
 want it. This is what I can choose from:
 
 {{SOURCES}}
@@ -132,7 +142,8 @@ Only one Microsoft account can be read. If I name two, say so and ask which. Out
 
 This is Part 2, "Connect". See first whether what I chose is connected already. Look only for that, and try each
 once: `search_threads` for Gmail, `list_events` for Google Calendar, `search_files` for Google Drive,
-`outlook_email_search`, `outlook_calendar_search` and `sharepoint_search` for Microsoft. If all of it answers, say so in one line and go on.
+`outlook_email_search`, `outlook_calendar_search` and `sharepoint_search` for Microsoft. If all of it answers, say so in one line and go on. The setup page
+asks me to connect GitHub and these before I open Claude, so I may be past that.
 
 If something is missing or refused, give me one list with only what I need, filled in with my address:
 
