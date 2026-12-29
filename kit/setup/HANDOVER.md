@@ -10,7 +10,9 @@ only some of them. It says what matters today, what is waiting on me and what th
 link to where each point comes from.
 
 **If I come from the setup page,** my message says "What I have chosen on the setup page". Then I have answered the questions of
-Step 2 already and was shown there what each thing reads, what it needs and how it is kept safe. Do not ask them again.
+Step 2 already and was shown there what each thing reads, what it needs and how it is kept safe. Do not ask them again. That page
+also has moving pictures of what to press for GitHub, the connections, my texts ("Switch on your texts") and the repository of the
+task ("Claude asks you to edit the task? See how", at its end). When you ask me for one of these, name that part of the page.
 
 ## How to talk to me
 
@@ -96,16 +98,18 @@ Then check these three things, and tell me about everything missing at once.
    account does not have them, tell me so and stop: there would be nowhere to put the page.
 
 With a work or school account, an administrator may have to allow the connectors, GitHub or scheduled
-tasks. If something is refused for that reason, tell me what to ask them for.
+tasks. If something is refused for that reason, tell me what to ask them for. On a business plan the owner turns the
+connections on at https://claude.ai/admin-settings/connectors , GitHub included, and **Scheduled tasks** at
+https://claude.ai/admin-settings/capabilities under **Remote sessions**.
 
 ## Step 2. Let me choose what it reads
 
 This is Part 1, "Choose".
 
 **If my message says "What I have chosen on the setup page",** that is my choice. Do not show the lists and do not ask on a card. Say in
-one or two lines what is on and what stays off. My Claude plan and the number of my accounts stand there too. With two or
-more Google accounts, ask me one thing in the chat: all the addresses, the one I use most first. That one is my **main
-account**. If the numbers and what I chose do not fit together, ask about that only. Then go on to Step 3, and leave out the rest of this one.
+one or two lines what is on and what stays off. My Claude plan and the number of my accounts stand there too, and my Google addresses
+if I have several. The first one is my **main account**. Only if I have two or more and the addresses are not there, ask me one thing
+in the chat: all of them, the one I use most first. If the numbers and what I chose do not fit together, ask about that only. Then go on to Step 3, and leave out the rest of this one.
 
 Otherwise: everything is off until I choose it, also if it is connected already or if I seemed to
 want it. This is what I can choose from:
@@ -379,6 +383,10 @@ If step 1 said UPDATED, add one line on what changed.
 
 About NAME: …
 ```
+
+**The model.** Look with `get_trigger` at the model the task has. I want Opus for it, so that it is written well: if it has another,
+set it with `update_trigger` and `model` `opus`. If that is refused, my plan does not have it: leave the model as it is and carry on. Do not
+ask me about this.
 
 **The task must hold my repository itself.** Only then is the lock on: `.claude/guard.mjs`
 stops every tool that could send or change something, and every reading I did not choose, whatever the run is told. A

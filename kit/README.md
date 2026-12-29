@@ -8,10 +8,9 @@ its updates from here without signing in.
 
 ## Giving it to someone
 
-Send them the setup page. They connect GitHub and press a button that opens Claude with the whole
-task written out. Claude asks what the briefing may read, does the rest, and tests it. The
-task is `setup/HANDOVER.md`. The page asks three questions (`setup/steps.mjs`) and opens Claude with `setup/MESSAGE.md`,
-which holds the answers. `npm run page` builds `setup/START.md`, which that message points to,
+Send them the setup page. It asks three questions, shows their own steps in moving pictures
+(`setup/steps.mjs`, `setup/guides.mjs`) and opens Claude with `setup/MESSAGE.md`, which holds the answers. Claude does
+the rest and tests it. The task is `setup/HANDOVER.md`. `npm run page` builds `setup/START.md`, which that message points to,
 and the page as `dist/setup-page.html`; that one is published as a Claude artifact.
 
 ## Changing it

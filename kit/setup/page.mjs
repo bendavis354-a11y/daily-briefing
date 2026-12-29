@@ -3,7 +3,8 @@
  *
  *   setup/START.md        the text of HANDOVER.md, naming this kit. The page's button opens
  *                         Claude with it, so it must be on main.
- *   dist/setup-page.html  the page itself. It asks three questions (steps.mjs) and opens Claude
+ *   dist/setup-page.html  the page itself. It asks three questions (steps.mjs), shows how to do
+ *                         each step in moving pictures (guides.mjs), and opens Claude
  *                         with MESSAGE.md, which holds the answers and points to START.md
  */
 import fs from 'node:fs';
@@ -38,12 +39,13 @@ export const openLink = () => `https://claude.ai/code?prompt_url=${encodeURIComp
 export const message = () => read('MESSAGE.md').trim().replace('{{START}}', startAt()).replaceAll('{{REPOSITORY}}', project());
 /** For a script in the page: nothing in it can end that script. */
 const data = value => JSON.stringify(value).replace(/</g, '\\u003c');
+const inPage = f => read(f).replace(/^\/\*\*[\s\S]*?\*\/\n/, '').replace(/^export /gm, '');
 const forPage = () => data({ message: message(), safety: SAFETY, sources: SOURCES.map(({ id, name, from, reads, safe, needs }) => ({ id, name, from, reads, safe, needs, brief: BRIEFLY[id] })) });
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const escaped = startText().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   fs.writeFileSync(path.join(kit, 'setup/START.md'), startText());
   fs.mkdirSync(path.join(kit, 'dist'), { recursive: true });
-  fs.writeFileSync(path.join(kit, 'dist/setup-page.html'), read('page.html').replaceAll('{{OPEN}}', openLink()).replace(/\{\{PICTURE (\w+)\}\}/g, picture).replace('{{NAMES}}', () => SOURCES.map(s => `<span>${s.name}</span>`).join('')).replace('{{HELPER}}', () => `<p>${HELPER.reads}</p><p><b>${HELPER.safe}</b></p><p>${HELPER.needs}</p>`).replace('{{SOURCES}}', cards).replace('{{SAFETY}}', () => SAFETY.map(s => `<li>${s}</li>`).join('\n')).replace('{{TEXT}}', () => escaped).replace('{{DATA}}', forPage).replace('{{STEPS}}', () => read('steps.mjs').replace(/^\/\*\*[\s\S]*?\*\/\n/, '').replace(/^export /gm, '')));
+  fs.writeFileSync(path.join(kit, 'dist/setup-page.html'), read('page.html').replaceAll('{{OPEN}}', openLink()).replace(/\{\{PICTURE (\w+)\}\}/g, picture).replace('{{NAMES}}', () => SOURCES.map(s => `<span>${s.name}</span>`).join('')).replace('{{HELPER}}', () => `<p>${HELPER.reads}</p><p><b>${HELPER.safe}</b></p><p>${HELPER.needs}</p>`).replace('{{SOURCES}}', cards).replace('{{SAFETY}}', () => SAFETY.map(s => `<li>${s}</li>`).join('\n')).replace('{{TEXT}}', () => escaped).replace('{{DATA}}', forPage).replace('{{STEPS}}', () => ['../template/src/helper/guide.js', 'guides.mjs', 'steps.mjs'].map(inPage).join('\n')).replace('{{GUIDE_CSS}}', () => read('../template/src/helper/guide.css')));
   console.log('setup/START.md and dist/setup-page.html are ready.');
 }
