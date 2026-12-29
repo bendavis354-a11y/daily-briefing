@@ -55,13 +55,13 @@ Then attach it with `add_repo` (access `push`). Check that it is public and that
 
 ```bash
 mkdir pickup && cd pickup && git init -q
-git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing b0a65c902bf17e4dfe9051bd4fce868675a6b15c
+git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing 4d9929bc5b140fae1942197905f211343826d7a2
 git checkout -q FETCH_HEAD
 ```
 
 If that is refused, attach that project with `add_repo` (access `read`) and fetch it again. If
 that fails too, ask me to open
-https://github.com/bendavis354-a11y/daily-briefing/archive/b0a65c902bf17e4dfe9051bd4fce868675a6b15c.zip ,
+https://github.com/bendavis354-a11y/daily-briefing/archive/4d9929bc5b140fae1942197905f211343826d7a2.zip ,
 which downloads one file, and to drop that file into this conversation.
 
 Copy everything inside its `kit` folder, hidden files included, to the top of my new
@@ -139,9 +139,10 @@ In a few short lines:
 
 Only if I moved the kit earlier. Look in my repository which version I have:
 
-- `setup/guides.mjs` is there: I have the newest. Leave everything alone and say so.
-- `setup/steps.mjs` is there, but not that file: `HAVE` below is `97ad65bba7ffc5a0a24bf1dc8a78aa041a274aa8`.
-- `setup/pictures/phone.webp` is there, but neither of those: `HAVE` below is `744015e69285caf229b8cfae26bc4b730fccd916`.
+- `template/src/names.mjs` is there: I have the newest. Leave everything alone and say so.
+- `setup/guides.mjs` is there, but not that file: `HAVE` below is `b0a65c902bf17e4dfe9051bd4fce868675a6b15c`.
+- `setup/steps.mjs` is there, but neither of those: `HAVE` below is `97ad65bba7ffc5a0a24bf1dc8a78aa041a274aa8`.
+- `setup/pictures/phone.webp` is there, but none of those: `HAVE` below is `744015e69285caf229b8cfae26bc4b730fccd916`.
 - `template/src/mailboxes.mjs` is there, but none of those: `HAVE` below is `94756e5d59e66a0d11b8b6771e321e85fefd1de1`.
 - `template/src/sources.mjs` is there, but none of those: `HAVE` below is `c6b89ad798445e0958ac1498f8a4367f20d64aa9`.
 - `template/src/page/sync.js` is there, but none of those: `HAVE` below is `e40ec7c9f1f4460bacc59be1765f2bfb9ea4b344`.
@@ -156,8 +157,8 @@ In a new folder outside my repository:
 ```bash
 mkdir newest && cd newest && git init -q
 git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing HAVE
-git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing b0a65c902bf17e4dfe9051bd4fce868675a6b15c
-git diff --binary HAVE b0a65c902bf17e4dfe9051bd4fce868675a6b15c -- kit ':!kit/setup/START.md' ':!kit/setup/project.json' > ../newest.patch
+git fetch --depth 1 https://github.com/bendavis354-a11y/daily-briefing 4d9929bc5b140fae1942197905f211343826d7a2
+git diff --binary HAVE 4d9929bc5b140fae1942197905f211343826d7a2 -- kit ':!kit/setup/START.md' ':!kit/setup/project.json' > ../newest.patch
 ```
 
 Then in my repository, on a new branch: `git apply --3way -p2 /full/path/to/newest.patch`. It keeps
