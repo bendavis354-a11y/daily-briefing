@@ -114,7 +114,7 @@ export function buildRefs({ conversations = [], texts = [], events = [], tasks =
     });
     addLinks(r, e, e.openAccount || '');
   }
-  for (const f of files) add('f', f, { kind: 'file', id: f.id, at: f.at, fromMe: f.mine, who: f.mine ? 'You' : f.who || 'someone', title: f.title, link: openAs(benEmails[0], f.link), text: '' });
+  for (const f of files) add('f', f, { kind: 'file', id: f.id, at: f.at, fromMe: f.mine, who: f.mine ? 'You' : f.who || 'someone', title: f.title, place: f.place, link: openAs(f.account || benEmails[0], f.link), text: '' });
   for (const t of tasks) {
     if (t.status === 'completed') continue;
     add('k', t, { kind: 'task', id: t.id, task: t.id, thread: t.conversationKey || '', at: Date.parse(t.askedAt || t.addedAt || '') || 0, title: t.text || '', text: t.context || '' });

@@ -20,7 +20,7 @@ import { checkWatch, resolveProof } from './proof.mjs';
 const FIELDS = ['background', 'development', 'assessment'];
 const KIND_WORD = { email: 'Email', text: 'Text' };
 /** "Google Drive: “Budget 2027”, changed by Joan, Monday 3 PM" */
-export const fileLabel = (r, now) => `Google Drive: “${clip(r.title, 60)}”, changed by ${r.fromMe ? 'you' : r.who}, ${spokenWhen(r.at, now)}`;
+export const fileLabel = (r, now) => `${r.place || 'Google Drive'}: “${clip(r.title, 60)}”, changed${r.fromMe ? ' by you' : r.who === 'someone' ? '' : ` by ${r.who}`}, ${spokenWhen(r.at, now)}`;
 const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n).trimEnd()}…` : t; };
 const plain = s => String(s || '').toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
 

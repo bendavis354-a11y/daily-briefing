@@ -103,16 +103,16 @@ export async function readUpcoming({ accounts, clientId, clientSecret, benEmails
 /**
  * Calendars the agent read through the Calendar connector, saved exactly as it
  * returned them: { summary, events: [...] }, one or more .json files in a folder.
- * The connector gives events in the same shape as the API above.
+ * The connector gives events in the same shape as the API above. `more` holds calendars that
+ * came another way (mailboxes.mjs). With `readOnly` they can only be looked at on the page.
  */
-export function loadConnectorEvents(path = process.env.CONNECTOR_EVENTS_FILE || '/tmp/connector-calendar') {
-  if (!existsSync(path)) return [];
-  const files = statSync(path).isDirectory() ? readdirSync(path).filter(n => n.endsWith('.json')).sort().map(n => join(path, n)) : [path];
-  return files.flatMap(file => {
+export function loadConnectorEvents(path = process.env.CONNECTOR_EVENTS_FILE || '/tmp/connector-calendar', more = []) {
+  const files = !existsSync(path) ? [] : statSync(path).isDirectory() ? readdirSync(path).filter(n => n.endsWith('.json')).sort().map(n => join(path, n)) : [path];
+  return [...files, ...more].flatMap(file => {
     try {
-      const raw = JSON.parse(readFileSync(file, 'utf8'));
+      const raw = typeof file === 'string' ? JSON.parse(readFileSync(file, 'utf8')) : file;
       const id = raw.calendarId || raw.summary || 'personal';
-      const calendar = { id, summary: raw.summary || id };
+      const calendar = { id, summary: raw.summary || id, ...(raw.readOnly && { readOnly: true }) };
       return (raw.events || []).filter(e => e.status !== 'cancelled' && (e.start?.dateTime || e.start?.date)).map(event => ({ event, calendar }));
     } catch (err) {
       console.warn(`WARN calendar file ${file} could not be read: ${err.message}`);

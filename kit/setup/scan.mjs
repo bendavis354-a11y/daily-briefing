@@ -17,7 +17,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { days, inbox, oddDays, oddFiles, oddMail, oddTexts } from './invented.mjs';
-import { freshStart, workshop } from './practice.mjs';
+import { freshStart, fromMicrosoft, workshop } from './practice.mjs';
 import { maker } from './new-person.mjs';
 import { tryCalendar } from './try-calendar.mjs';
 import { tryTasks } from './try-tasks.mjs';
@@ -46,7 +46,8 @@ const MORNINGS = [
   { name: 'odd mail among ordinary mail', who: { ...maria, timezone: 'America/Los_Angeles' }, mail: () => [...inbox(maria.email, { seed: seed + 1, perDay: 40 }), ...oddMail(maria.email)], events: () => [...days(maria.email), ...oddDays()], choices: null },
   { name: 'choices that make no sense', who: { ...maria, timezone: 'Europe/London' }, mail: () => inbox(maria.email, { seed: seed + 2, perDay: 30 }), events: () => days(maria.email), choices: { buckets: { list: 'none' }, moves: [], wishes: 'x' } },
   { name: 'no buckets at all', who: maria, mail: () => inbox(maria.email, { seed: seed + 3, perDay: 20 }), events: () => days(maria.email), choices: { buckets: { list: [] } } },
-  { name: 'only texts and files', texts: oddTexts, files: oddFiles, who: { ...maria, sources: ['drive', 'texts'] }, mail: () => [], events: () => [], choices: {} }
+  { name: 'only texts and files', texts: oddTexts, files: oddFiles, who: { ...maria, sources: ['drive', 'texts'] }, mail: () => [], events: () => [], choices: {} },
+  { name: 'several accounts, one silent', microsoft: true, who: { ...maria, sources: ['mail', 'calendar', 'outlook', 'outlookcal', 'onedrive'], accounts: [{ email: 'maria@outlook.com', kind: 'microsoft' }, { email: 'maria@farm.example', through: 'helper', reads: ['mail', 'calendar'] }] }, mail: () => [...inbox(maria.email, { seed: seed + 4, perDay: 15 }), ...oddMail(maria.email)], events: () => days(maria.email), choices: { buckets: { list: BUCKETS } } }
 ];
 const chose = (m, id) => (m.who.sources || ['mail', 'calendar']).includes(id);
 
@@ -62,11 +63,11 @@ function play(m) {
   const shop = workshop(m.who, { maker: m.maker }), pages = [], told = new Set();
   const step = (name, fn) => { try { return fn(); } catch (err) { find(m.name, `${name} stopped: ${String(err.stderr || err.message).split('\n').filter(l => /Error|at .*\.mjs|NOTED|not |must/i.test(l)).slice(0, 4).join(' | ')}`); throw Object.assign(new Error('stopped'), { told: true }); } };
   try {
-    const mail = m.mail(), events = m.events();
+    const mail = m.mail(), events = m.events(), outlook = m.microsoft ? fromMicrosoft() : [];
     for (const update of [false, true]) {
       if (update) freshStart(shop);
       if (m.texts) shop.sendTexts(m.texts());
-      shop.received([...searches(mail), calendar(m.who.email, events), ...(m.files ? [{ asked: "modifiedTime > 'x'", files: m.files() }, { asked: "followUp = 'actionitems'", files: m.files().slice(0, 3) }, { asked: 'nothing' }] : [])], m.choices);
+      shop.received([...searches(mail), calendar(m.who.email, events), ...(m.files ? [{ asked: "modifiedTime > 'x'", files: m.files() }, { asked: "followUp = 'actionitems'", files: m.files().slice(0, 3) }, { asked: 'nothing' }] : []), ...outlook], m.choices);
       step('saving what was read', () => shop.node('save-connector-results', '--fresh'));
       const log = step('gathering', () => shop.node('run-full-briefing', ...(update ? ['--update'] : [])));
       const bad = log.match(/^.*(?:\bNaN\b|undefined|\[object Object\]|Invalid Date).*$/m);

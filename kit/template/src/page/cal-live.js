@@ -86,7 +86,8 @@
   var K = B.calendar = {
     state: 'morning', // then "asking", "live" or "off" (with the reason in `trouble`)
     trouble: null, readAt: 0, busy: 0, me: given.me,
-    calendars: given.calendars.map(function (c, i) { return { id: c[0], name: c[1], color: COLORS[i % COLORS.length], write: true }; }),
+    google: given.google !== false, // without it nothing here can be live
+    calendars: given.calendars.map(function (c, i) { return { id: c[0], name: c[1], color: COLORS[i % COLORS.length], write: !c[2], look: !!c[2] }; }),
     local: local, moment: moment, addDays: addDays, daysFrom: daysFrom, said: said, clock: clock, hours: hours,
     today: function () { return local(Date.now()).date; },
     watch: function (fn) { listeners.push(fn); },
@@ -107,8 +108,9 @@
   };
   function tell() { listeners.forEach(function (fn) { fn(); }); }
   given.events.forEach(function (r, i) { var e = known(r); if (e.from && !isNaN(e.start)) (held[e.cal] = held[e.cal] || {})['known' + i] = e; });
-  var alone = !K.calendars.length;
-  if (alone) K.calendars = [{ id: given.me || 'primary', name: 'My calendar', color: COLORS[0], write: true }];
+  K.calendars.forEach(function (c) { if (c.look) Object.keys(held[c.id] || {}).forEach(function (k) { held[c.id][k].why = 'This is from another account, as it was when the briefing was written. You change it there.'; }); });
+  var alone = K.google && !K.calendars.some(function (c) { return !c.look; });
+  if (alone) K.calendars = [{ id: given.me || 'primary', name: 'My calendar', color: COLORS[7], write: true }].concat(K.calendars);
 
   // ── what can go wrong, in words ─────────────────────────────────────────────
   var CONNECT = { href: 'https://claude.ai/customize/connectors', label: 'Open the connections' };
@@ -163,9 +165,10 @@
     K.calendars.forEach(function (c) { if (!list.some(function (x) { return x.id === c.id; }) && c.id !== 'primary') list.push(c); });
     if (!list.length) list = K.calendars;
     list.sort(function (a, b) { return place(a.id) - place(b.id) || /#holiday@/.test(a.id) - /#holiday@/.test(b.id) || a.name.localeCompare(b.name); });
-    K.calendars = list.slice(0, 40).map(function (c, i) { return { id: c.id, name: c.id === main || c.name === c.id ? (c.id === main ? 'My calendar' : c.name) : c.name, color: COLORS[i % COLORS.length], write: c.write }; });
+    K.calendars = list.slice(0, 40).map(function (c, i) { return { id: c.id, name: c.id === main && !c.look ? 'My calendar' : c.name, color: COLORS[i % COLORS.length], write: c.write, look: !!c.look }; });
   }
   async function load(cal, from, to, fresh) {
+    if (cal.look) return; // not in this Google account: only the briefing can read it
     var key = cal.id + '|' + from + '|' + to;
     if (!fresh && Date.now() - (seen[key] || 0) < MINUTE) return;
     var began = era, found = {}, input = { calendarId: cal.id, startTime: from + 'T00:00:00', endTime: addDays(to, 1) + 'T00:00:00', timeZone: TZ, pageSize: 250, orderBy: 'startTime' };
@@ -185,7 +188,7 @@
   K.read = async function (from, to, fresh) {
     if (K.state !== 'live') return;
     K.busy++; tell();
-    var waiting = K.calendars.filter(function (c) { return K.isOn(c.id); }), failed = null, worked = 0;
+    var waiting = K.calendars.filter(function (c) { return K.isOn(c.id) && !c.look; }), failed = null, worked = 0;
     var lane = async function () {
       for (var c; (c = waiting.shift());) try { await load(c, from, to, fresh); worked++; } catch (err) { failed = failed || err; }
     };
@@ -200,6 +203,7 @@
   };
   /** Ask Claude for the calendar. The first time, Claude asks the person whether this page may. */
   K.connect = function () {
+    if (!K.google) return Promise.reject({ code: 'not_google' });
     if (going) return going;
     K.state = 'asking'; K.trouble = null; tell();
     going = (async function () {

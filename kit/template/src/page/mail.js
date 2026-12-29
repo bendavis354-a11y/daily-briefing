@@ -5,7 +5,7 @@
   var B = window.briefing, C = B.choices, given = C.given, REST = 'rest', MORE = 60;
   var byId = function (id) { return document.getElementById(id); };
   var el = function (tag, cls, text) { var x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
-  var rows = given.rows.map(function (r) { return { k: r[0], t: r[1], n: r[2], e: r[3], s: r[4], at: r[5], w: r[6], b: r[7], g: r[8] || '', p: r[9] || [] }; });
+  var rows = given.rows.map(function (r) { return { k: r[0], t: r[1], n: r[2], e: r[3], s: r[4], at: r[5], w: r[6], b: r[7], g: r[8] || '', p: r[9] || [], a: r[10] || '', l: r[11] || '', o: r[12] }; });
   // Mail that a story or a task is about and that is not in the list.
   var older = (given.older || []).map(function (r) { return { k: r[0], t: r[1], e: r[2], b: r[3] }; });
   var bucket = '', main = '', shown = MORE, offer = null, opened = {};
@@ -39,7 +39,7 @@
     if (bucket && !list.some(function (b) { return b.id === bucket; })) bucket = '';
     var words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
     var here = rows.filter(function (r) {
-      var says = r.says = r.says || [r.n, r.e, r.s, r.g].concat(r.p.map(function (m) { return (m[0] || '') + ' ' + m[2]; })).join(' ').toLowerCase();
+      var says = r.says = r.says || [r.n, r.e, r.s, r.g, r.a].concat(r.p.map(function (m) { return (m[0] || '') + ' ' + m[2]; })).join(' ').toLowerCase();
       return (since.value === 'week' || isNew(r)) && (!only.checked || r.w) && words.every(function (w) { return says.indexOf(w) >= 0; });
     });
     here.forEach(function (r) { n[r.in] = (n[r.in] || 0) + 1; });
@@ -97,6 +97,7 @@
     var li = el('li', 'mail-row' + (r.w ? ' wants' : '')), main = el('div'), top = el('p', 'mail-from');
     top.appendChild(el('b', '', r.n || r.e));
     top.appendChild(el('span', 'small', B.timeWords(r.at)));
+    if (r.a) top.appendChild(el('span', 'small mail-in', r.a));
     if (r.w) top.appendChild(el('span', 'turn waits', 'Wants an answer'));
     main.appendChild(top);
     // Closed: the subject and what it comes down to. Open: the last messages themselves.
@@ -112,7 +113,8 @@
         if (m[1]) by.appendChild(document.createTextNode(', ' + B.dayWords(m[1]) + ' ' + B.timeWords(m[1])));
         p.appendChild(by); p.appendChild(el('p', '', m[2])); body.appendChild(p);
       });
-      if (r.t) { var a = el('a', 'link', r.p.length ? 'Open in Gmail to read all of it or answer' : 'Open in Gmail'); a.href = given.thread.replace('THREAD', encodeURIComponent(r.t)); a.target = '_blank'; a.rel = 'noopener'; body.appendChild(a); }
+      var where = r.l || (r.t && !r.o ? given.thread.replace('THREAD', encodeURIComponent(r.t)) : '');
+      if (where) { var a = el('a', 'link', 'Open in ' + (r.o ? 'Outlook' : 'Gmail') + (r.p.length ? ' to read all of it or answer' : '')); a.href = where; a.target = '_blank'; a.rel = 'noopener'; body.appendChild(a); }
       else if (!r.p.length) body.appendChild(el('p', 'small', 'There is nothing more here.'));
     };
     if (is) { fill(); li.classList.add('is-open'); }

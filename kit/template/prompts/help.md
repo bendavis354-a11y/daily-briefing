@@ -14,12 +14,13 @@ Look at all of this before you say anything:
    `ended_reason` and `suspension_reason` say why it stopped.
 3. If the last run did not finish well, or finished without a new page, read it: `get_session`,
    then `list_events` with `kinds` `["assistant", "result"]`.
-4. The connections, of what {{NAME}} chose: {{#mail}}a small `search_threads` (`newer_than:1d`). {{/mail}}{{#calendar}}A `list_events` for today. {{/calendar}}{{#drive}}A `search_files` for one file. {{/drive}}{{#texts}}For the texts, what `check.mjs` says.{{/texts}}
+4. The connections, of what {{NAME}} chose: {{#gmail}}a small `search_threads` (`newer_than:1d`). {{/gmail}}{{#gcal}}A `list_events` for today. {{/gcal}}{{#gdrive}}A `search_files` for one file. {{/gdrive}}{{#outlook}}An `outlook_email_search` for today. {{/outlook}}{{#outlookcal}}An `outlook_calendar_search` for today. {{/outlookcal}}{{#onedrive}}A `sharepoint_search` for one file. {{/onedrive}}For further accounts, the lines of `check.mjs` and what the last run printed for each address. {{#texts}}For the texts, what `check.mjs` says.{{/texts}}
 5. The page: `get_artifact` with `page.slug` from `person.json`.
 
 | What you find | What to do |
 | --- | --- |
-| Gmail, Calendar or Drive does not answer | {{NAME}} opens https://claude.ai/customize/connectors , presses Connect again for that one, with the account {{EMAIL}}, and says "done" |
+| Gmail, Calendar, Drive or Microsoft 365 does not answer | {{NAME}} opens https://claude.ai/customize/connectors , presses Connect again for that one, with the account it was connected with, and says "done" |
+| Mail of a further account is missing | See "Another account" |
 {{#texts}}| Texts are missing | See "Text messages" |
 {{/texts}}| GitHub is not reachable, or runs were skipped for its sake | {{NAME}} opens https://claude.ai/connect-github and signs in again. After three days without GitHub the task turns itself off, so check that it is on |
 | The task is off or on hold | Turn it on: `update_trigger`, `enabled` true. If the Claude plan ended or was paused, that comes first |
@@ -46,23 +47,60 @@ new version arrives by itself.
 ## What it reads: switching something on or off
 
 {{NAME}} chose what is read: {{READS}}. `person.json` holds the choice under `sources` (`mail`,
-`calendar`, `drive`, `texts`), and the lock refuses the rest, here too. Only {{NAME}} changes it. Never
+`calendar`, `drive`, `outlook`, `outlookcal`, `onedrive`, `texts`), and the lock refuses the rest, here too. Only {{NAME}} changes it. Never
 suggest reading more unless they ask what else there is. What each one reads, what for, what keeps it safe and what it needs is in
 `src/sources.mjs`. Before something is switched on, tell them those lines for it, in full, and wait for a clear yes.
 
 1. **On, for Gmail, Calendar or Drive:** {{NAME}} opens https://claude.ai/customize/connectors , presses
-   Connect for it, with {{EMAIL}}, allows what Google asks, and says "done".
-2. Change `sources` to the whole new list, as in "Change a detail".
+   Connect for it, with their main account, allows what Google asks, and says "done". **For Outlook or OneDrive** it is **Microsoft 365** on the
+   same page. With a work or school account their Microsoft administrator may have to allow Claude first.
+2. Change `sources` to the whole new list, as in "Change a detail". With something from Google and from Microsoft, the one that is not
+   {{EMAIL}} belongs in `accounts`: see "Another account".
 3. The task needs the same connections: {{NAME}} opens https://claude.ai/code/routines and "Daily
    briefing", opens the menu beside its name, presses **Edit**, adds it or takes it off under **Connectors** (it may
    be under **Advanced settings**) and presses **Save changes**.
 4. **Text messages:** see the next part.
-5. **Calendar, on:** the page may need its calendar: see "My calendar page does not work".
+5. **Google Calendar, on:** the page may need its calendar: see "My calendar page does not work".
 6. Look at it after the next run, or start one with `fire_trigger` and the text `FULL`.
 
 What was switched off is not read from the next run on, and what is remembered from it goes: the emails, events or texts
 themselves and the tasks that came from them. A story already written stays until it is over. If {{NAME}} wants all of it gone now, offer
 to start afresh without any memory: {{NAME}} deletes the branch `claude/briefing` at https://github.com/OWNER/REPO/branches .
+
+## Another account
+
+{{NAME}}'s accounts are {{ACCOUNTS}}. `accounts` in `person.json` holds all but the main one, each as the head of
+`setup/new-person.mjs` in the kit describes. One Microsoft account can be read, and any number of Google accounts. Mail
+that is with neither cannot be. Never suggest forwarding: the answers sent from there would be missed.
+
+**Adding a Google account:**
+
+1. Ask what may be read there, email, files or both, and whether its calendar should show. Ask whether their Claude plan is personal (Pro or
+   Max) or business (Team or Enterprise), if you do not know. A business plan connects one account of a kind, so go to 3.
+2. **Personal plan:** at https://claude.ai/customize/connectors {{NAME}} opens Gmail, or Google Drive, and presses **Add another
+   account**. Add it to `accounts` with `"through":"connection"`, as in "Change a detail". Start a run with `FULL` and look at what the gather
+   step printed for that address. If the run did not reach it, go on with 3.
+3. **Business plan, or if 2 did not work:** a small script in that Google account sends its mail. First tell {{NAME}} what `HELPER` in
+   `src/sources.mjs` says, in full, and wait for a yes. Add the account to `accounts` with `"through":"helper"`, and have that on `main` before
+   you go on. Then run `node src/helper/page.mjs` in the repository, publish `dist/accounts.html` as a private page of its own, titled "Connect your
+   other accounts", and give {{NAME}} the link. It shows every press. If that page exists already, publish it as a new version of that one.
+4. **Its calendar:** share it with {{EMAIL}}, with **Make changes to events**. `node src/helper/page.mjs --calendars THAT@ADDRESS` puts the
+   steps on the same page. Then add its id, from `list_calendars`, to `calendars`. If the company does not allow sharing, put `calendar`
+   into `reads` of that account instead, `"through":"helper"`, and make the page again: its text has to be put into the script once more. Then it shows, but is changed in Google Calendar.
+
+**An Outlook account beside Google, or the other way round:** see "What it reads" for the connection, and add
+`{"email":"…","label":"…","kind":"microsoft"}` to `accounts`.
+
+| `check.mjs` or the run says | What to do |
+| --- | --- |
+| A helper has not sent anything yet | The steps were not finished. {{NAME}} opens https://script.google.com in that account, opens the project, presses **Run** and says what stands below: it says what is wrong in plain words |
+| A helper has not sent for a while | The same. Google may ask for the permission again, or the key was deleted on GitHub: then make a new one on the page and put the text in once more |
+| It cannot be opened | The memory's key has changed. It mends itself within the hour. If not, press **Run** as above |
+| There is no Run, or Google says it is blocked | The company has switched such scripts off. Their administrator can allow it. Until then that account cannot be read |
+
+**Taking one away:** take it out of `accounts`. Within an hour its script removes what it sent and switches itself off. {{NAME}} can
+then delete the project at https://script.google.com and, once no account needs it, the key "Daily briefing accounts" at
+https://github.com/settings/personal-access-tokens .
 
 ## Text messages
 
@@ -114,7 +152,7 @@ If one shows up in the wrong bucket, {{NAME}} moves the message on the mail page
 once. What does not come from mail, such as an invitation in the calendar, shows only under "All".
 
 What always matters and what can wait is in the same store, under `choices/wishes`, as `always`
-and `never`. Nothing is ever moved or labelled in Gmail itself. If {{NAME}} wants that, say that the
+and `never`. Nothing is ever moved or labelled in the mailbox itself. If {{NAME}} wants that, say that the
 briefing only reads, which is what keeps it safe.
 
 ## Ticks, tasks and projects
@@ -138,13 +176,16 @@ it. Then {{NAME}} reloads the page. What was ticked in that browser meanwhile is
 
 ## "My calendar page does not work"
 
+Events from Outlook, or from an account whose helper sends them, are there to look at: they are changed where they
+come from. The rest of this is about Google Calendar.
+
 On the page, **Calendar** shows {{NAME}}'s Google Calendar and changes it when they press Save, Delete
 or an answer there. The page does that itself, through the calendar connector. Find out what it says
 there, then:
 
 1. "Has to be connected again" or "is not connected": {{NAME}} opens
    https://claude.ai/customize/connectors , presses Connect for Google Calendar, with {{EMAIL}}, and
-   allows what Google asks, changing events included.
+   allows what Google asks, changing events included. A calendar shared from another account needs **Make changes to events** there.
 2. "May not use your calendar yet" or "cannot be reached": look at `read_declaration` for `page.slug`. If
    it has no `mcp`, call `declare_capabilities` with the live version as `base_version` and everything
    that is declared, with this added. `server` is the name the calendar connector has in {{NAME}}'s
@@ -200,18 +241,18 @@ them. Those wishes go to whoever gave them the briefing.
 
 ## Change a detail
 
-The name, address, time zone, pronouns, other calendars, what is read, or the page, if it is a new one.
+The name, address, time zone, pronouns, other calendars, other accounts, what is read, or the page, if it is a new one.
 
 1. `node update.mjs --kit /tmp/kit`
 2. `node /tmp/kit/setup/new-person.mjs --change . '{"timezone":"America/Denver"}' /tmp/kit/release.json`
-   with only what changes: `name`, `otherNames`, `email`, `timezone`, `pronouns`, `calendars`, `sources`.
+   with only what changes: `name`, `otherNames`, `email`, `timezone`, `pronouns`, `calendars`, `sources`, `accounts`, the last three as the whole new list.
    For a new page, change `page` in `person.json` by hand afterwards.
 3. Commit it on a new branch, push that, and open a pull request with
    `gh api repos/OWNER/REPO/pulls -f title="…" -f head=BRANCH -f base=main`.
 4. {{NAME}} opens the link, presses **Merge pull request**, then **Confirm merge**. It counts
    from the next run. For another time zone, change the task's `cron_expression` too.
 
-If the mail address changes, everything from Google must be connected with the new account.
+If the main address changes, everything from there must be connected with the new account.
 
 ## Updates
 
@@ -224,5 +265,6 @@ change `node update.mjs` to `node update.mjs --stay` in the task's text, and bac
 Ask once if they are sure: it cannot be undone. Then `delete_trigger`. The page:
 `delete_artifact`, or they delete it at https://claude.ai/code/artifacts . The repository:
 https://github.com/OWNER/REPO/settings , at the bottom, **Delete this repository**. Only
-they can do that. If their Mac sends texts, take the helper away first: see "Text messages", **Off**. What was
+they can do that. If their Mac sends texts, take the helper away first: see "Text messages", **Off**. The same for other
+accounts that send their mail: see "Another account". The page that helped to connect them can go as well. What was
 connected can be disconnected at https://claude.ai/customize/connectors .

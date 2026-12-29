@@ -14,6 +14,8 @@ import { linkOut } from './links.mjs';
 import { ownWords } from './own.mjs';
 import { buildProjects, label } from './projects.mjs';
 import { addDays, clock, clockAt, daysBetween, dayWord, localDate, localTime, longDay, spokenWhen, weekday, weekdayShort } from './when.mjs';
+import { accountOf } from './person.mjs';
+import { includes } from './sources.mjs';
 
 const noRe = s => String(s || '').replace(/^((re|fwd?|fw)\s*:\s*)+/i, '').trim();
 export const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n).trimEnd()}…` : t; };
@@ -321,19 +323,23 @@ export function gaps(briefing, accountName) {
   if (!s) return [];
   const now = ms(meta.generatedAt);
   const out = [];
-  const isPersonal = () => true; // the connector reads it, whatever its address
   const chosen = s.chosen || ['mail', 'calendar'];
-  for (const a of chosen.includes('mail') ? accounts : []) {
-    const read = isPersonal(a) ? s.personalMail || s.mailboxes.includes(a.email) : s.mailboxes.includes(a.email);
-    if (!read) out.push(`${accountName(a.email)} email could not be read, so nothing from it is here.`);
+  const has = what => includes(chosen, what);
+  for (const a of has('mail') ? s.accounts || accounts.slice(0, 1).map(x => ({ email: x.email, read: s.personalMail })) : []) {
+    const name = accountName(a.email), sent = ms(a.sentAt);
+    if (a.status === 'late') out.push(`The mail from ${name} is as it was ${spokenWhen(sent, now)}. Newer mail is not here.`);
+    else if (a.status && a.status !== 'fresh') out.push(`${name}: ${a.status === 'missing' ? 'its helper has not sent any mail yet' : a.status === 'old' ? `its helper last sent mail ${spokenWhen(sent, now)}` : 'its mail came, but could not be opened'}, so none of it is here. See “Help” under Settings.`);
+    else if (!a.read) out.push(`${name} email could not be read, so nothing from it is here.`);
   }
   const sent = ms(s.texts?.exportedAt);
   if (!chosen.includes('texts')) { /* nothing is missing */ }
   else if (s.texts?.status === 'error') out.push('Your texts arrived, but could not be opened. See “Help” under Settings.');
   else if (s.texts?.status !== 'fresh') out.push(sent ? `Your Mac last sent your texts ${spokenWhen(sent, now)}, so none are here.` : 'Your Mac has not sent any texts yet, so none are here.');
   else if (now - sent > 6 * 3600000) out.push(`Your Mac last sent your texts ${spokenWhen(sent, now)}. Newer ones are not here.`);
-  if (chosen.includes('drive') && !s.drive?.read) out.push('Your Google Drive was not read, so changed files may be missing.');
-  if (chosen.includes('calendar') && accounts.some(isPersonal) && !s.personalCalendar) out.push('Your calendar was not read, so the week may be missing things.');
+  const kinds = ids => (ids || []).map(id => accountOf(id)?.kind || 'google');
+  for (const [id, name, kind] of [['drive', 'Google Drive', 'google'], ['onedrive', 'OneDrive', 'microsoft']]) if (chosen.includes(id) && !kinds(s.filesFrom).includes(kind)) out.push(`Your ${name} was not read, so changed files may be missing.`);
+  if (has('calendar') && !s.personalCalendar) out.push('Your calendar was not read, so the week may be missing things.');
+  else if (chosen.includes('outlookcal') && !kinds(s.calendars).includes('microsoft')) out.push('Nothing came from your Outlook calendar, so the week may be missing things.');
   return out.filter(Boolean);
 }
 
@@ -342,9 +348,9 @@ export function freshness(briefing) {
   const at = clockAt(ms(meta.generatedAt));
   const sent = meta.sources?.texts?.status === 'fresh' && ms(meta.sources.texts.exportedAt);
   const s = meta.sources;
-  const read = s ? s.mailboxes.length + (s.personalMail ? 1 : 0) : accounts.length;
+  const read = !s ? accounts.length : s.accounts ? s.accounts.filter(a => a.read).length : s.mailboxes.length + (s.personalMail ? 1 : 0);
   const chosen = s?.chosen || ['mail', 'calendar'];
-  const list = [chosen.includes('mail') && `${read} mailbox${read === 1 ? '' : 'es'}`, chosen.includes('calendar') && 'your Google calendars', s?.drive?.read && 'the list of files in your Google Drive'].filter(Boolean);
+  const list = [includes(chosen, 'mail') && `${read} mailbox${read === 1 ? '' : 'es'}`, includes(chosen, 'calendar') && 'your calendar', s?.drive?.read && 'the list of your files'].filter(Boolean);
   const now = list.length ? `${list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0]} up to ${at}` : '';
   if (!now && !sent) return 'Nothing new could be read for this briefing.';
   return `Read for this briefing: ${now}` +

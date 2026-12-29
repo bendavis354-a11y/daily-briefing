@@ -64,7 +64,7 @@ export function buildUpdate({ last, conversations = [], texts = [], files = [], 
   // His personal mail is read a few minutes before the run is dated. What came in
   // between would otherwise be older than this version and missing from it.
   const GAP = 10 * 60000;
-  const newOn = (c, from) => (c.messages || []).filter(m => m.internalDate > from - (m.rfcMessageId ? 0 : GAP) && !m.backfill);
+  const newOn = (c, from) => (c.messages || []).filter(m => (m.arrivedAt || m.internalDate) > from - (m.rfcMessageId && !m.live ? 0 : GAP) && !m.backfill);
   const show = (c, fresh) => {
     const before = c.messages.filter(m => !fresh.includes(m)).slice(-2);
     return [...before.map(m => line(m).replace(/^- /, '- (earlier) ')), ...fresh.map(line)];
@@ -106,8 +106,8 @@ export function buildUpdate({ last, conversations = [], texts = [], files = [], 
   const calendar = calendarChanges((last.calendar || []).filter(e => read.has(e.calendarId)), upcoming, now);
   const reported = new Set(last.signs || []);
   const done = lastActions.filter(a => a.done && !reported.has(signKey({ id: a.id, ...a.done })));
-  // A file somebody else changed, or one where a comment waits.
-  const drive = files.filter(f => f.at > since() && (!f.mine || f.comment));
+  // A file somebody else changed, or one where a comment waits. If nobody knows who it was, it may have been {{NAME}}.
+  const drive = files.filter(f => f.at > since() && ((!f.mine && f.who) || f.comment));
   // The page already shows what he ticked. It is news only where a story, and so
   // perhaps the bottom line, still asks for it.
   news += mail.length + drive.length + chats.length + calendar.length + done.filter(a => !a.done.byHand || !a.id.startsWith('step:other:')).length;
@@ -130,7 +130,7 @@ export function buildUpdate({ last, conversations = [], texts = [], files = [], 
         ...chat.messages.slice(Math.max(0, first - 3)).map(m => `- ${chat.messages.indexOf(m) < first ? '(earlier) ' : ''}${tag(m)}${spokenWhen(Date.parse(m.date), now.getTime())}, ${m.is_from_me ? '{{NAME_CAPS}}' : m.sender_name || m.handle}${linkNames(m, tagOf)}: ${oneLine(m.text, 500) || '(no words)'}`), '');
     }
   }
-  if (drive.length) out.push(...driveLines(drive, tagOf, '## Changed in Google Drive'));
+  if (drive.length) out.push(...driveLines(drive, tagOf, '## Changed files'));
   if (calendar.length) out.push('## Calendar changes', '', ...calendar.map(c => `- ${c}`), '');
   if (done.length) {
     out.push('## Actions that now look done', '', 'The page ticks these, or asks about them, by itself. {{NAME_CAPS}} TICKED IT is his own word that it is done, perhaps by phone: rewrite the bottom line or story that still asks for it, and never ask again. If nothing written still asks for it, his tick alone is no reason to publish.', '',

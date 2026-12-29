@@ -49,32 +49,34 @@ export async function scanConfiguredMailboxes({ bodies = false, lookup = [], day
  * ({ threads: [ { messages } ] } or a single { id, messages } thread).
  *
  * CONNECTOR_MESSAGES_FILE may be one file, a comma-separated list, or a
- * directory of .json files. Saving results as-is beats retyping them.
+ * directory of .json files. Saving results as-is beats retyping them. `more` holds what
+ * did not come from a file: the mailboxes in mailboxes.mjs.
  */
-export function loadConnectorMessages(filePath = process.env.CONNECTOR_MESSAGES_FILE, defaultAccount = loadAccounts()[0].email) {
-  if (!filePath) return [];
-  const files = String(filePath).split(',').map(f => f.trim()).filter(Boolean).flatMap(f =>
+export function loadConnectorMessages(filePath = process.env.CONNECTOR_MESSAGES_FILE, defaultAccount = loadAccounts()[0].email, more = []) {
+  if (!filePath && !more.length) return Object.assign([], { incomplete: [] });
+  const files = String(filePath || '').split(',').map(f => f.trim()).filter(Boolean).flatMap(f =>
     existsSync(f) && statSync(f).isDirectory()
       ? readdirSync(f).filter(n => n.endsWith('.json')).sort().map(n => join(f, n))
       : [f]);
 
-  const byId = new Map();
-  const partial = new Map();
-  for (const file of files) {
+  const byId = new Map(), partial = new Map(), bodies = new Map();
+  for (const file of [...files, ...more]) {
     let raw;
     try {
-      raw = JSON.parse(readFileSync(file, 'utf8'));
+      raw = typeof file === 'string' ? JSON.parse(readFileSync(file, 'utf8')) : file;
     } catch (err) {
       console.warn(`Connector messages unavailable (${file}): ${err.message}`);
       continue;
     }
     const account = raw.sourceAccount || defaultAccount;
+    // The words of one message in Outlook, read apart from it (microsoft.mjs).
+    for (const [uri, text] of Object.entries(raw.bodies || {})) bodies.set(uri, text);
     const lists = Array.isArray(raw) ? [raw] : raw.threads ? raw.threads.map(t => t.messages || []) : [raw.messages || []];
     for (const m of lists.flat()) {
-      const next = normalizeConnectorMessage(m, account);
-      const prior = byId.get(next.gmailMessageId);
+      const next = normalizeConnectorMessage(m, account), key = next.gmailMessageId ? `${next.sourceAccount} ${next.gmailMessageId}` : `anon-${byId.size}`;
+      const prior = byId.get(key);
       // Search previews carry no body; the full thread does. Keep the fuller one.
-      byId.set(next.gmailMessageId || `anon-${byId.size}`, prior && !next.body ? prior : next);
+      byId.set(key, prior && !next.body ? prior : next);
     }
     for (const t of raw.threads || (raw.messageCount ? [raw] : [])) {
       if (t.messageCount) partial.set(t.id, Math.max(partial.get(t.id) || 0, t.messageCount));
@@ -82,6 +84,7 @@ export function loadConnectorMessages(filePath = process.env.CONNECTOR_MESSAGES_
   }
 
   const messages = [...byId.values()];
+  for (const m of messages) if (m.uri && bodies.has(m.uri)) m.body = visibleText(bodies.get(m.uri));
   // Search previews stop at five messages a thread, and the one left out can be
   // {{NAME}}'s own answer. The caller learns which are short; see personalToRead.
   const short = [];
@@ -103,9 +106,10 @@ export function personalToRead(conversations, incomplete, since, isBulk) {
   const short = new Set(incomplete || []);
   const ids = new Set();
   for (const c of conversations) {
-    if (isBulk(c) || c.messages.some(m => m.rfcMessageId)) continue;
+    // What a helper or an address says about itself came in full. Outlook gives the id, and only the first words.
+    if (isBulk(c) || c.messages.some(m => m.rfcMessageId && !m.live)) continue;
     const fresh = m => m.internalDate > since;
-    for (const m of c.messages) if (m.gmailThreadId && ((short.has(m.gmailThreadId) && c.messages.some(fresh)) || (!m.body && fresh(m)))) ids.add(m.gmailThreadId);
+    for (const m of c.messages) if (m.live) { if (m.uri && fresh(m) && (!m.body || m.body.length < 260)) ids.add(m.uri); } else if (m.gmailThreadId && ((short.has(m.gmailThreadId) && c.messages.some(fresh)) || (!m.body && fresh(m)))) ids.add(m.gmailThreadId);
   }
   return [...ids];
 }
@@ -129,10 +133,10 @@ export function normalizeConnectorMessage(m, defaultAccount = '') {
     labelIds: m.labelIds || [],
     snippet: m.snippet || '',
     internalDate: ms,
-    // Connector never exposes RFC822 headers.
-    rfcMessageId: '',
-    references: [],
-    inReplyTo: '',
+    // Gmail's connection never gives these. A helper does, and Outlook the first.
+    rfcMessageId: normalizeMessageId(m.messageId),
+    references: parseReferences(m.references),
+    inReplyTo: normalizeMessageId(m.inReplyTo),
     from: named(m.from || m.sender || '', m.addressDisplayNames),
     to: m.to || list(m.toRecipients),
     cc: m.cc || list(m.ccRecipients),
@@ -140,9 +144,10 @@ export function normalizeConnectorMessage(m, defaultAccount = '') {
     date: m.date || '',
     deliveredTo: '',
     originalTo: '',
-    replyTo: '',
+    replyTo: m.replyTo || '',
     body: visibleText(m.body || m.plaintextBody || ''),
     attachments: (m.attachments || []).map(a => a.filename || a.name || '').filter(Boolean),
+    ...(m.link && { openAt: m.link }), ...(m.uri && { uri: m.uri }), ...(m.live && { live: true }), ...(m.files && { files: m.files }),
     links: linksInMail({ html: m.htmlBody || '', text: m.body || m.plaintextBody || '', from: m.from || m.sender || '' })
   };
 }

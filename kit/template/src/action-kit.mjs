@@ -145,7 +145,7 @@ export function kitParts(kit, id, { esc, tz = '{{TIME_ZONE}}', templateLink }) {
     rows.push(norm(from.location) === norm(to.location)
       ? (to.location ? fact('Location', to.location, esc) : '')
       : diff('Location', from.location || 'none', to.location || 'none', esc));
-    if (from.readOnly) {
+    if (isImported(from.calendarId)) {
       rows.push(`<p class="kit-note">“${esc(from.calendarName)}” is kept in Apple Calendar. Google shows a copy that cannot be edited.</p>`);
       buttons.push(open('https://www.icloud.com/calendar/', `Open ${day(from.start).slice(4)} in Apple Calendar`, ` data-cal-start="${attr(new Date(from.start).toISOString())}" data-cal-day="${dayOf(from.start, tz)}"`));
     } else if (from.htmlLink) {

@@ -12,7 +12,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { copyFor } from './new-person.mjs';
-import { IDS } from '../template/src/sources.mjs';
+import { IDS, google, includes, microsoft } from '../template/src/sources.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HOUR = 3600000;
@@ -53,10 +53,10 @@ export function workshop(person, { maker } = {}) {
   // The session was started in the folder above, so its record is filed under that one.
   const record = path.join(home, '.claude/projects', home.replace(/[^A-Za-z0-9]/g, '-'));
   fs.mkdirSync(record, { recursive: true });
-  /** What the tools gave back, as the session writes it down: `{ asked, files }` is a search in Drive. `choices` is what the page's store holds. */
+  /** What the tools gave back, as the session writes it down: `{ asked, files }` is a search in Drive, `{ tool, input, says }` anything else. `choices` is what the page's store holds. */
   const received = (results, choices = null) => {
     const line = content => JSON.stringify({ timestamp: new Date().toISOString(), message: { content: [content] } });
-    const said = results.flatMap(({ asked, ...r }, i) => [...(asked ? [line({ type: 'tool_use', id: `toolu_${i}`, name: 'mcp__Google_Drive__search_files', input: { query: asked } })] : []), line({ type: 'tool_result', tool_use_id: `toolu_${i}`, content: [{ type: 'text', text: JSON.stringify(r) }] })]);
+    const said = results.flatMap(({ asked, tool, input = { query: asked }, says, ...r }, i) => [...(asked || tool ? [line({ type: 'tool_use', id: `toolu_${i}`, name: tool || 'mcp__Google_Drive__search_files', input })] : []), line({ type: 'tool_result', tool_use_id: `toolu_${i}`, content: [{ type: 'text', text: typeof says === 'string' ? says : JSON.stringify(says || r) }] })]);
     if (choices) {
       const docs = Object.entries(choices).map(([id, data]) => JSON.stringify({ data, id, updatedAt: new Date().toISOString(), version: 1 }).replace(/</g, '\\u003c'));
       said.push(line({ type: 'tool_use', id: 'toolu_db', name: 'mcp__claude-artifacts__db_list', input: { slug: 'x', collection: 'choices' } }),
@@ -170,15 +170,31 @@ export async function practise(person, { keep = '' } = {}) {
 }
 
 /** Something of each source that can be told apart on the page, in the digest and in the memory. */
-export const SIGNS = { mail: 'gate hinges', calendar: 'Planting day', drive: 'Greenhouse budget', texts: 'folding chairs' };
+export const SIGNS = { mail: 'gate hinges', calendar: 'Planting day', drive: 'Greenhouse budget', texts: 'folding chairs', outlook: 'water barrels', outlookcal: 'Board supper', onedrive: 'Harvest plan' };
+
+/** The accounts someone with these sources has, besides the main one. */
+export const accountsFor = sources => (microsoft(sources) && google(sources) ? [{ email: 'maria@outlook.com', kind: 'microsoft' }] : []);
+
+/** What the Microsoft 365 connection may give back, in the way of Microsoft's own programs. */
+export function fromMicrosoft({ now = Date.now(), me = 'maria@outlook.com', second = false } = {}) {
+  const iso = ms => new Date(ms).toISOString(), who = (name, address) => ({ emailAddress: { name, address } }), utc = ms => ({ dateTime: iso(ms).replace('Z', '0000'), timeZone: 'UTC' });
+  const mail = (id, subject, words, at) => ({ id: `AAMk${id}`, conversationId: `AAQk${id}`, internetMessageId: `<${id}@seed.example>`, subject, from: who('Lena Ortiz', 'lena@seed.example'), toRecipients: [who('Maria', me)], receivedDateTime: iso(at), bodyPreview: words, webLink: `https://outlook.live.com/owa/?ItemID=AAMk${id}&exvsurl=1`, uri: `mail:///messages/AAMk${id}` });
+  const event = (id, subject, hours) => ({ id, subject, start: utc(now + hours * HOUR), end: utc(now + (hours + 1) * HOUR), location: { displayName: 'Town hall' }, organizer: who('Lena Ortiz', 'lena@seed.example'), attendees: [], webLink: `https://outlook.live.com/calendar/item/${id}` });
+  const file = (id, name, at) => ({ id, name, webUrl: `https://onedrive.live.com/edit.aspx?resid=${id}`, lastModifiedDateTime: iso(at), lastModifiedBy: { user: { displayName: 'Lena Ortiz', email: 'lena@seed.example' } } });
+  return [
+    { tool: 'mcp__Microsoft_365__outlook_email_search', input: { afterDateTime: 'x' }, says: { value: [mail('1', `About the ${SIGNS.outlook}`, `How many ${SIGNS.outlook} do you need?`, now - 21 * HOUR), ...(second ? [mail('2', 'More', 'First word from Outlook?', Date.now() + 1000)] : [])] } },
+    { tool: 'mcp__Microsoft_365__outlook_calendar_search', input: { afterDateTime: 'x' }, says: { events: [event('E1', SIGNS.outlookcal, 29), ...(second ? [event('E2', 'Outlook tea', 33)] : [])] } },
+    { tool: 'mcp__Microsoft_365__sharepoint_search', input: { query: '*' }, says: { results: [file('F1', `${SIGNS.onedrive}.xlsx`, now - 6 * HOUR), ...(second ? [file('F2', 'Plan in OneDrive.docx', Date.now() + 1000)] : [])] } }
+  ];
+}
 
 /**
  * A first briefing and an update for someone who chose these sources. What was not chosen lies
  * ready as well, and must not be used: not on the page, not in the files the run reads, not in the memory.
  */
 export async function practiseWith(person, sources) {
-  const shop = workshop({ ...person, sources, calendars: [] }), { work, tmp, node, run, received, sendTexts } = shop;
-  const now = Date.now(), me = person.email, iso = ms => new Date(ms).toISOString(), out = { sources };
+  const shop = workshop({ ...person, sources, calendars: [], accounts: accountsFor(sources) }), { work, tmp, node, run, received, sendTexts } = shop;
+  const now = Date.now(), me = person.email, theirs = accountsFor(sources)[0]?.email || me, iso = ms => new Date(ms).toISOString(), out = { sources };
   const need = (yes, what) => { if (!yes) throw new Error(`the practice run with ${sources.join(', ')} failed: ${what}`); };
   const { decryptState } = await import(pathToFileURL(path.join(work, 'src/state-store.mjs')));
   const mail = (id, body, at) => ({ id, messageCount: 1, messages: [{ id: `m${id}`, threadId: id, sender: 'Joan Reyes <joan@farm.example>', toRecipients: [me], subject: SIGNS.mail, snippet: body, plaintextBody: body, date: iso(at), labelIds: ['INBOX'] }] });
@@ -201,14 +217,14 @@ export async function practiseWith(person, sources) {
   try {
     sendTexts([text(1, `Can you bring the ${SIGNS.texts} on Friday?`, now - 3 * HOUR)]);
     received([{ threads: [mail('t1', `Which ${SIGNS.mail} do you want?`, now - 20 * HOUR)] }, { summary: me, events: [event(SIGNS.calendar, 26)] },
-      { asked: "modifiedTime > 'x'", files: [drive('d1', now - 5 * HOUR), drive('old', now - 200 * HOUR, { title: 'Too old' })] }, { asked: "followUp = 'actionitems'", files: [drive('d1', now - 5 * HOUR)] }], {});
+      { asked: "modifiedTime > 'x'", files: [drive('d1', now - 5 * HOUR), drive('old', now - 200 * HOUR, { title: 'Too old' })] }, { asked: "followUp = 'actionitems'", files: [drive('d1', now - 5 * HOUR)] }, ...fromMicrosoft({ now, me: theirs })], {});
     node('save-connector-results', '--fresh');
     out.log = node('run-full-briefing');
     need(!/\bWARN\b/.test(out.log), `it warns: ${out.log.match(/.*WARN.*/)?.[0]}`);
     out.digest = shop.read('threads.md');
     only(out.digest, 'what the run reads');
     need(!out.digest.includes('Too old'), 'an old file is listed');
-    if (sources.includes('mail')) lines();
+    if (includes(sources, 'mail')) lines();
     const cited = refs().filter(r => ['email', 'text', 'event', 'file'].includes(r.kind)).map(r => r.ref);
     fs.writeFileSync(briefFile, JSON.stringify({ bottomLine: 'A practice day.', keyPoints: [], otherDevelopments: [], projects: [{ id: 'practice-project', name: 'Practice project', why: 'All of it is practice.', parts: ['practice'], stands: 'Something happened in all of it.', sources: cited, waiting: [], dates: [] }], items: [{ id: 'practice', title: 'Practice', synopsis: 'A story that rests on everything there is.', account: me, status: 'action_required', priority: 3, development: 'Something happened.', action: 'Look at it', memory: 'Practice.', conversationKeys: [], sources: { development: cited }, steps: [{ id: 'look', text: 'Look at it', from: cited[0] }], trail: cited.map(from => ({ from, text: 'did something.' })) }] }));
     step();
@@ -226,13 +242,13 @@ export async function practiseWith(person, sources) {
     need(/NOTHING NEW/.test(out.quiet), 'an update without news was not quiet');
     sendTexts([text(1, `Can you bring the ${SIGNS.texts} on Friday?`, now - 3 * HOUR), text(2, 'Second news by text?', Date.now() + 1000)]);
     received([{ threads: [mail('t1', `Which ${SIGNS.mail} do you want?`, now - 20 * HOUR), mail('t2', 'Second news by mail?', Date.now() + 1000)] }, { summary: me, events: [event(SIGNS.calendar, 26), event('Second news in the calendar', 30)] },
-      { asked: "modifiedTime > 'x'", files: [drive('d1', now - 5 * HOUR), drive('d2', Date.now() + 1000, { title: 'Second news in Drive' })] }], {});
+      { asked: "modifiedTime > 'x'", files: [drive('d1', now - 5 * HOUR), drive('d2', Date.now() + 1000, { title: 'Second news in Drive' })] }, ...fromMicrosoft({ now, me: theirs, second: true })], {});
     freshStart(shop);
     node('save-connector-results', '--fresh');
     out.updateLog = node('run-full-briefing', '--update');
     out.update = shop.read('update.md');
-    for (const [id, sign] of Object.entries({ mail: 'news by mail', calendar: 'news in the calendar', drive: 'news in Drive', texts: 'news by text' })) need(out.update.includes(sign) === sources.includes(id), `${id}: the update ${sources.includes(id) ? 'misses' : 'uses'} it`);
-    if (sources.includes('mail')) lines();
+    for (const [id, sign] of Object.entries({ mail: 'news by mail', calendar: 'news in the calendar', drive: 'news in Drive', texts: 'news by text', outlook: 'First word from Outlook', outlookcal: 'Outlook tea', onedrive: 'Plan in OneDrive' })) need(out.update.includes(sign) === sources.includes(id), `${id}: the update ${sources.includes(id) ? 'misses' : 'uses'} it`);
+    if (includes(sources, 'mail')) lines();
     fs.writeFileSync(briefFile, JSON.stringify({ bottomLine: 'More has come in.', items: [], unaffected: ['practice'] }));
     step();
     out.updated = shop.page();

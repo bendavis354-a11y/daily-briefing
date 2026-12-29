@@ -235,6 +235,8 @@ const updatedState = {
     kind, schedule: updateData.schedule, writtenAt: updateData.writtenAt, fullAt: kind === 'full' ? updateData.writtenAt : currentState.lastBrief?.fullAt,
     brief: updateData.brief, calendar: updateData.calendar || [], signs: updateData.signs || []
   } : currentState.lastBrief,
+  // Up to when the mail of further accounts had come in (mailboxes.mjs).
+  boxesAt: { ...currentState.boxesAt, ...updateData.boxesAt },
   // What his phone was told, so no run tells him twice.
   alerts: [...(currentState.alerts || []), ...(updateData.alert ? [{ at: now.toISOString(), text: updateData.alert }] : [])].slice(-10),
   recentRuns

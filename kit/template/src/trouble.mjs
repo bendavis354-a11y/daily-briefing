@@ -20,6 +20,8 @@ export const CODES = {
   'mail-not-read': 'Gmail could not be read',
   'calendar-not-read': 'The calendar could not be read',
   'drive-not-read': 'Google Drive could not be read',
+  'microsoft-not-read': 'Outlook or OneDrive could not be read',
+  'account-not-read': 'A further account could not be reached',
   'texts-not-opened': 'The texts from the Mac could not be opened',
   'choices-not-read': 'The choices made on the page could not be read',
   'choices-off': 'The page cannot save choices',

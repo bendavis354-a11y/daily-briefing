@@ -178,7 +178,7 @@
     else {
       var day = B.dayWords(when);
       text.textContent = 'This is how your calendar was ' + (day === 'Today' ? 'at ' + B.timeWords(when) : day === 'Yesterday' ? 'yesterday' : 'on ' + day) + ', for the 30 days after that.';
-      box.appendChild(button('kit-btn', 'Show it live and change it here', function () { look(true); }));
+      if (K.google) box.appendChild(button('kit-btn', 'Show it live and change it here', function () { look(true); }));
     }
   }
   /** Which calendars are shown. */
@@ -300,7 +300,7 @@
     }
     var links = el('p', 'links');
     if (e.join) links.appendChild(out(e.join, 'Join online'));
-    if (e.href) links.appendChild(out(e.href, 'Open in Google Calendar'));
+    if (e.href) links.appendChild(out(e.href, /google\.com/.test(e.href) ? 'Open in Google Calendar' : 'Open in Outlook'));
     if (links.children.length) about.appendChild(links);
     if (!sheet.open) sheet.showModal();
     sheet.scrollTop = 0; (d ? save : byId('event-name')).focus();
@@ -408,7 +408,7 @@
         else if (x.href) v.appendChild(out(x.href, x.link));
         box.appendChild(v);
       });
-      p.appendChild(list.length ? box : el('p', '', 'Nothing on your Google calendars.'));
+      p.appendChild(list.length ? box : el('p', '', 'Nothing on your calendar.'));
       var refused = K.on(day.date).filter(no); if (refused.length) p.appendChild(el('p', 'small', 'You said no to: ' + refused.map(function (e) { return e.title; }).join(', ') + '.'));
       if (tools) p.appendChild(tools);
     });

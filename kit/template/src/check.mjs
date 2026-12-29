@@ -13,7 +13,8 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HEALTH_FILE, isPublic, repository } from './health.mjs';
 import { loadImessageExport } from './imessage-store.mjs';
-import { person, reads, sources, version } from './person.mjs';
+import { loadBoxes } from './mailboxes.mjs';
+import { accounts, person, reads, sources, version } from './person.mjs';
 import { SOURCES } from './sources.mjs';
 import { STATE_BRANCH, STATE_FILE, decryptState } from './state-store.mjs';
 import { clockAt, localDate, longDay } from './when.mjs';
@@ -60,6 +61,14 @@ function main() {
     if (status === 'fresh') add('OK', `The Mac last sent texts on ${when(data.exportedAt)}.`);
     else if (status === 'error') add('FIX', 'The texts from the Mac cannot be opened: see "Text messages" in prompts/help.md.');
     else add('TO DO', `${data ? `The Mac has not sent texts since ${when(data.exportedAt)}` : 'The Mac has not sent any texts yet'}: see "Text messages" in prompts/help.md.`);
+  }
+
+  for (const a of accounts.slice(1).filter(x => x.through === 'connection' && x.kind === 'google' && x.reads.length)) add('OK', `${a.email} is read through its own connection in Claude. Whether that works only a run can tell.`);
+  for (const b of loadBoxes()) {
+    const sent = b.sentAt && when(b.sentAt);
+    if (b.status === 'fresh') add('OK', `The helper in ${b.email} last sent mail on ${sent}.`);
+    else if (b.status === 'error') add('FIX', `What the helper in ${b.email} sent cannot be opened (${b.error}): see "Another account" in prompts/help.md.`);
+    else add(sent ? 'FIX' : 'TO DO', `The helper in ${b.email} has not sent ${sent ? `mail since ${sent}` : 'anything yet'}: see "Another account" in prompts/help.md.`);
   }
 
   if (person.page?.slug) add('OK', `The page is ${person.page.url || person.page.slug}`);

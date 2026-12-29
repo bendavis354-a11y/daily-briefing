@@ -14,6 +14,8 @@ what was read for NAME, together with the key that opens it.
   of the briefing once an update has arrived.
 - The `texts` branch, if text messages were chosen: those of the last two days, scrambled. NAME's Mac
   replaces them every hour.
+- The `account-…` branches, if further Google accounts send their mail themselves: that of the last two weeks, scrambled. A small
+  script in each account replaces it every hour.
 - `update.mjs`: fetches improvements before each run, from the public repository named in
   `person.json`. It replaces the prompts and scripts and nothing else.
 - `.claude/`: the lock. In this repository it stops Claude from reading what was not chosen, and from
@@ -24,7 +26,7 @@ repository says who owns it.
 
 **If something is wrong or should change:** open https://claude.ai/code , choose this
 repository, and say it in your own words. "My briefing didn't come." "Send it at 7."
-"Stop reading my Google Drive." "Stop the updates."
+"Stop reading my Google Drive." "Add my other email." "Stop the updates."
 
 The scheduled task itself is at https://claude.ai/code/routines
 

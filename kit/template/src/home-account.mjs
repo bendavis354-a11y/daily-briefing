@@ -7,6 +7,7 @@
  * with. So each thread has a home: the account it was addressed to. The
  * personal copy stays available as a second link.
  */
+import { accountOf } from './person.mjs';
 import { addressesIn, canonAddress } from './continuity.mjs';
 
 const isPersonal = email => /@(gmail|googlemail)\.com$/i.test(email);
@@ -85,11 +86,19 @@ export function threadFiles(convo, benEmails, limit = 3) {
 export function openAs(account, url) {
   if (!url) return '';
   const target = new URL(url);
+  // Only Google understands these. Anything else, such as Outlook, opens as it is.
+  if (!/(^|\.)google\.com$/.test(target.hostname)) return target.toString();
   if (account) target.searchParams.set('authuser', account);
   if (!account || isPersonal(account)) return target.toString();
   return `https://accounts.google.com/AccountChooser?Email=${encodeURIComponent(account)}&continue=${encodeURIComponent(target)}`;
 }
 
+/** Where Microsoft shows mail, events and files. Nothing else may pass for a link of theirs. */
+export const microsoftLink = url => (/^https:\/\/(?:[\w-]+\.)*(?:outlook\.com|live\.com|office\.com|office365\.com|sharepoint\.com|microsoft365\.com|cloud\.microsoft|1drv\.ms)\//i.test(String(url || '')) ? String(url) : '');
+
+/** A conversation in Outlook is known by its address, one in Gmail by its id. */
 export function gmailThreadUrl(account, threadId) {
+  if (/^https:/i.test(threadId || '')) return microsoftLink(threadId);
+  if (accountOf(account)?.kind === 'microsoft') return '';
   return threadId ? openAs(account, `https://mail.google.com/mail/u/#all/${encodeURIComponent(threadId)}`) : '';
 }

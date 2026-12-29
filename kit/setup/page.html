@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Daily briefing setup</title>
-<meta name="claude:search" content="Steps for setting up a private daily briefing in your own Claude account. You connect Gmail, Google Calendar and GitHub, then copy one long instruction with a button and paste it into Claude, which does the rest. A how-to page in sage green and slate with a small example of the finished briefing.">
+<meta name="claude:search" content="Steps for setting up a private daily briefing in your own Claude account. You choose what it reads, from Google, Microsoft or your text messages. One button opens Claude, which asks, connects and tests everything. A how-to page in sage green and slate with a small example of the finished briefing.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
 <style>
@@ -33,14 +33,14 @@ li p:last-child{margin-bottom:0}
 details{margin-top:6px}.stuck details{border-top:1px solid color-mix(in srgb,var(--soft) 40%,transparent);margin:0;padding:4px 0}.stuck details p{padding-bottom:10px}summary{cursor:pointer;min-height:44px;padding:8px 0;line-height:1.3;display:flex;align-items:center;font-weight:600;color:var(--slate)}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border-radius:6px;padding:18px;font:14px/1.5 ui-monospace,Menlo,monospace;max-height:420px;overflow:auto;margin:0}
 .know{background:var(--sage)}.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px clamp(24px,5vw,64px)}.two p{margin:0}
-.src{background:var(--card);padding:20px 22px;border:1px solid color-mix(in srgb,var(--soft) 40%,transparent);border-radius:6px}.src p{margin:0 0 8px}.needs{font-size:.92em}.reads h2+.two{margin-bottom:44px}
+.src{background:var(--card);padding:20px 22px;border:1px solid color-mix(in srgb,var(--soft) 40%,transparent);border-radius:6px}.src p{margin:0 0 8px}h4{font-size:19px;line-height:1.3;margin:0 0 6px}.from{font-size:21px;margin:30px 0 12px}h2+.from{margin-top:0}.from+p{margin-bottom:16px}.n3{grid-template-columns:repeat(3,minmax(0,1fr))}.n1{grid-template-columns:minmax(0,1fr)}.needs{font-size:.92em}.reads .two{gap:20px}.reads h2:not(:first-child){margin-top:48px}.parts{margin:8px 0 0;padding:0 0 0 22px;list-style:decimal;display:block}.parts li{display:list-item;padding:3px 0}.parts li::before{content:none}
 .safe{margin:0;padding:0;list-style:none}.safe li{display:block;padding:12px 0;border-top:1px solid color-mix(in srgb,var(--soft) 40%,transparent)}.safe li::before{content:none}
-@media(max-width:720px){.top .in,.two{grid-template-columns:minmax(0,1fr)}li{grid-template-columns:36px minmax(0,1fr);gap:12px}li::before{width:36px;height:36px;font-size:17px}button,.go{width:100%}}
+@media(max-width:860px){.n3{grid-template-columns:minmax(0,1fr)}}@media(max-width:720px){.top .in,.two{grid-template-columns:minmax(0,1fr)}li{grid-template-columns:36px minmax(0,1fr);gap:12px}li::before{width:36px;height:36px;font-size:17px}button,.go{width:100%}}
 </style></head><body>
 <header class="band top"><div class="in"><div>
 <h1>Get your own daily briefing</h1>
-<p>Every morning, one private page tells you what matters and what is waiting on you. You choose what it reads: your email, your calendar, your Google Drive, your text messages, or only one of them.</p>
-<p>You press one button and answer a question. Claude does the rest, and says what to press when it needs you.</p>
+<p>Every morning, one private page tells you what matters and what is waiting on you. You choose what it reads: email, calendars, files or text messages, from Google and from Microsoft, with one account or several.</p>
+<p>You press one button and answer a few questions. Claude does the rest, and says what to press when it needs you.</p>
 </div>
 <div class="eg" aria-label="Example of a finished briefing"><small>Example with made-up names</small>
 <b class="l">Joan needs a yes or no on the fence by Friday.</b>
@@ -56,13 +56,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border-ra
 <li><div><h3>Start it</h3><p>This opens Claude with everything already written for you.</p>
 <a class="go" id="open" href="{{OPEN}}" target="_blank" rel="noopener">Open Claude and set it up</a>
 <p style="margin-top:14px">Open the folder menu below the message box and choose <b>No repository</b>. It may be called <b>Start from scratch</b>. Then send the message.</p></div></li>
-<li><div><h3>Choose what it reads</h3><p>Claude asks before it reads anything. Everything is off until you choose it. <a href="#reads">See what each one means</a>. For what you choose, Claude gives you the link to connect it.</p></div></li>
-<li><div><h3>Stay close for the first few minutes</h3><p>If Claude needs a click from you, it gives you the link and says what to press. After that it works alone, and tests itself once. When it's done, you get the link to your page. The first time, the page shows you around.</p></div></li>
+<li><div><h3>Follow the five parts</h3><p>Claude always says which part you are in, and what to press.</p>
+<ol class="parts"><li><b>Choose</b> what it reads. Everything is off until you choose it. <a href="#reads">See what each one means</a>.</li><li><b>Connect</b> it. You get one list of links.</li><li><b>Prepare.</b> Claude makes your private folder. If you have several accounts, a page of your own shows how to add them.</li><li><b>Write.</b> You get your first briefing.</li><li><b>Every morning.</b> Claude switches it on and tests it.</li></ol></div></li>
+<li><div><h3>Open your page</h3><p>You get the link at the end. The first time, the page shows you around.</p></div></li>
 </ol></div></main>
 <section class="band reads" id="reads"><div class="in"><h2>What it can read, if you want</h2>
-<div class="two">
 {{SOURCES}}
-</div>
 <h2>How it is kept safe</h2>
 <ul class="safe">
 {{SAFETY}}
@@ -74,13 +73,15 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border-ra
 <details><summary>Claude says it can't do this here</summary><p>You are probably in an ordinary chat. The address must be <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a>. Use the button in step 3 again.</p></details>
 <details><summary>Claude keeps asking for permission</summary><p>Press <b>+</b> in the message box, then <b>Permission mode</b>, then <b>Auto</b>. The rules in the text still hold.</p></details>
 <details><summary>It stopped halfway, or you closed the window</summary><p>Find the conversation again at <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a> and write “carry on”. Or use the button in step 3 again. Claude sees what is already done and doesn't start over.</p></details>
-<details><summary>It's a work or school account</summary><p>An administrator may have to allow the connections first. Claude tells you what to ask for.</p></details>
-<details><summary>Later: the briefing didn't come, or you want to change something</summary><p>Open <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a>, choose <b>daily-briefing</b>, and say it in your own words: “My briefing didn't come.” “Send it at 7.”</p></details>
+<details><summary>It's a work or school account</summary><p>An administrator may have to allow the connections first, above all for Microsoft. Claude tells you what to ask for, and sets up the rest meanwhile.</p></details>
+<details><summary>Later: the briefing didn't come, or you want to change something</summary><p>Open <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a>, choose <b>daily-briefing</b>, and say it in your own words: “My briefing didn't come.” “Send it at 7.” “Add my other email.”</p></details>
 </div></section>
 <section class="band know"><div class="in"><h2>Good to know</h2><div class="two">
-<div><h3>Your email, sorted</h3><p>If you choose email, the page sorts it into buckets that you name. They are on your page only, so nothing moves in Gmail.</p></div>
-<div><h3>Do you use Apple Calendar?</h3><p>If you choose the calendar, the page shows your whole Google Calendar, and you can change it there. Your page says how to add it to your iPhone or Mac once. Then the same events show in both.</p></div>
-<div><h3>One Google account</h3><p>Email, calendar and Drive all come from one Google account. Other mail, such as Outlook or iCloud, can't be read.</p></div>
+<div><h3>Your email, sorted</h3><p>If you choose email, the page sorts it into buckets that you name. They are on your page only, so nothing moves in your mailbox.</p></div>
+<div><h3>Do you use Apple Calendar?</h3><p>If you choose the calendar, the page shows your whole Google Calendar, and you can change it there. Events from Outlook show too. Your page says how to add it to your iPhone or Mac once. Then the same events show in both.</p></div>
+<div><h3>Several accounts</h3><p>You can have several Google accounts and one Microsoft account in the same briefing. An answer you send from any of them counts, and each story says where it comes from. Mail that is with neither, such as iCloud or Yahoo, can't be read.</p></div>
+<div><h3>Is your Claude plan for business?</h3><p>Team and Enterprise plans connect one Google account. The others can still join, with a small helper.</p><details><summary>What the helper does</summary>{{HELPER}}</details></div>
+<div><h3>Word and Excel</h3><p>They can be read if they are in OneDrive or Google Drive. Files only on your computer can't.</p></div>
 <div><h3>It gets better by itself</h3><p>When the person who made it sends out a new version, yours takes it before the next briefing. So they decide how it works. Only use this if you trust them. You can ask Claude to stop the updates.</p></div>
 <div><h3>GitHub's free plan is enough</h3><p>And there is no key that you have to renew every few months.</p></div>
 <div><h3>Something wrong, or an idea?</h3><p>Press <b>Feedback</b> on your page. You see every word before you send it, and nothing it has read is added.</p></div>

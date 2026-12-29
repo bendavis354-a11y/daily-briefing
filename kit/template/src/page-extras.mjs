@@ -6,13 +6,13 @@
  */
 import { gmailThreadUrl, openAs } from './home-account.mjs';
 import { maker } from './maker.mjs';
-import { reads, version } from './person.mjs';
-import { SAFETY, SOURCES } from './sources.mjs';
+import { accountOf, chose, mailboxes, reads, version } from './person.mjs';
+import { KINDS, SAFETY, SOURCES } from './sources.mjs';
 import { lines, noted } from './trouble.mjs';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 /** What belongs to something that is not read is not shown: page.css. */
-export const without = () => SOURCES.filter(s => !reads(s.id)).map(s => s.id).join(' ');
+export const without = () => KINDS.filter(k => !reads(k)).join(' ');
 const them = maker.name || 'the maker';
 /** The top of a page that opens over the briefing. */
 const top = (id, title, more = '') => `<div class="task-top"><div class="wrap"><div class="bar"><h2 id="${id}-title" tabindex="-1" autofocus>${title}</h2><button type="button" class="check" data-close>Back to the briefing</button></div>${more}</div></div>`;
@@ -58,7 +58,7 @@ export const mailPage = () => `
       <label class="tickbox"><input type="checkbox" id="mail-only"><span>Only what wants an answer</span></label>
     </div></div></div>
   <div class="wrap body">
-    <p class="small"><span id="mail-about"></span> Press a message to read it. Moving one here changes nothing in Gmail. <button type="button" class="link-btn open-start" data-at="buckets">Change the buckets</button></p>
+    <p class="small"><span id="mail-about"></span> Press a message to read it. Moving one here changes nothing in ${mailboxes.some(a => a.kind === 'google') ? 'Gmail' : 'Outlook'}. <button type="button" class="link-btn open-start" data-at="buckets">Change the buckets</button></p>
     <ul id="mail-list"></ul>
     <p id="mail-none" hidden></p>
     <button type="button" class="check" id="mail-more" hidden>Show more</button>
@@ -74,9 +74,9 @@ export const calendarPage = () => `
     ${pickFrom('look', 'How to show it', [['month', 'Month'], ['week', 'Week'], ['list', 'List']])}</div></div></div>
   <div class="wrap body cal-body">
     <div class="cal-state" id="cal-state" role="status"></div>
-    <div class="cal-tools"><div class="cal-which" id="cal-which" role="group" aria-label="Which calendars"></div><button type="button" class="kit-btn" id="cal-new">Add an event</button></div>
+    <div class="cal-tools"><div class="cal-which" id="cal-which" role="group" aria-label="Which calendars"></div><button type="button" class="kit-btn" id="cal-new"${chose('calendar') ? '' : ' hidden'}>Add an event</button></div>
     <div id="cal-view"></div>
-    <p class="small">Do you use the calendar of your iPhone or Mac? <button type="button" class="link-btn open-start" data-at="calendar">Have the same events there</button></p>
+    <p class="small"${chose('calendar') ? '' : ' hidden'}>Do you use the calendar of your iPhone or Mac? <button type="button" class="link-btn open-start" data-at="calendar">Have the same events there</button></p>
   </div>
 </div>
 <dialog id="event-page" class="sheet" aria-labelledby="event-name"><form id="event-form" novalidate>
@@ -109,17 +109,17 @@ export const startPage = () => `
         <dt>Projects</dt><dd>For work that runs over several messages and dates. Your Claude may suggest one, or you start it yourself under Tasks. It then keeps an overview of where it stands. You need not use this.</dd>
         ${reads('mail') ? `<dt>Mail</dt><dd>Every message, sorted into buckets that you choose, under “Buckets” here.</dd>
         <dt>One bucket at a time</dt><dd>Press a bucket above the stories, and the page shows only what belongs to it. Press “All” to see everything again.</dd>` : ''}
-        ${reads('calendar') ? '<dt>Calendar</dt><dd>Your whole calendar. Add, move and delete things there, and your phone shows it too.</dd>' : ''}
+        ${chose('calendar') ? '<dt>Calendar</dt><dd>Your whole calendar. Add, move and delete things there, and your phone shows it too.</dd>' : reads('calendar') ? '<dt>Calendar</dt><dd>Your whole calendar. You change it in Outlook.</dd>' : ''}
         <dt>Search</dt><dd>Looks through everything on this page, and through earlier briefings.</dd>
       </dl>
       <p>What you tick and add is the same on your phone and your computer, and your next briefing goes by it.</p>
-      <p><b>By itself it only reads.</b> Where it suggests words for a reply, you copy them and send them yourself. It sends nothing and changes nothing.${reads('calendar') ? ' Your calendar changes only when you press Save or Delete in it yourself.' : ''} The page is private: it is in your own Claude account.</p>
+      <p><b>By itself it only reads.</b> Where it suggests words for a reply, you copy them and send them yourself. It sends nothing and changes nothing.${chose('calendar') ? ' Your calendar changes only when you press Save or Delete in it yourself.' : ''} The page is private: it is in your own Claude account.</p>
     </div>
     <div data-step-body="reads" hidden>
       <h3>You choose what it reads</h3>
       <p>What is switched off, your briefing does not read.</p>
-      <ul class="reads">${SOURCES.map(s => `<li${reads(s.id) ? ' class="on"' : ''}><h4>${s.name} <span>${reads(s.id) ? 'On' : 'Off'}</span></h4><p>${s.reads}</p><p>${s.use}</p><p><b>${s.safe}</b></p>${s.needs ? `<p class="small">${s.needs}</p>` : ''}</li>`).join('')}</ul>
-      <p>To switch something on or off, open claude.ai/code, choose “daily-briefing” and write, for example: “${reads('drive') ? 'Stop reading my Google Drive' : 'Read my Google Drive too'}.” Claude does the rest and says what to press.</p>
+      <ul class="reads">${SOURCES.map(s => `<li${chose(s.id) ? ' class="on"' : ''}><h4>${s.name} <span>${chose(s.id) ? 'On' : 'Off'}</span></h4><p>${s.reads}</p><p>${s.use}</p><p><b>${s.safe}</b></p>${s.needs ? `<p class="small">${s.needs}</p>` : ''}</li>`).join('')}</ul>
+      <p>To switch something on or off, open claude.ai/code, choose “daily-briefing” and write, for example: “${chose('drive') ? 'Stop reading my Google Drive' : 'Read my Google Drive too'}.” Claude does the rest and says what to press.</p>
       <h3>How it is kept safe</h3>
       <ul class="safety">${SAFETY.map(s => `<li>${s}</li>`).join('')}</ul>
     </div>
@@ -138,9 +138,9 @@ export const startPage = () => `
     </div>
     <div data-step-body="calendar" hidden>
       <h3>One calendar, on every device</h3>
-      <p>The calendar on this page is your Google Calendar. What you change here changes there, and the other way round.</p>
+${chose('calendar') ? `      <p>The calendar on this page is your Google Calendar. What you change here changes there, and the other way round.${chose('outlookcal') ? ' Your Outlook events stand beside it. Those you change in Outlook.' : ''}</p>` : '      <p>The calendar on this page shows your Outlook events, as they were when the briefing was written. You change them in Outlook.</p>'}
       <p><button type="button" class="plain open-calendar">Open the calendar</button></p>
-      <h3>The same events in Apple Calendar</h3>
+${chose('calendar') ? `      <h3>The same events in Apple Calendar</h3>
       <p>Do this once. After that, a change in either place shows up in the other, usually within a few minutes. If it does not, open the Calendar app and give it a moment.</p>
       <dl>
         <dt>On an iPhone or iPad</dt><dd>Open Settings, then Apps, Calendar, Calendar Accounts, Add Account, Google. Sign in with {{EMAIL}} and leave Calendars switched on. On an older phone it is Settings, Calendar, Accounts.</dd>
@@ -148,7 +148,7 @@ export const startPage = () => `
         <dt>On a Mac</dt><dd>Open Calendar. In the menu at the top press Calendar, then Add Account, Google. Then in Calendar, Settings, General, choose the Google one as Default Calendar.</dd>
         <dt>Events you have only in iCloud</dt><dd>This page cannot see those. You can move them once: on a Mac, pick the calendar, press File, Export. Then open calendar.google.com on the computer, press the gear, Settings, Import &amp; export, and choose that file.</dd>
         <dt>A family calendar in iCloud</dt><dd>That one stays with Apple, and this page cannot show it. A Google calendar that you share with your family does show here.</dd>
-      </dl>
+      </dl>` : ''}
     </div>
     <div data-step-body="help" hidden>
       <h3>If something is not right</h3>
@@ -192,8 +192,8 @@ function calendarFacts({ sections }, week, me) {
   }
   const small = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v && !(Array.isArray(v) && !v.length)));
   return {
-    me, events: events.slice(0, 600).map(e => [String(e.title).replace(/ \(declined\)$/, '').slice(0, 300), e.start, e.end, e.allDay ? 1 : 0, String(e.location || '').slice(0, 300), e.calendarId || me, e.htmlLink || '', e.benResponse || '']),
-    calendars: [...new Map(events.map(e => [e.calendarId || me, e.calendarName || e.calendarId || me]))].map(([id, name]) => [id, id === me ? 'My calendar' : name]),
+    me, google: chose('calendar'), events: events.slice(0, 600).map(e => [String(e.title).replace(/ \(declined\)$/, '').slice(0, 300), e.start, e.end, e.allDay ? 1 : 0, String(e.location || '').slice(0, 300), e.calendarId || me, e.htmlLink || '', e.benResponse || '']),
+    calendars: [...new Map(events.map(e => [e.calendarId || me, e]))].map(([id, e]) => (e.lookOnly ? [id, accountOf(id)?.label || e.calendarName || id, 1] : [id, id === me ? 'My calendar' : e.calendarName || id])),
     week: week.map(d => ({ date: d.date, name: d.name, title: d.title, entries: d.entries.map(({ account, ...e }) => small(e)) }))
   };
 }
@@ -204,8 +204,14 @@ export function pageData(briefing, personal, week = [], older = []) {
   // The newest conversations can be opened here; a page has room for only so many words.
   let room = 1500000;
   const words = p => { const size = JSON.stringify(p || []).length; return p?.length && (room -= size) > 0 ? p : 0; };
+  // Which mailbox it is in, if there are several, and where it opens if that is not the main one.
+  const whose = r => {
+    const a = accountOf(r.a);
+    if (!a || (mailboxes.length < 2 && a.kind === 'google')) return [];
+    return [mailboxes.length > 1 ? a.label : '', a.email === personal && a.kind === 'google' ? '' : r.l || gmailThreadUrl(a.email, r.t), a.kind === 'microsoft' ? 1 : 0];
+  };
   const data = {
-    rows: mail.rows.map(r => [r.k, r.t, r.n, r.e, r.s, r.at, r.w ? 1 : 0, r.b, r.g || r.f || '', words(r.p)]),
+    rows: mail.rows.map(r => [r.k, r.t, r.n, r.e, r.s, r.at, r.w ? 1 : 0, r.b, r.g || r.f || '', words(r.p), ...whose(r)]),
     older, // mail that a story or a task is about and that is not in the list: name, thread, sender, bucket
     calendar: calendarFacts(briefing, week, personal), since: briefing.since || 0, choices: briefing.choices || { buckets: { list: mail.buckets } },
     thread: gmailThreadUrl(personal, 'THREAD'), compose: openAs(personal, 'https://mail.google.com/mail/?view=cm&fs=1').replace(/^https:\/\/accounts\..*$/, 'https://mail.google.com/mail/?view=cm&fs=1'),

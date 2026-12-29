@@ -100,7 +100,7 @@ const GUESS = { newsletter: 'news', financial: 'money', business: 'work', person
  *          `tell` those that need a line. In a row, `g` is that line, `f` the first words, `p` the messages.
  *          `older` is what is read and not listed, `named` finds either by any name of its conversation
  */
-export function sortMail({ conversations, read = conversations, choices, memory = {}, sectionOf = () => '', needsAnswer = () => false, threadOf, now = Date.now() }) {
+export function sortMail({ conversations, read = conversations, choices, memory = {}, sectionOf = () => '', needsAnswer = () => false, threadOf, viewOf = () => ({}), now = Date.now() }) {
   const { buckets, moves } = choices, ids = new Set(buckets.map(b => b.id));
   const mark = markOf(buckets), same = memory.mark === mark;
   const senders = same ? { ...memory.senders } : {};
@@ -119,7 +119,7 @@ export function sortMail({ conversations, read = conversations, choices, memory 
     const e = (addressesIn(m.from).at(-1) || '').toLowerCase();
     const old = before.get(k);
     texts.set(k, { words: opening(m.snippet || m.body, 90), labels: m.labelIds || [], section: sectionOf(c), bulk: isBulk(c) });
-    before.set(k, { k, t, n: oneLine(displayName(m.from) || e, 60), e, s: oneLine(String(m.subject || '').replace(/^\s*(?:(?:re|fwd?|aw|sv)\s*:\s*)+/i, ''), 140) || '(no subject)', at: m.internalDate || c.latestMessage?.internalDate || old?.at || now, w: needsAnswer(c) ? 1 : 0, b: old?.b, by: old?.by });
+    before.set(k, { k, t, ...viewOf(c), n: oneLine(displayName(m.from) || e, 60), e, s: oneLine(String(m.subject || '').replace(/^\s*(?:(?:re|fwd?|aw|sv)\s*:\s*)+/i, ''), 140) || '(no subject)', at: m.internalDate || c.latestMessage?.internalDate || old?.at || now, w: needsAnswer(c) ? 1 : 0, b: old?.b, by: old?.by });
     const row = before.get(k), last = Math.max(row.at, c.latestMessage?.internalDate || 0), offer = (m.labelIds || []).some(l => /PROMOTIONS|SOCIAL/.test(l)) && !row.w;
     row.f = firstWords(c); row.p = lastMessages(c, name, offer ? { most: 1, n: 240 } : {});
     if (old?.g && old.ga >= last) Object.assign(row, { g: old.g, ga: old.ga });

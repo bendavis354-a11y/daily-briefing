@@ -14,7 +14,8 @@ import { isConnectorAccount, loadAccounts } from './accounts.mjs';
 import { onlyChosen } from './chosen.mjs';
 import { loadDriveFiles } from './drive-files.mjs';
 import { loadImessageExport, LAGGING_AFTER_HOURS } from './imessage-store.mjs';
-import { reads, sources } from './person.mjs';
+import { eventsIn, filesIn, loadBoxes, mailIn } from './mailboxes.mjs';
+import { mailboxes, reads, sources } from './person.mjs';
 import { isSetAside, carryForwardTasks, answeredInAnotherChat, applyReplyCompletions, retainTasks, dedupeTasks, extractReplyObservations, conversationIndex } from './tasks.mjs';
 import { messageHome, threadLinks, threadFiles } from './home-account.mjs';
 import { attachedTo, bestLinks, linksInEvent, linksInText } from './links.mjs';
@@ -168,7 +169,16 @@ for (const r of mailboxResults) {
   console.log(`  ${r.account.email}: ${r.messages.length} messages, ${sent} sent by {{NAME}}`);
 }
 const oauthMessages = mailboxResults.flatMap(r => r.messages);
-const connectorMessages = reads('mail') ? loadConnectorMessages() : Object.assign([], { incomplete: [] });
+// Further accounts send theirs themselves (mailboxes.mjs).
+const boxes = loadBoxes({ now });
+for (const b of boxes) console.log(b.status === 'fresh' ? `  ${b.email}: sent ${b.sentAt}` : `WARN ${b.email}: ${({ late: `the helper there last sent mail ${b.sentAt}`, old: `the helper there has not sent mail since ${b.sentAt}, so none of it is used`, missing: 'the helper there has not sent anything yet', error: `what the helper there sent could not be opened: ${b.error}` })[b.status]}`);
+const connectorMessages = reads('mail') ? loadConnectorMessages(undefined, undefined, mailIn(boxes)) : Object.assign([], { incomplete: [] });
+// What a helper sent after the last briefing is news now, even if it was written before it.
+for (const m of connectorMessages) {
+  const box = boxes.find(b => b.email === m.sourceAccount), had = box && Date.parse(assistantState.boxesAt?.[box.email]);
+  if (had && m.internalDate > had) m.arrivedAt = Date.parse(box.sentAt);
+}
+for (const a of mailboxes) console.log(`  ${a.email}: ${connectorMessages.filter(m => m.sourceAccount === a.email).length} messages`);
 if (reads('mail') && !connectorMessages.length) console.warn('WARN no personal mail was supplied — say so in the bottom line');
 const allMessages = [...oauthMessages, ...connectorMessages];
 console.log(`Raw messages: ${allMessages.length} (oauth=${oauthMessages.length}, connector=${connectorMessages.length})`);
@@ -271,7 +281,7 @@ for (const account of accounts) {
 
 // His personal calendar, saved by the agent from the Calendar connector. The same
 // meeting is often on a work calendar too, so only what is missing is added.
-const connectorEvents = reads('calendar') ? loadConnectorEvents() : [];
+const connectorEvents = reads('calendar') ? loadConnectorEvents(undefined, eventsIn(boxes)) : [];
 for (const { event, calendar } of connectorEvents) {
   const e = buildEvent(event, calendar);
   calendarsRead.add(calendar.id);
@@ -283,13 +293,13 @@ for (const { event, calendar } of connectorEvents) {
   if (on(scheduleISO, scheduleISO) && missingFrom(scheduleEvents)) scheduleEvents.push(e);
   if (on(todayISO, localDate(addDays(now, 6), TZ)) && missingFrom(weekEvents)) weekEvents.push(e);
   if (e.benResponse && Date.parse(e.end || e.start) > now && missingFrom(invitations)) invitations.push(e);
-  if (Date.parse(e.end || e.start) > now && Date.parse(e.start) < addDays(now, 30) && missingFrom(upcoming)) upcoming.push({ ...e, readOnly: isImported(calendar.id) });
+  if (Date.parse(e.end || e.start) > now && Date.parse(e.start) < addDays(now, 30) && missingFrom(upcoming)) upcoming.push({ ...e, readOnly: isImported(calendar.id) || Boolean(calendar.readOnly) });
 }
 console.log(`Personal calendar: ${connectorEvents.length} events supplied`);
 
-// ── STEP 4B: Files in Google Drive ────────────────────────────────────────────
-const drive = reads('drive') ? loadDriveFiles({ mine: benEmails, now }) : { read: false, files: [] };
-if (reads('drive')) console.log(drive.read ? `Drive: ${drive.files.length} files changed lately or with a comment waiting` : 'WARN Google Drive was not read — say so in the bottom line');
+// ── STEP 4B: Files in Google Drive and OneDrive ───────────────────────────────
+const drive = reads('drive') ? loadDriveFiles({ mine: benEmails, more: filesIn(boxes), now }) : { read: false, from: [], files: [] };
+if (reads('drive')) console.log(drive.read ? `Files: ${drive.files.length} changed lately or with a comment waiting` : 'WARN no list of files was read — say so in the bottom line');
 
 scheduleEvents.sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
 weekEvents.sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
@@ -315,6 +325,7 @@ function buildEvent(ev, cal) {
     links: linksInEvent(ev),
     busy: ev.transparency !== 'transparent',
     openAccount: benEmails.includes(String(cal.id).toLowerCase()) ? cal.id : '',
+    ...(cal.readOnly && { lookOnly: true }),
     attendees: (ev.attendees || []).map(a => a.email).filter(Boolean),
     guests: (ev.attendees || []).filter(a => a.email && !a.resource).map(a => ({ email: a.email, name: a.displayName || '' }))
   };
@@ -351,8 +362,10 @@ function buildGmailLinks(convo) {
 
 // Every thread's links, including older ones fetched only as evidence, so the
 // merge step can point brief items at the right account whatever they cite.
+// Outlook opens a conversation by an address, not by the id it is known by.
+const opens = c => Object.fromEntries(Object.entries(threadIdsByAccount(c)).map(([a, id]) => [a, [...c.messages].reverse().find(m => m.sourceAccount === a && m.openAt)?.openAt || id]));
 const linksFor = new Map(conversations.map(c => [c, {
-  ...threadLinks(c, threadIdsByAccount(c), benEmails),
+  ...threadLinks(c, opens(c), benEmails),
   files: threadFiles(c, benEmails),
   // The file or the software it is about, besides the email itself (links.mjs).
   best: bestLinks(c.messages, m => messageHome(m, benEmails)),
@@ -875,7 +888,9 @@ const mail = sortMail({
   read: conversations, choices, memory: assistantState.sorting,
   sectionOf: c => sectionOf.get(c.conversationKey)?.name,
   needsAnswer: c => sectionOf.get(c.conversationKey)?.waits,
-  threadOf: c => linksFor.get(c)?.viewThreadId
+  // The id stays the same as a conversation goes on, and what was moved by hand is kept by it.
+  threadOf: c => threadIdsByAccount(c)[linksFor.get(c)?.viewThreadAccount] || '',
+  viewOf: c => { const l = linksFor.get(c); return { a: l?.viewThreadAccount || '', ...(/^https:/.test(l?.viewThreadId || '') && { l: l.viewThreadId }) }; }
 });
 fs.writeFileSync(SORT_FILE, sortText(mail, choices.moves));
 const cite = buildRefs({ conversations, texts: freshTexts, events: [...weekEvents, ...laterEvents], tasks: todos.filter(t => !isOwn(t) && !(t.later?.until > scheduleISO)), files: drive.files, benEmails });
@@ -904,7 +919,11 @@ fs.writeFileSync(SOURCES_FILE, JSON.stringify(sourceIndex([...allMessages.map(m 
 for (const e of [...weekEvents, ...scheduleEvents, ...invitations]) e.who = cite.refs[cite.tagOf(e)]?.who || guestNames(e, benEmails, new Map());
 // ── What to read before writing ──────────────────────────────────────────────
 const toRead = personalToRead(activeConvos, connectorMessages.incomplete, updating ? Date.parse(assistantState.lastBrief.writtenAt) - 600000 : lastBriefAt || now - 2 * 86400000, isBulk);
-if (toRead.length) console.log(`READ IN FULL with get_thread, then save and run this step once more: ${toRead.join(', ')}`);
+if (toRead.length) {
+  const outlook = toRead.filter(id => connectorMessages.some(m => m.uri === id)), gmail = toRead.filter(id => !outlook.includes(id));
+  const where = id => { const a = connectorMessages.find(m => m.gmailThreadId === id)?.sourceAccount; return mailboxes.length > 1 && a ? `${id} (${a})` : id; };
+  console.log(`READ IN FULL ${[gmail.length && `with get_thread: ${gmail.map(where).join(', ')}`, outlook.length && `with read_resource: ${outlook.join(', ')}`].filter(Boolean).join('; and ')}. Then save and run this step once more.`);
+}
 if (updating) {
   const update = buildUpdate({ last: assistantState.lastBrief, conversations, texts: freshTexts, files: drive.files, upcoming, calendars: [...calendarsRead], lastActions, settled, projectPart, ownPart, started: projects.list.filter(isNew).length, alerts: assistantState.alerts, tagOf: cite.tagOf, now });
   fs.writeFileSync('/tmp/update.md', wishesText(choices) + update.text);
@@ -949,6 +968,9 @@ const briefing = {
       mailboxes: mailboxResults.map(m => m.account.email),
       personalMail: connectorMessages.length > 0,
       personalCalendar: connectorEvents.length > 0,
+      // Of each account that is read, whether that worked, and how old it is if it was sent here.
+      accounts: mailboxes.map(a => { const b = boxes.find(x => x.email === a.email); return { email: a.email, read: connectorMessages.some(m => m.sourceAccount === a.email) || Boolean(b?.data), ...(b && { status: b.status, sentAt: b.sentAt }) }; }),
+      calendars: [...calendarsRead], filesFrom: drive.from,
       texts: { status: imessageStatus, exportedAt: imessageData?.exportedAt || '' }
     },
     todayLabel: formatDateLabel(now, TZ),
@@ -1045,6 +1067,7 @@ fs.writeFileSync('/tmp/briefing-state-update.json', JSON.stringify({
   projects,
   ownGone,
   textsAt: imessageStatus === 'fresh' ? imessageData.exportedAt || '' : '',
+  boxesAt: Object.fromEntries(boxes.filter(b => b.data).map(b => [b.email, b.sentAt])),
   replyObservations
 }, null, 2));
 console.log('State update payload written to /tmp/briefing-state-update.json');

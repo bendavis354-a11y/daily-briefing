@@ -10,15 +10,24 @@
  * depend on that form, so keep it working. --change corrects a detail in a copy that is in
  * use. It keeps the memory's key and the page, and renews the files no update replaces.
  *
- * "sources" is what they chose to have read: any of mail, calendar, drive and texts
- * (template/src/sources.mjs). Nothing is read that is not named, so a new copy must name it.
+ * "sources" is what they chose to have read: any of the ids in template/src/sources.mjs.
+ * Nothing is read that is not named, so a new copy must name it.
  *
  * Also accepted: "otherNames" (["Mari"], what people call them in mail), "pronouns"
  * ("she/her"; they/them if left out), "calendars" (ids of further calendars to read) and
  * "first" (true: gets new versions before everyone else).
  *
- * A copy reads one mailbox, through the Gmail connector, and its page is a private page in
- * the person's own Claude account. Its repository must be private: person.json holds the
+ * "accounts" holds their other accounts, besides "email":
+ *   {"email":"maria@farm.example","label":"Farm","through":"helper","reads":["mail"]}
+ *       a Google account that Claude cannot connect as well. A script in it sends its mail (src/helper)
+ *   {"email":"maria@farm.example","through":"connection","reads":["mail","drive"]}
+ *       a Google account that is connected in Claude beside the main one
+ *   {"email":"maria@outlook.com","kind":"microsoft"}
+ *       the Microsoft account, if there is a Google one too. What is read there follows from "sources"
+ * With "reads":[] only the address counts as theirs, for an account of which just the calendar is
+ * shared with the main one: its id then stands in "calendars".
+ *
+ * A copy's page is a private page in the person's own Claude account. Its repository must be private: person.json holds the
  * key to the memory.
  */
 import crypto from 'node:crypto';
@@ -26,7 +35,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { IDS, SOURCES } from '../template/src/sources.mjs';
+import { IDS, SOURCES, google, includes, microsoft } from '../template/src/sources.mjs';
 
 const kit = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const own = f => fs.readFileSync(path.join(kit, 'setup/files', f), 'utf8');
@@ -48,14 +57,36 @@ export function maker({ maker = '', support = '', contact = '' } = settings()) {
   return { MAKER: maker.replace(/'/g, '’'), SUPPORT: support, CONTACT: contact };
 }
 
+const ADDRESS = /^[^\s@"'`\\<>]+@[^\s@"'`\\<>]+\.[^\s@"'`\\<>]+$/;
+
 function check(p) {
   const problem = why => { throw new Error(why); };
   if (!/^\p{L}[\p{L} .-]*$/u.test(p.name || '')) problem('"name" is the first name, in letters only');
   for (const n of p.otherNames) if (!/^\p{L}[\p{L} .-]*$/u.test(n)) problem(`"otherNames": ${n} may hold letters only`);
-  if (!/^[^\s@"'`\\]+@[^\s@"'`\\]+\.[^\s@"'`\\]+$/.test(p.email || '')) problem('"email" is not an address');
+  if (!ADDRESS.test(p.email || '')) problem('"email" is not an address');
   if (!/^[\w ]+\/[\w ]+$/.test(p.pronouns)) problem('"pronouns" must look like they/them');
   if (!Array.isArray(p.sources) || !p.sources.length || p.sources.some(s => !IDS.includes(s))) problem(`"sources" must name what they chose to have read, one or more of: ${IDS.join(', ')}. Ask them first`);
-  if (p.calendars.length && !p.sources.includes('calendar')) problem('"calendars" were given, but reading the calendar was not chosen');
+  if (p.calendars.length && !p.sources.includes('calendar')) problem('"calendars" were given, but reading the Google calendar was not chosen');
+  if (!Array.isArray(p.accounts)) problem('"accounts" must be a list');
+  const known = new Set([p.email.toLowerCase()]);
+  for (const a of p.accounts) {
+    if (!ADDRESS.test(a?.email || '')) problem(`"accounts": ${a?.email} is not an address`);
+    if (known.has(a.email.toLowerCase())) problem(`"accounts": ${a.email} is there twice, or is the main one`);
+    known.add(a.email.toLowerCase());
+    if (a.label !== undefined && a.label !== a.email && !/^[\p{L}\p{N}][\p{L}\p{N} .&-]{0,23}$/u.test(a.label)) problem(`"accounts": the label of ${a.email} may hold up to 24 letters and numbers`);
+    if (!['google', 'microsoft'].includes(a.kind || 'google')) problem(`"accounts": the kind of ${a.email} must be google or microsoft`);
+    if (!['connection', 'helper'].includes(a.through || 'connection')) problem(`"accounts": ${a.email} can be read "through" a connection or a helper`);
+    if (a.kind === 'microsoft') {
+      if (a.through === 'helper') problem(`"accounts": the helper is for Google accounts, and ${a.email} is not one`);
+      if (!microsoft(p.sources)) problem(`"accounts": ${a.email} is a Microsoft account, but nothing from Microsoft was chosen`);
+    } else {
+      for (const r of a.reads ?? ['mail']) if (!['mail', 'calendar', 'drive'].includes(r) || !p.sources.includes(r)) problem(`"accounts": "${r}" of ${a.email} was not chosen in "sources"`);
+    }
+  }
+  const theirs = p.accounts.filter(a => a.kind === 'microsoft').length;
+  if (theirs > 1) problem('Only one Microsoft account can be read');
+  if (theirs && !google(p.sources)) problem('With nothing from Google the Microsoft account is the main one: give it as "email"');
+  if (microsoft(p.sources) && google(p.sources) && !theirs) problem('"accounts" must name the Microsoft account, as {"email":"…","kind":"microsoft"}');
   for (const c of p.calendars) if (!/^[^\s`]+$/.test(c)) problem(`"calendars": ${c} is not a calendar id`);
   try { new Intl.DateTimeFormat('en-US', { timeZone: p.timezone || 'missing' }); } catch { problem('"timezone" must be a name like America/Chicago'); }
 }
@@ -69,19 +100,44 @@ function namePattern({ name, otherNames }) {
 
 /** "a, b and c" */
 const listed = words => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);
-const SAID = { mail: 'their Gmail', calendar: 'their Google Calendar', drive: 'their Google Drive', texts: 'the text messages their Mac sends' };
+const SAID = { mail: 'their Gmail', calendar: 'their Google Calendar', drive: 'their Google Drive', outlook: 'their Outlook email', outlookcal: 'their Outlook calendar', onedrive: 'their OneDrive', texts: 'the text messages their Mac sends' };
+
+/**
+ * What the parts of a text can depend on. `mail`, `calendar`, `drive` and `texts` are true for anything
+ * of that kind; gmail, gcal and gdrive only for Google's; the others for what they say.
+ */
+const partsOf = ({ sources, accounts }) => {
+  const extra = accounts.filter(a => a.kind !== 'microsoft'), has = id => sources.includes(id);
+  return {
+    mail: includes(sources, 'mail'), calendar: includes(sources, 'calendar'), drive: includes(sources, 'drive'), texts: has('texts'),
+    gmail: has('mail'), gcal: has('calendar'), gdrive: has('drive'), outlook: has('outlook'), outlookcal: has('outlookcal'), onedrive: has('onedrive'),
+    google: google(sources), microsoft: microsoft(sources),
+    helper: extra.some(a => a.through === 'helper'), connected: extra.some(a => a.through !== 'helper' && (a.reads ?? ['mail']).length)
+  };
+};
 
 /** Leaves out what is about something they did not choose: {{#mail}} only with mail {{/mail}}, {{^mail}} only without {{/mail}}. */
-export function partsFor(text, sources) {
-  return text.replace(/\{\{([#^])(\w+)\}\}([\s\S]*?)\{\{\/\2\}\}/g, (all, sign, id, inside) => {
-    if (!IDS.includes(id)) throw new Error(`"${id}" is not something a briefing can read`);
-    return sources.includes(id) === (sign === '#') ? partsFor(inside, sources) : '';
+export function partsFor(text, person) {
+  const is = partsOf(person);
+  const cut = t => t.replace(/\{\{([#^])(\w+)\}\}([\s\S]*?)\{\{\/\2\}\}/g, (all, sign, id, inside) => {
+    if (!(id in is)) throw new Error(`"${id}" is not something a briefing can read`);
+    return is[id] === (sign === '#') ? cut(inside) : '';
   });
+  return cut(text);
+}
+
+/** A short name for an account: "Personal", "Greenfield" for maria@greenfield.org, or the address if that is taken. */
+export function labelFor(email, taken = []) {
+  const domain = email.split('@')[1].toLowerCase(), word = domain.split('.').slice(0, -1).sort((a, b) => b.length - a.length)[0] || domain;
+  const name = /^(gmail|googlemail)\.com$/.test(domain) ? 'Personal' : /^(outlook|hotmail|live|msn)\./.test(domain) ? 'Outlook' : `${word[0].toUpperCase()}${word.slice(1)}`.slice(0, 24);
+  return taken.includes(name) ? email : name;
 }
 
 /** The blanks in template/ and what goes into them. */
 function blanks(p) {
   const calendars = p.calendars.map(c => `\`${c}\``).join(', ');
+  const connected = p.accounts.filter(a => a.kind !== 'microsoft' && a.through !== 'helper');
+  const of = what => connected.filter(a => (a.reads ?? ['mail']).includes(what)).map(a => `\`${a.email}\``).join(', ');
   return {
     KIT: project(),
     ...maker(),
@@ -95,12 +151,15 @@ function blanks(p) {
     CITY: p.timezone.split('/').at(-1).replace(/_/g, ' '),
     PRONOUNS: p.pronouns,
     ALSO_READ: calendars && ` Do the same for ${calendars}.`,
-    ALSO_READ_SHORT: calendars && ` The same for ${calendars}.`
+    ALSO_READ_SHORT: calendars && ` The same for ${calendars}.`,
+    MORE_MAIL: of('mail') || 'none', MORE_CALENDARS: of('calendar') || 'none', MORE_FILES: of('drive') || 'none',
+    ACCOUNTS: listed([p.email, ...p.accounts.map(a => a.email)].map(e => `\`${e}\``)),
+    OUTLOOK: p.accounts.find(a => a.kind === 'microsoft')?.email || p.email
   };
 }
 
 /** A copy in use from before there was a choice has a key to its memory. It was set up for mail and calendar. */
-const withDefaults = (input, inUse = input) => ({ otherNames: [], calendars: [], pronouns: 'they/them', ...(inUse.memoryKey && { sources: ['mail', 'calendar'] }), ...input });
+const withDefaults = (input, inUse = input) => ({ otherNames: [], calendars: [], accounts: [], pronouns: 'they/them', ...(inUse.memoryKey && { sources: ['mail', 'calendar'] }), ...input });
 
 /** What an update may replace: update.mjs lists the same under PROGRAM. */
 export function programFor(target, input, release = {}, old = input) {
@@ -110,7 +169,7 @@ export function programFor(target, input, release = {}, old = input) {
   fs.cpSync(path.join(kit, 'template'), target, { recursive: true });
   for (const f of fs.readdirSync(path.join(kit, 'template'), { recursive: true }).filter(f => /\.(mjs|js|css|md|json)$/.test(f))) {
     const file = path.join(target, f), text = fs.readFileSync(file, 'utf8');
-    fs.writeFileSync(file, (f.endsWith('.md') ? partsFor(text, p.sources) : text).replace(/\{\{([A-Z_]+|[#^/]\w+)\}\}/g, (all, key) => {
+    fs.writeFileSync(file, (f.endsWith('.md') ? partsFor(text, p) : text).replace(/\{\{([A-Z_]+|[#^/]\w+)\}\}/g, (all, key) => {
       if (!(key in fill)) throw new Error(`template/${f} has a blank nobody fills: ${all}`);
       return fill[key];
     }));
@@ -130,8 +189,13 @@ export function copyFor(target, input, release, old = {}) {
   write('.claude/guard.mjs', own('guard.mjs').replaceAll('NAME', p.name));
   for (const f of ['README.md', 'CLAUDE.md']) write(f, own(f).replaceAll('NAME', p.name).replaceAll('READS', listed(SOURCES.filter(s => p.sources.includes(s.id)).map(s => SAID[s.id]))));
   write('.gitignore', 'node_modules/\npackage-lock.json\ndist/\nbriefing.json\nstate.enc\nrefused.json\nupdate-result.txt\n');
-  const label = /@(gmail|googlemail)\.com$/i.test(p.email) ? 'Personal' : 'Mail';
-  write('person.json', `${JSON.stringify({ name: p.name, otherNames: p.otherNames, email: p.email, label, timezone: p.timezone, pronouns: p.pronouns, calendars: p.calendars, sources: IDS.filter(s => p.sources.includes(s)), memoryKey: old.memoryKey || crypto.randomBytes(32).toString('base64url'), page: old.page || { slug: '', url: '' }, updates: old.updates || { from, ...(p.first === true && { first: true }) } }, null, 2)}\n`);
+  const label = !p.accounts.length && !/@(gmail|googlemail)\.com$/i.test(p.email) ? 'Mail' : labelFor(p.email), taken = [label];
+  const accounts = p.accounts.map(a => {
+    const name = a.label && !taken.includes(a.label) ? a.label : labelFor(a.email, taken);
+    taken.push(name);
+    return a.kind === 'microsoft' ? { email: a.email, label: name, kind: 'microsoft' } : { email: a.email, label: name, through: a.through || 'connection', reads: a.reads ?? ['mail'] };
+  });
+  write('person.json', `${JSON.stringify({ name: p.name, otherNames: p.otherNames, email: p.email, label, accounts, timezone: p.timezone, pronouns: p.pronouns, calendars: p.calendars, sources: IDS.filter(s => p.sources.includes(s)), memoryKey: old.memoryKey || crypto.randomBytes(32).toString('base64url'), page: old.page || { slug: '', url: '' }, updates: old.updates || { from, ...(p.first === true && { first: true }) } }, null, 2)}\n`);
 }
 
 /** Correct details in a copy that is in use. */
@@ -140,8 +204,9 @@ export function changeFor(target, changes, release) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'briefing-change-'));
   try {
     const next = { ...old, ...changes };
-    // Other calendars go with the calendar, if they do not want that read any more.
-    if (next.sources && !next.sources.includes('calendar')) next.calendars = [];
+    // What belonged to something they do not want read any more goes with it.
+    if (next.sources && !changes.calendars && !next.sources.includes('calendar')) next.calendars = [];
+    if (next.sources && next.accounts && !changes.accounts) next.accounts = next.accounts.filter(a => a.kind !== 'microsoft' || (microsoft(next.sources) && google(next.sources))).map(a => (a.reads ? { ...a, reads: a.reads.filter(r => next.sources.includes(r)) } : a));
     copyFor(tmp, next, release, old);
     for (const f of fs.readdirSync(tmp)) {
       fs.rmSync(path.join(target, f), { recursive: true, force: true });

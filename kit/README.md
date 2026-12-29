@@ -1,8 +1,8 @@
 # Daily briefing kit
 
 Sets up a private daily briefing for someone, in their own Claude account: one page, written
-each morning from what they choose to have read: Gmail, Google Calendar, Google Drive, the text
-messages on their Mac, or only some of them. This repository holds the kit only. No
+each morning from what they choose to have read: Gmail, Google Calendar, Google Drive, Outlook email and calendar,
+OneDrive, the text messages on their Mac, or only some of them, from one account or several. This repository holds the kit only. No
 person's mail, name or key belongs here, and it must be public, because every copy fetches
 its updates from here without signing in.
 
@@ -40,7 +40,7 @@ npm run scan
 
 ## What it reads
 
-`template/src/sources.mjs` lists the four sources with what is read, what for, what keeps it safe and what
+`template/src/sources.mjs` lists the seven sources with what is read, what for, what keeps it safe and what
 it needs. The setup page, the setup itself and the page's Settings all show these words, so they must stay
 true: whoever changes what is read changes them in the same step.
 
@@ -52,8 +52,26 @@ true: whoever changes what is read changes them in the same step.
   two days once an hour, scrambled, to the branch `texts` of their own private repository. An update of the kit does not reach
   the Mac: a new version there needs the line from "Text messages" in `prompts/help.md` once more.
 
-`setup/sources.test.mjs` plays a whole morning with each of the fifteen combinations, and `setup/mac.test.mjs`
+`setup/sources.test.mjs` plays a whole morning with every sensible combination, and `setup/mac.test.mjs`
 the Mac's part with invented messages. That one runs without a Mac, so try a change there on a real one too.
+
+## Several accounts, and Microsoft
+
+`accounts` in `person.json` holds the accounts besides `email`; `setup/new-person.mjs` says in its head what one looks like.
+
+- **Connected in Claude** (`through: connection`), possible on Pro and Max. `save-connector-results.mjs` finds out whose each result is:
+  by the account named in the call, by the connection's name, or by who the mail is from and to.
+- **A helper** (`through: helper`), for plans that connect one account. `template/src/helper/script.js` is a Google Apps Script the person
+  puts into that account. It sends two weeks of mail, answers included, once an hour, encrypted with the memory's key, to a
+  branch `account-…` of their private repository; `src/mailboxes.mjs` reads it. `src/helper/page.mjs` makes the private page with the steps.
+  An update of the kit does not reach a script that is in use, so keep what it sends readable.
+- **Microsoft** (`kind: microsoft`), one account, through the connector Microsoft 365. Its answers are not documented, so
+  `src/microsoft.mjs` accepts many forms, and a run writes them down by hand if it meets another.
+
+One conversation that reached two mailboxes is one conversation, and an answer from any of them counts. Calendars of other accounts are
+shared with the main one, so that the page can change them; those from Outlook or a helper can only be looked at.
+`setup/accounts.test.mjs` and `setup/helper.test.mjs` try all this with invented mail. The helper has stand-ins for Google there, so
+try a change to it in a real account too.
 
 ## Buckets and choices
 
@@ -62,7 +80,7 @@ keeps that in its own store (`choices/buckets`, `moves`, `wishes`, `page`), whic
 their Claude can open. The buttons above the stories show one bucket at a time (`src/page/filter.js`):
 each story, task and plan carries the short names of the mail it is about (`data-in`, from `mailFinder`),
 and the page looks up which bucket that mail is in now. Each run reads it with `db_list`, sorts what is new (`src/buckets.mjs`,
-`src/sort-mail.mjs`) and remembers who always goes where. Nothing is moved in Gmail.
+`src/sort-mail.mjs`) and remembers who always goes where. Nothing is moved in the mailbox.
 
 In the same step the run writes one line for each conversation that is new or has a new message
 (`src/synopsis.mjs`). The page shows it while the conversation is closed. Stories have a `synopsis` for the
@@ -118,7 +136,7 @@ version it has. If one fails in a real run, that copy goes back by itself.
 
 Copies in use depend on `setup/release.json` (`version`, `commit`, `changes`, `files`, `trial`),
 on `node setup/new-person.mjs` with `--for` and `--change`, on `src/run-kind.mjs` with the two
-prompts it leads to, on `sources` in `person.json`, `setup/mac/` at the version it was installed from, on `prompts/help.md`, `src/check.mjs`, `src/buckets.mjs` with `--start` and `src/save-memory.mjs`, on
+prompts it leads to, on `sources` and `accounts` in `person.json`, `setup/mac/` at the version it was installed from, on `prompts/help.md`, what `src/helper/script.js` sends and reads in `person.json`, `src/check.mjs`, `src/buckets.mjs` with `--start` and `src/save-memory.mjs`, on
 the result line of `update.mjs`, and on the documents in each page's store, `log-` ones included. Keep those working, and keep this repository's name and address.
 
 Whoever can merge here decides what runs in everyone's briefing. Protect the account.

@@ -33,7 +33,7 @@ export const readUpTo = (runs = []) => (at, text = false) => {
 const isText = x => String(namesOf(x)[0] || '').startsWith('imsg:');
 
 /** The last thing someone else wrote on a mail thread or in a chat. */
-const lastIn = c => Math.max(0, ...(c.messages || []).filter(m => !m.fromMe && !m.is_from_me && !m.isAside).map(m => m.internalDate || ms(m.date)));
+const lastIn = c => Math.max(0, ...(c.messages || []).filter(m => !m.fromMe && !m.is_from_me && !m.isAside).map(m => m.arrivedAt || m.internalDate || ms(m.date)));
 
 /**
  * Bring the record up to date. Closes, reopens and adds to `tasks` in place.

@@ -6,37 +6,42 @@ import path from 'node:path';
 import test, { describe } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { changeFor, copyFor } from './new-person.mjs';
-import { practiseWith } from './practice.mjs';
-import { IDS } from '../template/src/sources.mjs';
+import { accountsFor, practiseWith } from './practice.mjs';
+import { IDS, KINDS, includes } from '../template/src/sources.mjs';
 
 const maria = { name: 'Maria', email: 'maria@gmail.com', timezone: 'America/Chicago' };
-const every = Array.from({ length: 2 ** IDS.length - 1 }, (_, n) => IDS.filter((_, i) => n + 1 >> i & 1));
+// Each alone, all but each, all, and what belongs together. Every one of the 127 would take too long.
+const pick = (...list) => IDS.filter(id => list.includes(id));
+const every = [...new Map([...IDS.map(id => [id]), ...IDS.map(id => IDS.filter(x => x !== id)), IDS, pick('mail', 'calendar', 'drive'), pick('mail', 'calendar'), pick('mail', 'texts'), pick('calendar', 'texts'), pick('outlook', 'outlookcal', 'onedrive'), pick('mail', 'outlook'), pick('calendar', 'outlookcal'), pick('drive', 'onedrive'), pick('mail', 'outlookcal')].map(list => [list.join(), list])).values()];
 
-describe('every combination', { concurrency: 3 }, () => { for (const sources of every) {
+describe('many combinations', { concurrency: 3 }, () => { for (const sources of every) {
   test(`with ${sources.join(', ')}`, async () => {
-    const { page, digest } = await practiseWith(maria, sources), has = id => sources.includes(id);
+    const { page, digest } = await practiseWith(maria, sources), has = what => includes(sources, what);
     const shown = page.replace(/<(script|style)[\s\S]*?<\/\1>/g, '');
-    assert.equal(page.match(/<body data-without="([^"]*)"/)[1], IDS.filter(id => !has(id)).join(' '));
+    assert.equal(page.match(/<body data-without="([^"]*)"/)[1], KINDS.filter(id => !has(id)).join(' '));
     assert.equal((shown.match(/<li class="on"><h4>/g) || []).length, sources.length);
     const read = shown.match(/Read for this briefing: [^<]*/)[0];
-    for (const [id, words] of Object.entries({ mail: '1 mailbox', calendar: 'Google calendars', drive: 'Google Drive', texts: 'your texts' })) assert.equal(read.includes(words), has(id), `${id}: ${read}`);
-    assert.doesNotMatch(shown, /could not be read|was not read|has not sent any/);
-    if (!has('calendar')) assert.doesNotMatch(shown, /Nothing set|Google calendars/, 'without the calendar nobody can say that a day is free');
+    for (const [id, words] of Object.entries({ mail: sources.includes('mail') && sources.includes('outlook') ? '2 mailboxes' : '1 mailbox', calendar: 'your calendar', drive: 'the list of your files', texts: 'your texts' })) assert.equal(read.includes(words), has(id), `${id}: ${read}`);
+    assert.doesNotMatch(shown, /could not be read|was not read|has not sent any|Nothing came/);
+    if (!has('calendar')) assert.doesNotMatch(shown, /Nothing set|Nothing on your calendar/, 'without the calendar nobody can say that a day is free');
     assert.equal(/## Texts/.test(digest), has('texts'));
     assert.equal(/## Calendar/.test(digest), has('calendar'));
-    if (has('drive')) assert.match(shown, /href="https:\/\/docs\.google\.com\/spreadsheets\/d\/d1\/edit[^"]*"[^>]*>Google Drive: “Greenhouse budget”, changed by Tomas Berg, /);
+    if (sources.includes('onedrive')) assert.match(shown, /href="https:\/\/onedrive\.live\.com\/[^"]*"[^>]*>OneDrive: “Harvest plan\.xlsx”, changed by Lena Ortiz, /);
+    if (sources.includes('drive')) assert.match(shown, /href="https:\/\/docs\.google\.com\/spreadsheets\/d\/d1\/edit[^"]*"[^>]*>Google Drive: “Greenhouse budget”, changed by Tomas Berg, /);
   });
 } });
 
 const copy = person => { const at = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'briefing-choice-')), 'copy'); copyFor(at, person); return at; };
-const lock = (at, tool) => spawnSync(process.execPath, [path.join(at, '.claude/guard.mjs')], { input: JSON.stringify({ tool_name: tool }), encoding: 'utf8' });
-const READS = { mail: ['mcp__Gmail__search_threads', 'mcp__claude_ai_Gmail__get_thread'], calendar: ['mcp__Google_Calendar__list_events'], drive: ['mcp__Google_Drive__search_files', 'mcp__Google_Drive__read_file_content', 'mcp__claude_ai_Google_Drive__get_file_metadata'] };
+const lock = (at, tool, uri) => spawnSync(process.execPath, [path.join(at, '.claude/guard.mjs')], { input: JSON.stringify({ tool_name: tool, tool_input: uri ? { uri } : {} }), encoding: 'utf8' });
+const READS = { mail: ['mcp__Gmail__search_threads', 'mcp__claude_ai_Gmail__get_thread'], calendar: ['mcp__Google_Calendar__list_events'], drive: ['mcp__Google_Drive__search_files', 'mcp__Google_Drive__read_file_content', 'mcp__claude_ai_Google_Drive__get_file_metadata'], outlook: ['mcp__Microsoft_365__outlook_email_search'], outlookcal: ['mcp__claude_ai_Microsoft_365__outlook_calendar_search'], onedrive: ['mcp__Microsoft_365__sharepoint_search', 'mcp__Microsoft_365__sharepoint_folder_search'] };
+const OPENS = { outlook: ['mail:///messages/AAMk1', 'https://graph.microsoft.com/v1.0/me/messages/AAMk1'], outlookcal: ['calendar:///events/E1'], onedrive: ['file:///b!x/01Y', 'https://farm.sharepoint.com/sites/x/plan.docx'], none: ['teams:///chats/1', 'meeting-transcript:///events/E1', 'https://example.com/', ''] };
 
 test('the lock lets through only the reading that was chosen', () => {
   for (const sources of every) {
-    const at = copy({ ...maria, sources });
+    const at = copy({ ...maria, sources, accounts: accountsFor(sources) });
     for (const [id, tools] of Object.entries(READS)) for (const t of tools) assert.equal(lock(at, t).status, sources.includes(id) ? 0 : 2, `${t} with ${sources}`);
-    for (const t of ['mcp__Gmail__send_message', 'mcp__Google_Calendar__create_event', 'mcp__Google_Drive__share_file', 'mcp__Google_Drive__download_file_content', 'mcp__Google_Sheets__get_values', 'mcp__Slack__search_messages', 'mcp__Notion__read_page']) assert.equal(lock(at, t).status, 2, `${t} with ${sources}`);
+    for (const [id, list] of Object.entries(OPENS)) for (const uri of list) assert.equal(lock(at, 'mcp__Microsoft_365__read_resource', uri).status, sources.includes(id) ? 0 : 2, `opening ${uri} with ${sources}`);
+    for (const t of ['mcp__Microsoft_365__outlook_send_mail', 'mcp__Microsoft_365__outlook_create_event', 'mcp__Microsoft_365__chat_message_search', 'mcp__Microsoft_365__teams_list_chats', 'mcp__Microsoft_365__sharepoint_delete_item', 'mcp__Microsoft_365__search_people', 'mcp__Microsoft_365__constructor', 'mcp__Gmail__send_message', 'mcp__Google_Calendar__create_event', 'mcp__Google_Drive__share_file', 'mcp__Google_Drive__download_file_content', 'mcp__Google_Sheets__get_values', 'mcp__Slack__search_messages', 'mcp__Notion__read_page']) assert.equal(lock(at, t).status, 2, `${t} with ${sources}`);
     for (const t of ['mcp__claude-artifacts__publish_files', 'mcp__claude-code-remote__send_later']) assert.equal(lock(at, t).status, 0, t);
     fs.rmSync(path.dirname(at), { recursive: true, force: true });
   }

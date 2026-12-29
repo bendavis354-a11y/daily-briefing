@@ -31,7 +31,7 @@ import { linkRoutingJs } from './link-routing.mjs';
 import { appOf } from './links.mjs';
 import { buildActions, buildWeek, calendarForm, clip, dueWords, freshness, gaps, isYours, orderStories, storyOf } from './page-facts.mjs';
 import { anyTrouble, bucketFilter, calendarPage, footerButtons, madeBy, mailPage, mailSide, pageData, startPage, talkPage, troubleNote, watchErrors, without } from './page-extras.mjs';
-import { reads, version } from './person.mjs';
+import { chose, mailboxes, reads, version } from './person.mjs';
 import { storySynopsis } from './synopsis.mjs';
 import { clock, clockAt, dayWord, daysBetween, localDate, localTime, longDay, monthDay, spokenWhen } from './when.mjs';
 
@@ -69,7 +69,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
   };
   const personal = accounts[0]?.email || '';
   // With one mailbox its name says nothing; the page names the bucket instead (page/filter.js).
-  const tag = email => { const a = acct(email); return a.id && accounts.length > 1 ? `<span class="acct ${a.id}">${esc(a.name)}</span>` : ''; };
+  const tag = email => { const a = acct(email); return a.id && mailboxes.length > 1 ? `<span class="acct ${a.id}">${esc(a.name)}</span>` : ''; };
 
   // Every name of the threads a part of the page is about: with them the page knows its buckets.
   const scanned = ['urgent', 'business', 'personal', 'financial', 'waiting', 'newsletter'].flatMap(k => sections[k] || []);
@@ -294,7 +294,7 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     const s = storyOf(item);
     const files = item.files || [];
     const counts = [s.counts.email && plural(s.counts.email, 'email'), s.counts.text && plural(s.counts.text, 'text'),
-      s.counts.event && plural(s.counts.event, 'calendar event'), s.counts.file && plural(s.counts.file, 'file in Drive', 'files in Drive'), files.length && plural(files.length, 'file')].filter(Boolean);
+      s.counts.event && plural(s.counts.event, 'calendar event'), s.counts.file && plural(s.counts.file, 'shared file'), files.length && plural(files.length, 'file')].filter(Boolean);
     if (!counts.length || !(s.questions.length || s.trail.length || s.quiet.length || files.length)) return null;
     const joined = counts.length > 1 ? `${counts.slice(0, -1).join(', ')} and ${counts.at(-1)}` : counts[0];
     const quiet = s.quiet.length ? `<div class="quiet">${fold(`${s.trail.length ? `${s.quiet.length} more` : 'The'} email${s.quiet.length === 1 ? '' : 's'}`,
@@ -395,9 +395,9 @@ export function renderStories(briefing, { schedule = process.env.BRIEFING_SCHEDU
     ${d.entries.length ? `<div class="events">${d.entries.map(e => `<div class="event"><p class="hours">${esc(e.hours)}</p><h3>${esc(e.title)}</h3>
       ${e.about ? `<p class="small">${esc(e.about)}</p>` : ''}${e.waiting ? '<p class="small">You have not answered this invite.</p>' : ''}
       ${e.clash.length ? `<p class="know"><b>Clash:</b> same time as ${esc(e.clash.join(' and '))}.</p>` : ''}${e.before?.length ? `<p class="know"><b>Before this:</b> ${esc(e.before.join('. '))}.</p>` : ''}${e.note ? `<p class="know">${esc(e.note)}</p>` : ''}
-      ${e.links?.length ? `<div class="open-links">${gos(e.links)}</div>` : ''}${e.href ? ext(e.href, e.link, 'link') : ''}</div>`).join('')}</div>` : `<p>${reads('calendar') ? 'Nothing on your Google calendars.' : 'Nothing is due that day.'}</p>`}
+      ${e.links?.length ? `<div class="open-links">${gos(e.links)}</div>` : ''}${e.href ? ext(e.href, e.link, 'link') : ''}</div>`).join('')}</div>` : `<p>${reads('calendar') ? 'Nothing on your calendar.' : 'Nothing is due that day.'}</p>`}
     ${d.declined.length ? `<p class="small">You said no to: ${esc(d.declined.join(', '))}.</p>` : ''}
-    <p class="day-do for-calendar"><button type="button" class="link-btn open-event">Add an event</button><button type="button" class="link-btn">Open the calendar</button></p></section>`).join('');
+    <p class="day-do for-calendar">${chose('calendar') ? '<button type="button" class="link-btn open-event">Add an event</button>' : ''}<button type="button" class="link-btn">Open the calendar</button></p></section>`).join('');
 
   const missing = gaps(page, email => acct(email).name);
   const planNames = proposals.map(p => p.title);
