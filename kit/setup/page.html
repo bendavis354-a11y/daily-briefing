@@ -1,94 +1,100 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Daily briefing setup</title>
-<meta name="claude:search" content="Steps for setting up a private daily briefing in your own Claude account. You choose what it reads, from Google, Microsoft or your text messages. One button opens Claude, which asks, connects and tests everything. A how-to page in sage green and slate with a small example of the finished briefing.">
+<meta name="claude:search" content="Product page for a private daily briefing written by the reader's own Claude. It shows the briefing on a computer and a phone, explains what it can read and how it stays private, and has one button that starts the setup. White, large type, with real pictures of the product.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
 <style>
-:root{color-scheme:light dark;--sage:light-dark(#e3e8d9,#1f2a1c);--paper:light-dark(#faf7ec,#161c14);--card:light-dark(#fff,#243021);--ink:light-dark(#2b3622,#eef0e2);--soft:light-dark(#59634d,#b3bda3);--slate:light-dark(#3f617a,#8fb6d2);--fill:#46667f;--gold:#e0b040;--go:light-dark(#2b3622,#e9edd9);--goink:light-dark(#faf7ec,#1b2417)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 'Schibsted Grotesk',system-ui,sans-serif;overflow-x:clip}
-.band{padding:clamp(28px,5vw,60px) max(5vw,16px)}
-.in{max-width:1100px;margin:auto}
-.top{background:var(--sage)}
-.top .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:clamp(24px,5vw,64px);align-items:center}
-h1{font-size:clamp(34px,5vw,50px);line-height:1.05;font-weight:600;letter-spacing:-.02em;margin:0 0 16px;text-wrap:balance}
-h2{font-size:26px;line-height:1.15;margin:0 0 18px}h3{font-size:19px;margin:0 0 4px}p{margin:0 0 12px;max-width:62ch}
-a{color:var(--slate);text-underline-offset:3px;font-weight:600}
-button,.go{font-family:inherit;font-size:19px;font-weight:700;min-height:56px;padding:0 28px;border:0;border-radius:6px;background:var(--go);color:var(--goink);cursor:pointer}
-.go{display:inline-grid;place-items:center;text-decoration:none}
-button.alt{font-size:17px;min-height:48px;padding:0 20px;background:none;color:var(--ink);border:1.5px solid var(--soft)}
-button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--slate);outline-offset:3px}
-.eg{background:var(--card);border-radius:8px;padding:22px;font-size:14px;line-height:1.4;box-shadow:0 14px 34px #1c26141f}
-.eg b.l{font-size:22px;line-height:1.15;display:block;margin:6px 0 14px;font-weight:600}
-.eg small{font-size:13px;color:var(--soft)}
-.days{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:5px;margin-bottom:16px}.days div{background:var(--sage);border-radius:5px;padding:9px 10px;min-height:76px}.days div:first-child{background:var(--fill);color:#fff}
-.tag{background:var(--gold);color:#2b2407;font-weight:700;border-radius:3px;padding:2px 8px;font-size:13px}
-.eg p{margin:8px 0 4px}.eg .t{display:flex;gap:10px;align-items:center;margin-top:8px;font-weight:600}.eg .t i{width:18px;height:18px;border:1.5px solid var(--soft);border-radius:3px;flex:none}
-ol{list-style:none;counter-reset:s;margin:0;padding:0;display:grid;gap:26px}
-li{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,1fr);gap:16px}li::before{content:counter(s);width:44px;height:44px;border-radius:50%;background:var(--fill);color:#fff;font-weight:700;font-size:20px;display:grid;place-items:center}
-li p:last-child{margin-bottom:0}
-#said{display:block;min-height:26px;margin-top:10px;font-weight:600;color:var(--slate)}
-details{margin-top:6px}.stuck details{border-top:1px solid color-mix(in srgb,var(--soft) 40%,transparent);margin:0;padding:4px 0}.stuck details p{padding-bottom:10px}summary{cursor:pointer;min-height:44px;padding:8px 0;line-height:1.3;display:flex;align-items:center;font-weight:600;color:var(--slate)}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border-radius:6px;padding:18px;font:14px/1.5 ui-monospace,Menlo,monospace;max-height:420px;overflow:auto;margin:0}
-.know{background:var(--sage)}.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px clamp(24px,5vw,64px)}.two p{margin:0}
-.src{background:var(--card);padding:20px 22px;border:1px solid color-mix(in srgb,var(--soft) 40%,transparent);border-radius:6px}.src p{margin:0 0 8px}h4{font-size:19px;line-height:1.3;margin:0 0 6px}.from{font-size:21px;margin:30px 0 12px}h2+.from{margin-top:0}.from+p{margin-bottom:16px}.n3{grid-template-columns:repeat(3,minmax(0,1fr))}.n1{grid-template-columns:minmax(0,1fr)}.needs{font-size:.92em}.reads .two{gap:20px}.reads h2:not(:first-child){margin-top:48px}.parts{margin:8px 0 0;padding:0 0 0 22px;list-style:decimal;display:block}.parts li{display:list-item;padding:3px 0}.parts li::before{content:none}
-.safe{margin:0;padding:0;list-style:none}.safe li{display:block;padding:12px 0;border-top:1px solid color-mix(in srgb,var(--soft) 40%,transparent)}.safe li::before{content:none}
-@media(max-width:860px){.n3{grid-template-columns:minmax(0,1fr)}}@media(max-width:720px){.top .in,.two{grid-template-columns:minmax(0,1fr)}li{grid-template-columns:36px minmax(0,1fr);gap:12px}li::before{width:36px;height:36px;font-size:17px}button,.go{width:100%}}
+:root{color-scheme:light;--ink:#1d1d1f;--soft:#6e6e73;--blue:#0071e3;--link:#0066cc;--grey:#f5f5f7;--line:#d2d2d7}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:64px;-webkit-text-size-adjust:100%}
+body{margin:0;background:#fff;color:var(--ink);font:17px/1.47 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;letter-spacing:-.012em;-webkit-font-smoothing:antialiased;overflow-x:clip}
+h1,h2,h3,p,ul,ol,dl,dd{margin:0;padding:0}ul,ol{list-style:none}img{display:block;width:100%;height:auto}
+h1,h2{font-weight:600;letter-spacing:-.03em;line-height:1.06;text-wrap:balance}h1{font-size:clamp(40px,7vw,76px)}h2{font-size:clamp(32px,4.6vw,52px)}h3{font-size:24px;line-height:1.17;font-weight:600;letter-spacing:-.018em}
+.lead{font-size:clamp(19px,2.1vw,24px);line-height:1.38;color:var(--soft);max-width:34em;text-wrap:pretty}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+.in{max-width:1080px;margin:auto;padding-inline:max(20px,env(safe-area-inset-left))}.mid{text-align:center}.mid .lead{margin:18px auto 0}
+section{padding-block:clamp(72px,10vw,128px)}.grey{background:var(--grey)}
+button{font:inherit;letter-spacing:inherit;cursor:pointer;color:inherit}
+.go{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 26px;border:0;border-radius:99px;background:var(--blue);color:#fff;font-size:18px;font-weight:500}.go:hover{background:#0077ed;text-decoration:none}.go.s{min-height:34px;padding:0 16px;font-size:14px}
+:is(a,button,summary,pre):focus-visible{outline:3px solid #0071e380;outline-offset:3px;border-radius:12px}.go:focus-visible{border-radius:99px}
+nav{position:sticky;top:0;z-index:5;background:#ffffffd9;backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid #0000000f}nav .in{display:flex;align-items:center;justify-content:space-between;height:52px}nav b{font-size:19px;font-weight:600;letter-spacing:-.02em}
+.hero{padding-block:clamp(56px,8vw,96px) 0;overflow:hidden}.acts{display:flex;flex-wrap:wrap;gap:14px 28px;justify-content:center;align-items:center;margin-top:30px}.acts a:not(.go){font-size:18px;min-height:44px;display:inline-flex;align-items:center}
+.show{position:relative;max-width:1080px;margin:clamp(44px,6vw,72px) auto 0;padding-inline:20px}
+.mac{border-radius:18px 18px 0 0;background:#1d1d1f;padding:12px 12px 0;box-shadow:0 30px 80px #0000002e}.mac img{border-radius:8px 8px 0 0}
+.ph{position:absolute;right:clamp(10px,3vw,34px);bottom:-46px;width:23%;border-radius:clamp(20px,3.4vw,38px);background:#1d1d1f;padding:clamp(4px,.7vw,8px);box-shadow:0 24px 60px #00000052}.ph img{border-radius:clamp(16px,2.9vw,31px)}
+.tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:20px;margin-top:clamp(36px,5vw,60px)}
+.t{grid-column:span 3;background:#fff;border-radius:28px;padding:34px 34px 0;overflow:hidden;display:flex;flex-direction:column}.t p{color:var(--soft);margin-top:8px;max-width:30em}.t>div:last-child{margin-top:auto;padding-top:28px}
+.t img{border-radius:12px 12px 0 0;box-shadow:0 0 0 1px #0000000f,0 14px 40px #0000001f;width:100%}.t.w{grid-column:span 6;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:34px;align-items:center;padding-right:0}.t.w>div:first-child{padding-bottom:34px}.t.w>div:last-child:not(.src){padding:0;align-self:end}
+.t .src{display:flex;flex-wrap:wrap;gap:8px;padding:22px 0 34px}.src span{padding:8px 16px;border-radius:99px;background:var(--grey);font-size:16px;font-weight:500}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,4vw,48px);margin-top:clamp(40px,5vw,64px)}.three p{color:var(--soft);margin-top:8px}
+.card{height:228px;border-radius:24px;background:var(--grey);margin-bottom:24px;display:grid;align-content:center;gap:8px;padding:0 clamp(16px,2.4vw,28px)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fff;border-radius:12px;padding:10px 14px;font-size:15px;font-weight:500;box-shadow:0 1px 3px #0000000f}.row i{width:42px;height:26px;border-radius:99px;background:#e3e3e8;position:relative;flex:none}.row i::after{content:"";position:absolute;inset:2px auto 2px 2px;width:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0003}.row i.on{background:#34c759}.row i.on::after{left:18px}.row em{font-style:normal;color:var(--link)}.row em.ok{color:#248a3d}
+.bub{justify-self:start;background:#fff;border-radius:18px 18px 18px 5px;padding:12px 16px;font-size:15px;line-height:1.35;box-shadow:0 1px 3px #0000000f}.bub.me{justify-self:end;background:var(--blue);color:#fff;border-radius:18px 18px 5px 18px}
+.from{margin-top:clamp(36px,4vw,52px)}.from>p{color:var(--soft);margin-top:6px;max-width:44em}
+.list{border-top:1px solid var(--line);margin-top:18px}.list details{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:68px;padding:14px 0;font-size:19px;font-weight:600;letter-spacing:-.016em;line-height:1.3}summary::-webkit-details-marker{display:none}summary small{display:block;font-size:16px;font-weight:400;color:var(--soft);letter-spacing:-.01em}
+summary::after{content:"";width:10px;height:10px;flex:none;margin-right:6px;border:solid var(--soft);border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg);transition:transform .2s}details[open]>summary::after{transform:translateY(3px) rotate(225deg)}
+.say{padding:0 40px 24px 0;max-width:46em;display:grid;gap:10px;color:var(--soft)}.say b{color:var(--ink);font-weight:600}
+.dark{background:#000;color:#f5f5f7}.dark .lead{color:#a1a1a6}.safe{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:clamp(36px,5vw,60px)}.safe li{background:#1d1d1f;border-radius:24px;padding:28px 30px;color:#a1a1a6}.safe li:first-child{grid-column:1/-1;font-size:clamp(22px,2.8vw,30px);line-height:1.25;letter-spacing:-.02em;font-weight:600;color:#f5f5f7}
+.end{padding-bottom:clamp(64px,8vw,104px)}.need{font-size:14px;color:var(--soft);margin-top:18px!important}
+dialog{border:0;border-radius:28px;padding:0;width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);color:var(--ink);box-shadow:0 40px 120px #0006}dialog::backdrop{background:#0000007a;backdrop-filter:blur(6px)}.sheet{padding:36px clamp(22px,5vw,40px) 30px}.sheet h2{font-size:32px}.sheet ol{display:grid;gap:18px;margin:24px 0 28px;counter-reset:n}.sheet ol li{counter-increment:n;padding-left:44px;position:relative}.sheet ol li::before{content:counter(n);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;background:var(--grey);font-size:15px;font-weight:600;display:grid;place-items:center}.sheet .go{width:100%}.sheet .x{display:block;margin:12px auto 0;border:0;background:none;color:var(--link);min-height:44px;padding:0 16px}
+.txt{border:1px solid var(--line);background:#fff;color:var(--link);border-radius:99px;min-height:44px;padding:0 20px;justify-self:start}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--grey);color:var(--ink);border-radius:14px;padding:18px;font:13px/1.5 ui-monospace,Menlo,monospace;max-height:360px;overflow:auto;margin:0}#said:empty{display:none}#said{color:var(--ink)}
+@media(max-width:760px){.t,.t.w{grid-column:1/-1;padding:28px 24px 0}.t.w{display:flex;padding-right:24px}.t.w>div:first-child{padding:0}.t.w>div:last-child:not(.src){padding-top:28px;align-self:auto}.three,.safe{grid-template-columns:minmax(0,1fr)}.ph{width:31%;bottom:-24px}.mac{padding:6px 6px 0;border-radius:12px 12px 0 0}.mac img{border-radius:6px 6px 0 0}.card{height:210px;margin-bottom:18px}.say{padding-right:0}.tiles{gap:16px}.show{padding-bottom:0}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}summary::after{transition:none}}
 </style></head><body>
-<header class="band top"><div class="in"><div>
-<h1>Get your own daily briefing</h1>
-<p>Every morning, one private page tells you what matters and what is waiting on you. You choose what it reads: email, calendars, files or text messages, from Google and from Microsoft, with one account or several.</p>
-<p>You press one button and answer a few questions. Claude does the rest, and says what to press when it needs you.</p>
+<nav><div class="in"><b>Daily Briefing</b><a class="go s start" href="{{OPEN}}" target="_blank" rel="noopener">Set up</a></div></nav>
+<header class="hero"><div class="in mid">
+<h1>Your whole day,<br>on one page.</h1>
+<p class="lead">Every morning, Claude reads what you choose and writes you a private briefing: what matters, what’s waiting on you, and what can wait.</p>
+<div class="acts"><a class="go start" href="{{OPEN}}" target="_blank" rel="noopener">Set up my briefing</a><a href="#reads">What it can read</a></div>
 </div>
-<div class="eg" aria-label="Example of a finished briefing"><small>Example with made-up names</small>
-<b class="l">Joan needs a yes or no on the fence by Friday.</b>
-<div class="days"><div><b>Today</b><br>10:00 Dentist</div><div><b>Thu</b><br>Nothing set</div><div><b>Fri</b><br>Fence price ends</div></div>
-<span class="tag">Your turn</span><p><b>Fence quote.</b> Joan put the price at $1,250 in writing.</p><small>Email from Joan, yesterday 3:33 PM</small>
-<div class="t"><i></i>Tell Joan yes or no</div></div>
-</div></header>
-<main class="band"><div class="in">
-<h2>What you do</h2>
-<ol>
-<li><div><h3>Have a paid Claude plan</h3><p>Open <a href="https://claude.ai" target="_blank" rel="noopener">claude.ai</a> and sign in. The free plan can't run this each morning.</p></div></li>
-<li><div><h3>Connect GitHub</h3><p>GitHub is a free place where Claude keeps the briefing's files, in a private folder. If you have no account, <a href="https://github.com/signup" target="_blank" rel="noopener">make one here</a>.</p><p>Then open <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a> and follow its steps. When GitHub asks which repositories, choose <b>All repositories</b>. Don't press <b>Skip</b>.</p></div></li>
-<li><div><h3>Start it</h3><p>This opens Claude with everything already written for you.</p>
-<a class="go" id="open" href="{{OPEN}}" target="_blank" rel="noopener">Open Claude and set it up</a>
-<p style="margin-top:14px">Open the folder menu below the message box and choose <b>No repository</b>. It may be called <b>Start from scratch</b>. Then send the message.</p></div></li>
-<li><div><h3>Follow the five parts</h3><p>Claude always says which part you are in, and what to press.</p>
-<ol class="parts"><li><b>Choose</b> what it reads. Everything is off until you choose it. <a href="#reads">See what each one means</a>.</li><li><b>Connect</b> it. You get one list of links.</li><li><b>Prepare.</b> Claude makes your private folder. If you have several accounts, a page of your own shows how to add them.</li><li><b>Write.</b> You get your first briefing.</li><li><b>Every morning.</b> Claude switches it on and tests it.</li></ol></div></li>
-<li><div><h3>Open your page</h3><p>You get the link at the end. The first time, the page shows you around.</p></div></li>
-</ol></div></main>
-<section class="band reads" id="reads"><div class="in"><h2>What it can read, if you want</h2>
+<div class="show"><div class="mac"><img src="{{PICTURE computer}}" width="1800" height="1147" alt="A briefing on a computer: the most important thing in large type, the week below it, then what is waiting for an answer"></div><div class="ph"><img src="{{PICTURE phone}}" width="700" height="1436" alt="The same briefing on a phone"></div></div>
+</header>
+<section class="grey"><div class="in">
+<div class="mid"><h2>Less to check. Less to miss.</h2></div>
+<div class="tiles">
+<div class="t"><div><h3>What’s waiting on you</h3><p>Each task, with who asked and by when. Tick it off on your phone, and your computer knows.</p></div><div><img src="{{PICTURE tasks}}" width="1400" height="892" loading="lazy" alt="The page of tasks"></div></div>
+<div class="t"><div><h3>Email that sorts itself</h3><p>Into groups you name. Your real mailbox stays exactly as it is.</p></div><div><img src="{{PICTURE mail}}" width="1400" height="892" loading="lazy" alt="The page of mail, sorted into groups"></div></div>
+<div class="t w"><div><h3>It sees what belongs together</h3><p>An email, a text and a meeting about the same thing become one project, with where it stands today.</p></div><div><img src="{{PICTURE projects}}" width="1400" height="892" loading="lazy" alt="A project put together from mail, a text and a file"></div></div>
+<div class="t w" style="display:block;padding-right:34px"><h3>All your accounts, together</h3><p>Answer from any of them. The briefing knows.</p><div class="src">{{NAMES}}</div></div>
+</div></div></section>
+<section><div class="in">
+<div class="mid"><h2>Claude sets it up with you.</h2><p class="lead">It asks a few questions, then does the work.</p></div>
+<div class="three">
+<div><div class="card" aria-hidden="true"><div class="row">Gmail<i class="on"></i></div><div class="row">Google Calendar<i class="on"></i></div><div class="row">Text messages<i></i></div></div><h3>Choose</h3><p>Everything is off until you turn it on.</p></div>
+<div><div class="card" aria-hidden="true"><div class="row">Gmail<em class="ok">Connected</em></div><div class="row">Google Calendar<em>Connect</em></div></div><h3>Connect</h3><p>One list of links. Claude tells you what to press.</p></div>
+<div><div class="card" aria-hidden="true"><div class="bub">Your first briefing is ready. The next one comes tomorrow, just after 6.</div><div class="bub me">Send it at 7.</div></div><h3>Wake up to it</h3><p>Want something changed? Just say so.</p></div>
+</div></div></section>
+<section class="grey" id="reads"><div class="in">
+<h2>You decide what it reads.</h2><p class="lead" style="margin-top:18px">Pick one, or all of them. Open each to see exactly what is read.</p>
 {{SOURCES}}
-<h2>How it is kept safe</h2>
+</div></section>
+<section class="dark"><div class="in"><div class="mid"><h2>Private, by design.</h2></div>
 <ul class="safe">
 {{SAFETY}}
 </ul></div></section>
-<section class="band stuck" style="padding-top:0"><div class="in"><h2>If you get stuck</h2>
-<details><summary>The message box is empty</summary><p>Copy the text here, then click in Claude's message box, paste, and send.</p>
-<p><button type="button" class="alt" id="copy">Copy the text for Claude</button><span id="said" role="status"></span></p>
-<details id="more"><summary>See the whole text</summary><pre id="text" tabindex="0">{{TEXT}}</pre></details></details>
-<details><summary>Claude says it can't do this here</summary><p>You are probably in an ordinary chat. The address must be <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a>. Use the button in step 3 again.</p></details>
-<details><summary>Claude keeps asking for permission</summary><p>Press <b>+</b> in the message box, then <b>Permission mode</b>, then <b>Auto</b>. The rules in the text still hold.</p></details>
-<details><summary>It stopped halfway, or you closed the window</summary><p>Find the conversation again at <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a> and write “carry on”. Or use the button in step 3 again. Claude sees what is already done and doesn't start over.</p></details>
-<details><summary>It's a work or school account</summary><p>An administrator may have to allow the connections first, above all for Microsoft. Claude tells you what to ask for, and sets up the rest meanwhile.</p></details>
-<details><summary>Later: the briefing didn't come, or you want to change something</summary><p>Open <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a>, choose <b>daily-briefing</b>, and say it in your own words: “My briefing didn't come.” “Send it at 7.” “Add my other email.”</p></details>
-</div></section>
-<section class="band know"><div class="in"><h2>Good to know</h2><div class="two">
-<div><h3>Your email, sorted</h3><p>If you choose email, the page sorts it into buckets that you name. They are on your page only, so nothing moves in your mailbox.</p></div>
-<div><h3>Do you use Apple Calendar?</h3><p>If you choose the calendar, the page shows your whole Google Calendar, and you can change it there. Events from Outlook show too. Your page says how to add it to your iPhone or Mac once. Then the same events show in both.</p></div>
-<div><h3>Several accounts</h3><p>You can have several Google accounts and one Microsoft account in the same briefing. An answer you send from any of them counts, and each story says where it comes from. Mail that is with neither, such as iCloud or Yahoo, can't be read.</p></div>
-<div><h3>Is your Claude plan for business?</h3><p>Team and Enterprise plans connect one Google account. The others can still join, with a small helper.</p><details><summary>What the helper does</summary>{{HELPER}}</details></div>
-<div><h3>Word and Excel</h3><p>They can be read if they are in OneDrive or Google Drive. Files only on your computer can't.</p></div>
-<div><h3>It gets better by itself</h3><p>When the person who made it sends out a new version, yours takes it before the next briefing. So they decide how it works. Only use this if you trust them. You can ask Claude to stop the updates.</p></div>
-<div><h3>GitHub's free plan is enough</h3><p>And there is no key that you have to renew every few months.</p></div>
-<div><h3>Something wrong, or an idea?</h3><p>Press <b>Feedback</b> on your page. You see every word before you send it, and nothing it has read is added.</p></div>
-<div><h3>It uses some of your Claude plan</h3><p>It runs once each morning. Ask Claude if you want another time, a second run, or a pause.</p></div>
+<section><div class="in"><h2>Questions</h2><div class="list" style="margin-top:32px">
+<details><summary>What do I need?</summary><div class="say"><p>A paid Claude plan, and a free <a href="https://github.com/signup" target="_blank" rel="noopener">GitHub</a> account, where your briefing keeps its private memory. Claude helps you connect it. The briefing uses some of your Claude plan each morning.</p></div></details>
+<details><summary>Can I use more than one email account?</summary><div class="say"><p>Yes: several Google accounts and one Microsoft account. Mail that is with neither, such as iCloud or Yahoo, can’t be read.</p><p>Claude’s Team and Enterprise plans connect one Google account. The others can join with a small helper.</p>{{HELPER}}</div></details>
+<details><summary>Does it read Word and Excel files?</summary><div class="say"><p>Yes, if they are in OneDrive or Google Drive. Files that are only on your computer can’t be read.</p></div></details>
+<details><summary>Does it work with Apple Calendar?</summary><div class="say"><p>The page shows your Google Calendar, and you can change it there. Your page explains how to add that calendar to your iPhone or Mac once. Then the same events show in both.</p></div></details>
+<details><summary>I have a work or school account</summary><div class="say"><p>An administrator may have to allow the connections first, above all for Microsoft. Claude tells you what to ask for, and sets up the rest meanwhile.</p></div></details>
+<details><summary>How does it get better?</summary><div class="say"><p>When the person who made it sends out a new version, yours takes it before the next briefing. So they decide how it works. Only use this if you trust them. You can ask Claude to stop the updates.</p></div></details>
+<details><summary>Something went wrong during setup</summary><div class="say">
+<p><b>The message box is empty.</b> Copy the text, paste it into Claude and send it.</p><button type="button" class="txt" id="copy">Copy the text</button><p id="said" role="status"></p>
+<p><b>Claude says it can’t do this here.</b> That is an ordinary chat. The address must be <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a>.</p>
+<p><b>Claude keeps asking for permission.</b> Press <b>+</b> in the message box, then <b>Permission mode</b>, then <b>Auto</b>.</p>
+<p><b>It stopped halfway.</b> Find the conversation at <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a> and write “carry on”.</p>
+<details id="more"><summary style="font-size:17px">See the whole text</summary><pre id="text" tabindex="0">{{TEXT}}</pre></details></div></details>
 </div></div></section>
+<section class="grey mid end"><div class="in"><h2>Tomorrow morning, it’s there.</h2><div class="acts"><a class="go start" href="{{OPEN}}" target="_blank" rel="noopener">Set up my briefing</a></div><p class="need">Needs a paid Claude plan and a free GitHub account. The people and emails in the pictures are made up.</p></div></section>
+<dialog id="sheet" aria-labelledby="st"><div class="sheet"><h2 id="st">Claude takes it from here.</h2>
+<ol><li>If Claude asks for GitHub, sign in or make a free account, and choose <b>All repositories</b>.</li><li>Below the message box, choose <b>No repository</b>. It may be called <b>Start from scratch</b>.</li><li>Your message is already written. Press send.</li></ol>
+<a class="go" id="open" href="{{OPEN}}" target="_blank" rel="noopener">Open Claude</a><button type="button" class="x">Not now</button></div></dialog>
 <script>{
-const $=i=>document.getElementById(i),said=$('said');
+const $=i=>document.getElementById(i),said=$('said'),sheet=$('sheet');
+if(sheet.showModal){for(const a of document.querySelectorAll('.start'))a.addEventListener('click',e=>{e.preventDefault();sheet.showModal()});
+sheet.addEventListener('click',e=>{if(e.target===sheet||e.target.className==='x')sheet.close()})}
 $('copy').addEventListener('click',async()=>{
   try{await navigator.clipboard.writeText($('text').textContent);said.textContent='Copied. Now paste it into Claude.'}
   catch(e){$('more').open=true;const r=document.createRange();r.selectNodeContents($('text'));const s=getSelection();s.removeAllRanges();s.addRange(r);

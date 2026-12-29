@@ -121,7 +121,7 @@ test('the page with the steps names every account, and holds no key of the brief
   try {
     const { accountsPage } = await import(pathToFileURL(path.join(shop.work, 'src/helper/page.mjs')).href), { memoryKey } = JSON.parse(fs.readFileSync(path.join(shop.work, 'person.json'), 'utf8'));
     const helpers = [{ email: CLUB, label: 'Club', reads: ['mail', 'calendar'] }], page = accountsPage({ helpers, calendars: [FARM], main: ME, repo: 'maria/daily-briefing' });
-    assert.match(page, /Part 1 of 3[\s\S]*Make a key[\s\S]*Part 2 of 3[\s\S]*Connect maria@club\.example[\s\S]*It also takes the events of its calendar[\s\S]*Part 3 of 3[\s\S]*Share the calendar of maria@farm\.example[\s\S]*Make changes to events/);
+    assert.match(page, /Part 1 of 3: Make a key[\s\S]*Part 2 of 3: Connect maria@club\.example[\s\S]*It also takes the events of its calendar[\s\S]*Part 3 of 3: Share the calendar of maria@farm\.example[\s\S]*Make changes to events/);
     assert.ok(!page.includes(memoryKey)); assert.doesNotMatch(page, /undefined|\{\{|__\w+__/);
     const sharing = accountsPage({ helpers: [], calendars: [FARM], main: ME, repo: 'maria/daily-briefing' });
     assert.match(sharing, /Part 1 of 1/); assert.doesNotMatch(sharing, /Make a key|Is this safe/);
