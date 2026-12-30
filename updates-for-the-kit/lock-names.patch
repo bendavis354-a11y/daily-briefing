@@ -1,0 +1,59 @@
+diff --git a/setup/files/guard.mjs b/setup/files/guard.mjs
+index a93209e..f107ea7 100644
+--- a/setup/files/guard.mjs
++++ b/setup/files/guard.mjs
+@@ -10,10 +10,11 @@
+  */
+ import fs from 'node:fs';
+ 
+-/** Which connection belongs to which choice. The texts come from the Mac, not from a connection. */
+-const CONNECTIONS = { mail: /gmail/i, calendar: /google.*calendar|^calendar/i, drive: /google_?drive/i };
++/** Which connection belongs to which choice. The texts come from the Mac, not from a connection.
++ * The same one is Google_Drive in a chat and Google-Drive in a scheduled run. */
++const CONNECTIONS = { mail: /gmail/i, calendar: /google.*calendar|^calendar/i, drive: /google[ _-]?drive/i };
+ /** Microsoft has one connection for everything, so there it goes by the tool, or by what is to be opened. */
+-const MICROSOFT = /microsoft|office_?365|\bm365|outlook/i;
++const MICROSOFT = /microsoft|office[ _-]?365|\bm365|outlook/i;
+ const MICROSOFT_READS = { outlook_email_search: 'outlook', outlook_calendar_search: 'outlookcal', sharepoint_search: 'onedrive', sharepoint_folder_search: 'onedrive' };
+ const WHERE = [[/^mail/i, 'outlook'], [/^(?:calendar|event)/i, 'outlookcal'], [/teams|chat|meeting|transcript|channel/i, ''], [/\/messages\//i, 'outlook'], [/\/events\//i, 'outlookcal'], [/^(?:file|drive|site|sharepoint|onedrive)|\/drives?\/|sharepoint\.com|onedrive/i, 'onedrive']];
+ const opens = uri => WHERE.find(([re]) => re.test(uri))?.[1] || '';
+@@ -31,7 +32,7 @@ const [, server, name] = tool.match(/^mcp__(.+?)__(.+)$/) || [];
+ // Claude's own tools: the page, the scheduled task and this session. Which accounts are read is for
+ // NAME alone to say on the page, so no session writes there.
+ if (/^db_(?!get|list|query|usage|whoami|profiles|rules_get)/.test(name || '') && /choices(?:[\\/.]|%2f)+accounts/i.test(JSON.stringify(input))) refuse('which accounts are read is set by NAME on the page, and never here.');
+-if (!/^(claude-|ccd_)/.test(server || '')) {
++if (!/^(?:claude-(?:artifacts|code-remote)|ccd_\w+)$/.test(server || '')) {
+   if (MICROSOFT.test(server || '')) {
+     const wants = name === 'read_resource' ? opens(String(input.uri || input.url || '')) : Object.hasOwn(MICROSOFT_READS, name) ? MICROSOFT_READS[name] : '';
+     if (!wants) refuse(`${tool} is not one of the few things this briefing may read from Microsoft.`);
+diff --git a/setup/sources.test.mjs b/setup/sources.test.mjs
+index bbf692e..1659595 100644
+--- a/setup/sources.test.mjs
++++ b/setup/sources.test.mjs
+@@ -39,9 +39,11 @@ const OPENS = { outlook: ['mail:///messages/AAMk1', 'https://graph.microsoft.com
+ test('the lock lets through only the reading that was chosen', () => {
+   for (const sources of every) {
+     const at = copy({ ...maria, sources, accounts: accountsFor(sources) });
+-    for (const [id, tools] of Object.entries(READS)) for (const t of tools) assert.equal(lock(at, t).status, sources.includes(id) ? 0 : 2, `${t} with ${sources}`);
++    // A scheduled run writes the same connection with a hyphen: Google-Drive.
++    const both = t => [...new Set([t, t.replace(/^mcp__(.+?)__/, (_, s) => `mcp__${s.replaceAll('_', '-')}__`)])];
++    for (const [id, tools] of Object.entries(READS)) for (const t of tools.flatMap(both)) assert.equal(lock(at, t).status, sources.includes(id) ? 0 : 2, `${t} with ${sources}`);
+     for (const [id, list] of Object.entries(OPENS)) for (const uri of list) assert.equal(lock(at, 'mcp__Microsoft_365__read_resource', uri).status, sources.includes(id) ? 0 : 2, `opening ${uri} with ${sources}`);
+-    for (const t of ['mcp__Microsoft_365__outlook_send_mail', 'mcp__Microsoft_365__outlook_create_event', 'mcp__Microsoft_365__chat_message_search', 'mcp__Microsoft_365__teams_list_chats', 'mcp__Microsoft_365__sharepoint_delete_item', 'mcp__Microsoft_365__search_people', 'mcp__Microsoft_365__constructor', 'mcp__Gmail__send_message', 'mcp__Google_Calendar__create_event', 'mcp__Google_Drive__share_file', 'mcp__Google_Drive__download_file_content', 'mcp__Google_Sheets__get_values', 'mcp__Slack__search_messages', 'mcp__Notion__read_page']) assert.equal(lock(at, t).status, 2, `${t} with ${sources}`);
++    for (const t of ['mcp__Microsoft_365__outlook_send_mail', 'mcp__Microsoft_365__outlook_create_event', 'mcp__Microsoft_365__chat_message_search', 'mcp__Microsoft_365__teams_list_chats', 'mcp__Microsoft_365__sharepoint_delete_item', 'mcp__Microsoft_365__search_people', 'mcp__Microsoft_365__constructor', 'mcp__Gmail__send_message', 'mcp__Google_Calendar__create_event', 'mcp__Google_Drive__share_file', 'mcp__Google_Drive__download_file_content', 'mcp__Google_Sheets__get_values', 'mcp__Slack__search_messages', 'mcp__Notion__read_page', 'mcp__claude_ai_Gmail__send_message', 'mcp__claude-in-chrome__navigate'].flatMap(both)) assert.equal(lock(at, t).status, 2, `${t} with ${sources}`);
+     for (const t of ['mcp__claude-artifacts__publish_files', 'mcp__claude-code-remote__send_later']) assert.equal(lock(at, t).status, 0, t);
+     fs.rmSync(path.dirname(at), { recursive: true, force: true });
+   }
+diff --git a/template/src/save-connector-results.mjs b/template/src/save-connector-results.mjs
+index 981ad31..fa5e547 100644
+--- a/template/src/save-connector-results.mjs
++++ b/template/src/save-connector-results.mjs
+@@ -30,7 +30,7 @@ const FOLDER = { mail: MAIL, calendar: CALENDAR, drive: DRIVE, bills: LOOK_BACK_
+ export const REACHED_FILE = '/tmp/connector-choices/reached.json';
+ const HOURS = 2;
+ const CHOICE = { mail: 'mail', calendar: 'calendar', drive: 'drive' }; // of what comes from Google
+-const isMicrosoft = server => /microsoft|office_?365|\bm365|outlook/i.test(server);
++const isMicrosoft = server => /microsoft|office[ _-]?365|\bm365|outlook/i.test(server);
+ 
+ /** What a result is, by its shape: { name, dir } or null if it is something else. `asked` is what was asked, if it was a search in Drive. */
+ export function classify(text, id = '', asked) {
