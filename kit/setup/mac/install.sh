@@ -69,7 +69,8 @@ echo "$BRIEFING" > project
 [ -f key ] || ssh-keygen -q -t ed25519 -N "" -C "Briefing texts" -f key || stop "The key could not be made."
 echo "$GITHUB" > known_hosts
 [ -d repo.git ] || /usr/bin/git init -q --bare repo.git
-/usr/bin/git -C repo.git config core.sshCommand "ssh -i '$FOLDER/key' -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$FOLDER/known_hosts' -F /dev/null"
+# ssh takes a space in this one setting for the start of a second file, so the name stands in marks of its own.
+/usr/bin/git -C repo.git config core.sshCommand "ssh -i '$FOLDER/key' -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes -o UserKnownHostsFile='\"$FOLDER/known_hosts\"' -F /dev/null"
 /usr/bin/git -C repo.git config remote.origin.url "${BRIEFING_URL:-ssh://git@ssh.github.com:443/$BRIEFING.git}"
 
 ask_for_key() {
@@ -83,7 +84,9 @@ ask_for_key() {
 If the page says 404, sign in to GitHub first, with the account your briefing is in."
   wait_for_return "When that is done, press the Return key here."
 }
-until /usr/bin/git -C repo.git ls-remote -q origin HEAD >/dev/null 2>&1; do
+until said="$(/usr/bin/git -C repo.git ls-remote -q origin HEAD 2>&1)"; do
+  # Only a key that is missing is asked for. Anything else would open that page again and again.
+  grep -qiE 'Permission denied|Repository not found' <<< "$said" || stop "GitHub could not be reached. Check the internet connection and run this line again. If it stays like this, tell Claude: $(grep -v '^ *$' <<< "$said" | head -1)"
   [ "${asked:-}" ] && say "GitHub does not accept the key yet. Please look at the four points again."
   asked=1; ask_for_key
 done

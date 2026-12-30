@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const MAC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'mac');
@@ -71,7 +71,7 @@ a.commit()`, home], { input: JSON.stringify(messages) });
   const env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, BRIEFING_TTY: path.join(home, 'returns'), BRIEFING_URL: origin, BRIEFING_FROM: `file://${MAC}`, BRIEFING_WAIT: '3', PYTHONDONTWRITEBYTECODE: '1' };
   const has = branch => sh('git', ['ls-remote', origin, `refs/heads/${branch}`]).trim() !== '';
   return {
-    home, folder, choose, has,
+    home, folder, origin, choose, has,
     install: (...args) => spawnSync('bash', [path.join(MAC, 'install.sh'), ...(args.length ? args : ['friend/daily-briefing-kit', COMMIT, 'maria/daily-briefing'])], { env, cwd: home, encoding: 'utf8' }),
     send: () => JSON.parse(spawnSync('python3', ['-B', path.join(folder, 'texts.py'), 'send'], { env, encoding: 'utf8' }).stdout),
     got: () => open(execFileSync('git', ['-C', origin, 'show', 'texts:texts.enc'], { maxBuffer: 1e8 })),
@@ -147,6 +147,30 @@ test('the whole way: the line in Terminal, the messages, a change of mind, and t
     assert.equal(m.has('texts'), false);
     assert.equal(fs.existsSync(m.folder) || fs.existsSync(path.join(m.home, 'Applications/Briefing Texts.app')) || fs.existsSync(path.join(m.home, 'Library/LaunchAgents/daily-briefing.texts.plist')), false, 'nothing stays behind');
   } finally { m.close(); }
+});
+
+const noServer = ['/usr/sbin/sshd', '/usr/bin/ssh', '/usr/bin/ssh-keygen'].some(f => !fs.existsSync(f)) && 'there is no ssh server here';
+test('the key opens a real connection, from a folder with a space in its name', { skip: noServer, timeout: 60000 }, async () => {
+  // The first version passed every test with a folder in place of GitHub, and got no Mac past step 2.
+  const m = mac([{ handle: '+15550104477', text: 'Hello' }]), at = fs.mkdtempSync('/tmp/briefing-ssh-'), file = f => path.join(at, f), port = 20000 + process.pid % 20000;
+  let server;
+  try {
+    assert.equal(m.install().status, 0);
+    for (const f of [path.join(m.folder, 'key'), path.join(m.folder, 'key.pub')]) fs.rmSync(f);
+    for (const f of [file('host'), path.join(m.folder, 'key')]) sh('/usr/bin/ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', f]);
+    fs.copyFileSync(path.join(m.folder, 'key.pub'), file('allowed'));
+    fs.writeFileSync(file('conf'), `Port ${port}\nListenAddress 127.0.0.1\nHostKey ${file('host')}\nAuthorizedKeysFile ${file('allowed')}\nStrictModes no\nUsePAM no\nPidFile none\nPermitRootLogin yes\n`);
+    fs.mkdirSync('/run/sshd', { recursive: true });
+    server = spawn('/usr/sbin/sshd', ['-D', '-f', file('conf'), '-E', file('log')]);
+    const git = (...a) => spawnSync('git', ['-C', path.join(m.folder, 'repo.git'), ...a], { encoding: 'utf8' }), own = path.join(m.folder, 'known_hosts');
+    git('config', 'remote.origin.url', `ssh://${os.userInfo().username}@127.0.0.1:${port}${m.origin}`);
+    fs.writeFileSync(own, `[127.0.0.1]:${port} ${fs.readFileSync(file('host.pub'), 'utf8')}`);
+    for (let i = 0; i < 50 && !fs.readFileSync(file('log'), { encoding: 'utf8', flag: 'a+' }).includes('listening'); i++) await new Promise(r => setTimeout(r, 100));
+    const there = git('ls-remote', '-q', 'origin', 'HEAD');
+    assert.equal(there.status, 0, there.stderr);
+    fs.writeFileSync(own, `[127.0.0.1]:${port} ${fs.readFileSync(path.join(m.folder, 'key.pub'), 'utf8')}`);
+    assert.notEqual(git('ls-remote', '-q', 'origin', 'HEAD').status, 0, 'nobody else is taken for GitHub');
+  } finally { server?.kill(); fs.rmSync(at, { recursive: true, force: true }); m.close(); }
 });
 
 test('it says what is wrong instead of going on', { timeout: 120000 }, () => {
