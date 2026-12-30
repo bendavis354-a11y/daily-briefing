@@ -173,6 +173,16 @@ test('the key opens a real connection, from a folder with a space in its name', 
   } finally { server?.kill(); fs.rmSync(at, { recursive: true, force: true }); m.close(); }
 });
 
+test('the messages are read before the first git', () => {
+  // Otherwise macOS takes the program for git, which may not read them.
+  const order = JSON.parse(python(`did = []
+texts.messages = lambda: (did.append('read'), ([], 0, {}))[1]
+texts.git = lambda *a, **k: (did.append('git'), b'{"sources": ["texts"], "memoryKey": "k"}')[1]
+texts.send()
+print(json.dumps(did))`, ''));
+  assert.equal(order[0], 'read'); assert.ok(order.includes('git'));
+});
+
 test('it says what is wrong instead of going on', { timeout: 120000 }, () => {
   const m = mac([{ handle: '+15550104477', text: 'Hello' }], { sources: ['mail'] });
   try {

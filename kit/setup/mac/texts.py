@@ -6,9 +6,9 @@ Sends the text messages of the last two days from this Mac to its owner's own br
     texts.py remove    takes the messages away from the briefing again
 
 What it does, in this order, and nothing else:
-  1. It fetches person.json from the owner's private repository. If text messages are no longer
-     chosen there, it removes what it sent before and stops.
-  2. It reads ~/Library/Messages/chat.db and the names in Contacts. It opens both for reading only.
+  1. It reads ~/Library/Messages/chat.db and the names in Contacts. It opens both for reading only.
+  2. It fetches person.json from the owner's private repository. If text messages are no longer
+     chosen there, it drops what it read, removes what it sent before and stops.
   3. It leaves out messages with sign-in codes and messages from short numbers, like banks use.
   4. It scrambles the rest with the briefing's own key and puts it in the branch "texts" of that
      repository, in place of what was there before. No earlier version stays in the branch.
@@ -314,11 +314,19 @@ def scramble(data, password):
 # ------------------------------------------------------------------------------
 
 def send():
+    # Before the first git. Apple's python3 and git are one file under two names, and macOS goes by the
+    # name used last: after a git it takes this program for git, which may not read the messages.
+    try:
+        read, problem = messages(), None
+    except Stop as err:
+        read, problem = None, err
     who = person()
     if "texts" not in (who.get("sources") or []):
         take_away()
         raise Stop("not-chosen", "text messages are not chosen for this briefing")
-    found, kept_back, names = messages()
+    if problem:
+        raise problem
+    found, kept_back, names = read
     put(scramble({"exportedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"), "windowHours": HOURS, "names": names, "messages": found}, who["memoryKey"]))
     return {"sent": len(found), "keptBack": kept_back, "names": names}
 
